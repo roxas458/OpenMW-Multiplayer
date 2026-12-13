@@ -1,4 +1,4 @@
-name: Morrowind Together - 1.0.0-rc4 Windows multiplayer validation
+name: OpenMW Multiplayer - 1.0.0-rc4.7 Windows multiplayer validation
 on:
   workflow_dispatch:
   push:
@@ -153,7 +153,7 @@ jobs:
       run: |
         $deps = "$pwd/deps/vcpkg-x64-windows-2022-${{ env.VCPKG_TAG }}/installed/x64-windows"
         $env:PATH = "$deps/bin;$deps/bin/Release;$pwd/deps/Qt/${{ env.QT_VER }}/msvc2019_64/bin;$env:PATH"
-        $exe = Get-ChildItem build-server -Filter tes3mp-server.exe -Recurse | Select-Object -First 1
+        $exe = Get-ChildItem build-server -Filter openmw-mp-server.exe -Recurse | Select-Object -First 1
         if (-not $exe) { throw "Server executable missing" }
         & $exe.FullName --version
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -305,8 +305,8 @@ jobs:
       if: success()
       uses: actions/upload-artifact@v4
       with:
-        name: Morrowind-Together-1.0.0-rc4-Windows-x64
-        path: release-output/Morrowind-Together-1.0.0-rc4-Windows-x64/
+        name: OMWMP-1.0.0-rc4.7-Windows-x64
+        path: release-output/OMWMP-1.0.0-rc4.7-Windows-x64/
         if-no-files-found: error
         include-hidden-files: true
 

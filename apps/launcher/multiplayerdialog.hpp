@@ -1,4 +1,5 @@
 #pragma once
+#include "omwmpbrand.hpp"
 #include <memory>
 
 #include <QCoreApplication>
@@ -190,6 +191,7 @@ namespace Launcher::Multiplayer
         activeLanguage()=languageOverride.isEmpty()?configuredLanguage():languageOverride;
         QDialog dialog(parent);
         dialog.setWindowTitle(mtTr("OpenMW Multiplayer - Multiplayer"));
+        dialog.setWindowIcon(omwmpIcon());
         applyMorrowindStyle(dialog);
         const auto available=dialog.screen()->availableGeometry().size();
         dialog.resize(qMin(960,available.width()-60),qMin(690,available.height()-70));
@@ -204,6 +206,10 @@ namespace Launcher::Multiplayer
         QLabel title(QStringLiteral("OpenMW Multiplayer"));
         title.setObjectName("mtTitle");
         brand.addWidget(&eyebrow); brand.addWidget(&title);
+        QLabel emblem;
+        emblem.setPixmap(omwmpIcon().pixmap(56,56));
+        emblem.setAccessibleName(QStringLiteral("OMWMP"));
+        heading.addWidget(&emblem);
         heading.addLayout(&brand,1);
         QVBoxLayout languageBox;
         QLabel languageLabel(mtTr("Language"));
@@ -660,7 +666,7 @@ namespace Launcher::Multiplayer
                     if (!registry.text().isEmpty())
                         args << "--mt-master-address" << registry.text() << "--mt-master-port" << QString::number(registryPort.value());
                 }
-                if (!controller.start(root.absoluteFilePath("tes3mp-server.exe"),root.absolutePath(),args,
+                if (!controller.start(root.absoluteFilePath("openmw-mp-server.exe"),root.absolutePath(),args,
                     hostAddress.text(),hostPort.value())) throw std::runtime_error("Server already running");
                 status.setText(mtTr("Starting managed server. Join My Server becomes available after native readiness."));
             }
@@ -692,7 +698,7 @@ namespace Launcher::Multiplayer
             }
             catch(const std::exception& e) { status.setText(QString::fromUtf8(e.what())); return; }
             QProcess client;
-            client.setProgram(root.absoluteFilePath("tes3mp.exe"));
+            client.setProgram(root.absoluteFilePath("openmw-mp.exe"));
             client.setWorkingDirectory(root.absolutePath());
             client.setArguments(clientArguments(address.text(), port.value(), name.text(), root));
             auto env = QProcessEnvironment::systemEnvironment();

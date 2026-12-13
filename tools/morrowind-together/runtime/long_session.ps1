@@ -8,7 +8,7 @@ $adapter = Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred |
 if (-not $adapter) { throw 'No non-loopback IPv4 available for LAN validation' }
 $address = $adapter.IPAddress
 Write-Host "MT_LAN_TEST_ENDPOINT ${address}:35677"
-$server = Get-ChildItem $BuildDir -Filter tes3mp-server.exe -Recurse | Select-Object -First 1
+$server = Get-ChildItem $BuildDir -Filter openmw-mp-server.exe -Recurse | Select-Object -First 1
 $client = Get-ChildItem $BuildDir -Filter mt-client-check.exe -Recurse | Select-Object -First 1
 if (-not $server -or -not $client) { throw 'Long session binaries missing' }
 $work = Join-Path $root ('long-session-' + [guid]::NewGuid().ToString('N'))

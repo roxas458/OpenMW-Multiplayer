@@ -1,7 +1,7 @@
 param([Parameter(Mandatory=$true)][string]$BuildDir, [switch]$ClientIntegration, [switch]$EngineClient, [switch]$PlayerSync)
 $ErrorActionPreference = 'Stop'
 $root = (Get-Location).Path
-$server = Get-ChildItem $BuildDir -Filter tes3mp-server.exe -Recurse | Select-Object -First 1
+$server = Get-ChildItem $BuildDir -Filter openmw-mp-server.exe -Recurse | Select-Object -First 1
 $probe = Get-ChildItem $BuildDir -Filter mt-runtime-probe.exe -Recurse | Select-Object -First 1
 if (-not $server -or -not $probe) { throw 'Runtime binaries missing' }
 New-Item -ItemType Directory -Force runtime-server/scripts, runtime-server/data | Out-Null
@@ -30,7 +30,7 @@ try {
     & $probe.FullName 35675
     if ($LASTEXITCODE -ne 0) { throw "CrabNet probe failed: $LASTEXITCODE" }
     if ($ClientIntegration) {
-        $clientName = if ($EngineClient) { 'tes3mp.exe' } else { 'mt-client-check.exe' }
+        $clientName = if ($EngineClient) { 'openmw-mp.exe' } else { 'mt-client-check.exe' }
         $client = Get-ChildItem $BuildDir -Filter $clientName -Recurse | Select-Object -First 1
         if (-not $client) { throw 'Client check executable missing' }
         # Known CRC32 vector, generated locally; not a copyrighted game file.

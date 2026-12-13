@@ -20,7 +20,7 @@ def main():
                     "--profile","managed-test"],cwd=package,check=True,timeout=30)
     profile = package/"managed-test"
     identity = "mt-"+hashlib.sha256((profile/"manifest.json").read_bytes().strip()).hexdigest()
-    server = str(package/"tes3mp-server.exe")
+    server = str(package/"openmw-mp-server.exe")
     world = profile/"world.mtw"
     base = [server,"--config",str(profile/"server.cfg"),"--world-save",str(world),
             "--world-save-id",identity,"--headless","--no-logs","--mt-managed"]

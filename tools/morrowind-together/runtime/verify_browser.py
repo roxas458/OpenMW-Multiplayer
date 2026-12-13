@@ -47,7 +47,7 @@ def main():
                         raise RuntimeError(f"Missing startup marker {marker}")
                     time.sleep(.1)
             wait_log(master, work / "master.log", "MT_MASTER_READY")
-            server = subprocess.Popen([str(package / "tes3mp-server.exe"), "--headless", "--no-logs",
+            server = subprocess.Popen([str(package / "openmw-mp-server.exe"), "--headless", "--no-logs",
                                        "--config", str(profile / "server.cfg"), "--world-save-id", identity,
                                        "--world-save", str(profile / "world.mtw"), "--mt-discovery",
                                        "--mt-master-address", ip, "--mt-master-port", str(master_port)],

@@ -23,7 +23,7 @@ def main():
     root = Path(__file__).resolve().parent
     # Packaged optional utilities live in tools/, but profiles still belong
     # beside the game and server executables. Retain the old layout as fallback.
-    if root.name == "tools" and (root.parent / "tes3mp-server.exe").is_file():
+    if root.name == "tools" and (root.parent / "openmw-mp-server.exe").is_file():
         root = root.parent
     profile = root / args.profile
     if profile.exists():
@@ -59,14 +59,14 @@ def main():
     (scripts / "local.lua").write_text("\n".join(lua) + "\n", encoding="ascii")
     (profile / "server.cfg").write_text(
         f"[General]\nlocalAddress = {address}\nport = 25565\nmaximumPlayers = 4\n"
-        "hostname = Morrowind Together local test\nlogLevel = 1\npassword =\n"
+        "hostname = OpenMW Multiplayer local test\nlogLevel = 1\npassword =\n"
         f"[Plugins]\nhome = ./{args.profile}/server\nplugins = local.lua\n"
         "[MasterServer]\nenabled = false\naddress = localhost\nport = 25561\nrate = 10000\n",
         encoding="ascii")
     (profile / "manifest.json").write_text(serialized + "\n", encoding="ascii")
     (profile / "start-server.cmd").write_text(
         '@echo off\ncd /d "%~dp0.."\n'
-        f'tes3mp-server.exe --config "{args.profile}/server.cfg" --world-save "{args.profile}/world.mtw" --world-save-id {identity}\n'
+        f'openmw-mp-server.exe --config "{args.profile}/server.cfg" --world-save "{args.profile}/world.mtw" --world-save-id {identity}\n'
         'pause\n', encoding="ascii")
     print(f"Created {profile}. Start start-server.cmd. Use matching ordered content in both clients.")
     print(f"Server bind address: {address}:25565. Use only a trusted private LAN/VPN; no public exposure.")

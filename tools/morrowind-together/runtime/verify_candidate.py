@@ -44,7 +44,7 @@ def main():
                      "function CandidateStop() tes3mp.StopServer(0) end\n")
     log = work / "server.log"
     with log.open("wb") as stream:
-        server = subprocess.Popen([str(package / "tes3mp-server.exe"), "--headless", "--no-logs",
+        server = subprocess.Popen([str(package / "openmw-mp-server.exe"), "--headless", "--no-logs",
                                    "--config", str(profile / "server.cfg")],
                                   cwd=package, stdout=stream, stderr=subprocess.STDOUT)
         try:
@@ -53,7 +53,7 @@ def main():
                 if server.poll() is not None or time.monotonic() >= deadline:
                     raise RuntimeError("Generated candidate server failed to start")
                 time.sleep(0.1)
-            client = str(package / "tes3mp.exe")
+            client = str(package / "openmw-mp.exe")
             with (work / "client.log").open("wb") as out:
                 good = subprocess.run([client, "--mt-file-check", "25565", str(fixture), "CandidatePeer"],
                                       cwd=package, stdout=out, stderr=subprocess.STDOUT, timeout=12)

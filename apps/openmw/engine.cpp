@@ -1081,7 +1081,7 @@ void OMW::Engine::go()
         {
             Log(Debug::Error) << "MT_ENGINE_CONNECTION_FAILED " << result << ": " << mwmp::connectionErrorText(result);
             if (mtStartupRecovery) mtRecoveryFailed = true;
-            else throw std::runtime_error("Morrowind Together connection failed (" + std::to_string(result) + "): "
+            else throw std::runtime_error("OpenMW Multiplayer connection failed (" + std::to_string(result) + "): "
                 + std::string(mwmp::connectionErrorText(result)));
         }
         mWindowManager->setMtDialogueHandler([this, &mtDialogue](const MWWorld::Ptr& actor) {
@@ -1551,7 +1551,7 @@ void OMW::Engine::go()
                 mtSessionGeneration = generation;
                 if (!connected)
                 {
-                    Log(Debug::Warning) << "Morrowind Together connection closed; /mt reconnect to join again";
+                    Log(Debug::Warning) << "OpenMW Multiplayer connection closed; /mt reconnect to join again";
                     if (mMtRuntimeFrames != 0 || mMtRemoteValidation) break;
                     mWindowManager->printToConsole("[MT] Disconnected. Use /mt reconnect to join again.\n",
                         MWBase::WindowManager::sConsoleColor_Info);
@@ -1583,7 +1583,7 @@ void OMW::Engine::go()
             {
                 mtLastUiState = uiState;
                 mtLastUiGeneration = uiGeneration;
-                const auto message = "Morrowind Together: " + std::string(mwmp::sessionUiText(uiState));
+                const auto message = "OpenMW Multiplayer: " + std::string(mwmp::sessionUiText(uiState));
                 Log(Debug::Info) << "MT_UI_STATE " << mwmp::sessionUiText(uiState);
                 if (!mMtRemoteValidation)
                 {
@@ -1682,7 +1682,7 @@ void OMW::Engine::go()
                     {
                         Log(Debug::Error) << "MT_CONTAINER_TRANSFER_REVIEW origin=" << transfer->request.origin
                             << " sequence=" << transfer->request.sequence;
-                        mWindowManager->messageBox("Morrowind Together: inventory conflict. Check the server save before continuing.");
+                        mWindowManager->messageBox("OpenMW Multiplayer: inventory conflict. Check the server save before continuing.");
                         if (sameTransferGame)
                             mMtSession->markTransferSettlementFailed();
                         else
@@ -1691,7 +1691,7 @@ void OMW::Engine::go()
                     else
                     {
                         if (transfer->status == mwmp::TransferStatus::Conflict)
-                            mWindowManager->messageBox("Morrowind Together: transfer refused. Review the refreshed contents.");
+                            mWindowManager->messageBox("OpenMW Multiplayer: transfer refused. Review the refreshed contents.");
                         mMtSession->finishTransfer();
                         mtNextInventory = mtNextObjectBinding = now;
                     }
@@ -1992,7 +1992,7 @@ void OMW::Engine::go()
                 && (now >= mtNextSnapshot || cell != mtLastPublishedCell))
             {
                 if (!mMtSession->publishSnapshot(cell, position, rotation, appearance, motion))
-                    Log(Debug::Warning) << "Morrowind Together: player snapshot not sent";
+                    Log(Debug::Warning) << "OpenMW Multiplayer: player snapshot not sent";
                 else
                 {
                     mtPublishedLocation = true;
@@ -2426,7 +2426,7 @@ void OMW::Engine::go()
     {
         if (mtRenderedFrames < mMtRuntimeFrames || (mMtRemoteValidation && !(mtSawSpawn && mtSawMove && mtSawRemove && mtSawNative && mtSawAnimation && mtSawEquipmentAdd && mtSawEquipmentRemove
                     && mtSawInteriorHide && mtSawInteriorReturn && mtSawExterior && mtSawExteriorHide && mtSawExteriorReturn)))
-            throw std::runtime_error("Morrowind Together runtime validation ended before rendering requested frames");
+            throw std::runtime_error("OpenMW Multiplayer runtime validation ended before rendering requested frames");
         Log(Debug::Info) << "MT_ENGINE_SESSION_CLOSED";
         return; // Runtime fixture must not persist changes to settings or Lua storage.
     }

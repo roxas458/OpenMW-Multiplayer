@@ -49,6 +49,9 @@ int runLauncher(int argc, char* argv[])
         }
 
         L10n::installQtTranslations(app, "launcher", resourcesPath);
+#ifdef MT_LAUNCHER
+        QApplication::setWindowIcon(Launcher::Multiplayer::omwmpIcon());
+#endif
 
         Launcher::MainDialog mainWin(configurationManager);
 
@@ -123,7 +126,7 @@ int main(int argc, char* argv[])
                 loop.quit();
             }
         });
-        if (!controller.start(root.absoluteFilePath("tes3mp-server.exe"),root.absolutePath(),args,"127.0.0.1",port))
+        if (!controller.start(root.absoluteFilePath("openmw-mp-server.exe"),root.absolutePath(),args,"127.0.0.1",port))
             return 8;
         poll.start(100);
         loop.exec();

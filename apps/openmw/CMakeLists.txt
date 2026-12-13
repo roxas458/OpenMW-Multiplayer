@@ -158,7 +158,7 @@ if(BUILD_OPENMW)
         target_link_libraries(openmw mt-client-session)
         target_link_libraries(openmw-lib mt-client-session)
         target_compile_definitions(openmw-lib PUBLIC MT_CLIENT_INTEGRATION)
-        set_target_properties(openmw PROPERTIES OUTPUT_NAME tes3mp)
+        set_target_properties(openmw PROPERTIES OUTPUT_NAME openmw-mp)
     endif()
 
     # Workaround necessary to ensure osgAnimation::MatrixLinearSampler dynamic casts work under Clang

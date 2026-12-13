@@ -680,7 +680,7 @@ void Launcher::MainDialog::play()
 #ifdef MT_LAUNCHER
     const QDir root(QCoreApplication::applicationDirPath());
     QProcess offline;
-    offline.setProgram(root.absoluteFilePath("tes3mp.exe"));
+    offline.setProgram(root.absoluteFilePath("openmw-mp.exe"));
     offline.setWorkingDirectory(root.absolutePath());
     offline.setArguments({"--resources", root.absoluteFilePath("resources")});
     auto env = QProcessEnvironment::systemEnvironment();

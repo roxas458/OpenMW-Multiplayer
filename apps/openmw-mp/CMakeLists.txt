@@ -170,6 +170,7 @@ if (OPENMW_MP_BUILD)
 endif()
 
 set_target_properties(tes3mp-server PROPERTIES
+    OUTPUT_NAME openmw-mp-server
     CXX_STANDARD 20
     CXX_STANDARD_REQUIRED YES
     CXX_EXTENSIONS YES

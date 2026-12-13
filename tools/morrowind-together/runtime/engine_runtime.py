@@ -22,7 +22,7 @@ def write_equipment_fixture(path):
     def record(tag, payload):
         return struct.pack("<4sIII", tag, len(payload), 0, 0) + payload
 
-    header = struct.pack("<fi32s256si", 1.3, 0, b"Morrowind Together CI",
+    header = struct.pack("<fi32s256si", 1.3, 0, b"OpenMW Multiplayer CI",
                          b"Generated cosmetic slot test; no commercial assets", 1)
     shirt = (sub(b"NAME", b"mt_ci_equipment_shirt\x00")
              + sub(b"MODL", b"\x00")
@@ -49,7 +49,7 @@ def main():
         if not matches:
             raise RuntimeError(f"Missing executable: {name}")
         return matches[0]
-    client, server = exe("tes3mp.exe"), exe("tes3mp-server.exe")
+    client, server = exe("openmw-mp.exe"), exe("openmw-mp-server.exe")
     for required in ("defaults.bin", "openmw.cfg", "resources/version"):
         if not (build / required).is_file():
             raise RuntimeError(f"Missing OpenMW runtime resource: {required}")

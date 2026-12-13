@@ -26,7 +26,7 @@ def binary(build, name):
 
 
 def exercise(build, work):
-    server = binary(build, "tes3mp-server")
+    server = binary(build, "openmw-mp-server")
     client = binary(build, "mt-client-check")
     source = Path(__file__).resolve().parent
     scripts = work / "runtime-server" / "scripts"
