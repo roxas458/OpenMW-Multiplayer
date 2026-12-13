@@ -125,22 +125,36 @@ int main()
     check(!validTransfer(invalid));
     PersistentWorld world, loaded;
     world.cells = registry.cells;
-    world.receipts.emplace(all.origin, TransferReceipt{all, TransferStatus::Accepted, {}});
-    world.receipts.emplace(other.origin, TransferReceipt{other, TransferStatus::Conflict, {}});
+    world.receipts.emplace(receiptKey(all), TransferReceipt{all, TransferStatus::Accepted, {}});
+    world.receipts.emplace(receiptKey(other), TransferReceipt{other, TransferStatus::Conflict, {}});
     WorldStorageBytes bytes;
     check(encodePersistentWorld(world, "transfer-test", bytes));
     check(decodePersistentWorld(bytes, "transfer-test", loaded) == WorldStorageStatus::Valid);
     check(loaded.receipts.size() == 2);
-    check(lookupTransfer(loaded.receipts.at(all.origin), all) == TransferStatus::Accepted);
-    check(lookupTransfer(loaded.receipts.at(other.origin), other) == TransferStatus::Conflict);
+    check(lookupTransfer(loaded.receipts.at(receiptKey(all)), all) == TransferStatus::Accepted);
+    check(lookupTransfer(loaded.receipts.at(receiptKey(other)), other) == TransferStatus::Conflict);
+    // The archive must retain exact receipts for multiple requests from one
+    // origin; older sequence keys must never be treated as newer requests.
+    auto history = world;
+    history.receipts.emplace(receiptKey(receipt.request), receipt);
+    WorldStorageBytes historyBytes;
+    PersistentWorld historyReloaded;
+    check(encodePersistentWorld(history, "transfer-history-test", historyBytes));
+    check(decodePersistentWorld(historyBytes, "transfer-history-test", historyReloaded) == WorldStorageStatus::Valid);
+    check(historyReloaded.receipts.size() == 3);
+    check(lookupTransfer(historyReloaded.receipts.at(receiptKey(receipt.request)), receipt.request) == TransferStatus::Accepted);
+    check(!newerTransferSequence(historyReloaded.receipts, receipt.request));
+    check(!newerTransferSequence(historyReloaded.receipts, all));
+    auto next = all; ++next.sequence;
+    check(newerTransferSequence(historyReloaded.receipts, next));
     auto wrong = all;
     ++wrong.inventoryRevision;
-    check(lookupTransfer(loaded.receipts.at(all.origin), wrong) == TransferStatus::Unknown);
+    check(lookupTransfer(loaded.receipts.at(receiptKey(all)), wrong) == TransferStatus::Unknown);
     WorldStorageBytes invalidBytes;
-    world.receipts.at(all.origin).status = TransferStatus::Query;
+    world.receipts.at(receiptKey(all)).status = TransferStatus::Query;
     check(!encodePersistentWorld(world, "transfer-test", invalidBytes));
-    world.receipts.at(all.origin).status = TransferStatus::Accepted;
-    ++world.receipts.at(all.origin).request.origin;
+    world.receipts.at(receiptKey(all)).status = TransferStatus::Accepted;
+    ++world.receipts.at(receiptKey(all)).request.origin;
     check(!encodePersistentWorld(world, "transfer-test", invalidBytes));
     check(recoveredCellCompatible(loaded.cells.at(cell), live));
     check(!recoveredCellCompatible(loaded.cells.at(cell), stale));
@@ -183,12 +197,12 @@ int main()
         && decoded == pickup && status == TransferStatus::Request);
     PersistentWorld pickupWorld, pickupReloaded;
     pickupWorld.cells = groundRegistry.cells;
-    pickupWorld.receipts.emplace(pickup.origin, TransferReceipt{pickup, TransferStatus::Accepted, {}});
+    pickupWorld.receipts.emplace(receiptKey(pickup), TransferReceipt{pickup, TransferStatus::Accepted, {}});
     WorldStorageBytes pickupBytes;
     check(encodePersistentWorld(pickupWorld, "pickup-test", pickupBytes));
     check(decodePersistentWorld(pickupBytes, "pickup-test", pickupReloaded) == WorldStorageStatus::Valid);
     check(pickupReloaded.cells.at(cell).archive->objects.front().count == 0);
-    check(lookupTransfer(pickupReloaded.receipts.at(pickup.origin), pickup) == TransferStatus::Accepted);
+    check(lookupTransfer(pickupReloaded.receipts.at(receiptKey(pickup)), pickup) == TransferStatus::Accepted);
     std::cout << "MT_GROUND_TAKE_REGRESSION_OK\n";
     // Persistent placement has a separate server-owned namespace. Neither
     // publisher changes nor native snapshots can create or delete these IDs.
@@ -233,12 +247,12 @@ int main()
         && decoded == drop && status == TransferStatus::Request);
     PersistentWorld dropWorld, dropReloaded;
     dropWorld.cells = drops.cells;
-    dropWorld.receipts.emplace(drop.origin, TransferReceipt{drop, TransferStatus::Accepted, {}});
+    dropWorld.receipts.emplace(receiptKey(drop), TransferReceipt{drop, TransferStatus::Accepted, {}});
     WorldStorageBytes dropBytes;
     check(encodePersistentWorld(dropWorld, "drop-test", dropBytes));
     check(decodePersistentWorld(dropBytes, "drop-test", dropReloaded) == WorldStorageStatus::Valid);
     check(findGroundStack(*dropReloaded.cells.at(cell).archive, drop.key, "vase")
-        && lookupTransfer(dropReloaded.receipts.at(drop.origin), drop) == TransferStatus::Accepted);
+        && lookupTransfer(dropReloaded.receipts.at(receiptKey(drop)), drop) == TransferStatus::Accepted);
     PlayerInventory recipient{1, {}};
     ContainerTransfer takeDrop{91, 1, cell, drop.key, "vase", dropProgress.revision, recipient.revision,
         ContainerOp::GroundTake, "vase", 2};
@@ -326,12 +340,12 @@ int main()
         && !findGroundStack(*instanceProgress.archive, variantDrop.key, *repairedKey));
     PersistentWorld variantWorld, variantLoaded;
     variantWorld.cells = instanceRegistry.cells;
-    variantWorld.receipts.emplace(variantDrop.origin, TransferReceipt{variantDrop, TransferStatus::Accepted, {}});
+    variantWorld.receipts.emplace(receiptKey(variantDrop), TransferReceipt{variantDrop, TransferStatus::Accepted, {}});
     WorldStorageBytes variantBytes;
     check(encodePersistentWorld(variantWorld, "variant-test", variantBytes));
     check(decodePersistentWorld(variantBytes, "variant-test", variantLoaded) == WorldStorageStatus::Valid);
     check(findGroundStack(*variantLoaded.cells.at(cell).archive, variantDrop.key, *wornKey)
-        && lookupTransfer(variantLoaded.receipts.at(variantDrop.origin), variantDrop) == TransferStatus::Accepted);
+        && lookupTransfer(variantLoaded.receipts.at(receiptKey(variantDrop)), variantDrop) == TransferStatus::Accepted);
     std::cout << "MT_ITEM_INSTANCE_LOCK_REGRESSION_OK\n";
     // Routed interaction requests carry expected state, not replacement state.
     ObjectState securityChest{0, 1001, "mt-security-chest", ObjectKind::Container};
