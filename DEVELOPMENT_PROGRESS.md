@@ -94,7 +94,7 @@ Compared the RC3 base fac2e7e270a7d709a8545db04091f32e9c27616c with main (9 comm
 
 - Archive v10 adds bounded disk-only native NPC inventory and equipment evidence (up to 2048 static identities, 32 stack keys per actor, 19 native equipment slots). Offline /mt worldseed captures already-resolved supported NPC/creature stores including supported corpse contents. Unknown/unsupported stores are skipped; equipment is validated against stack counts. Evidence survives server load/flush and can be refreshed through an additive, rate-limited live observation packet from the acknowledged current cell NPC owner. It never authorizes loot, grants or equipment replay.
 - Server-owned shared drop references cannot exceed the committed cell revision, rejecting impossible future identifiers. Existing persistent shared drops retain their cell/reference keys. Arbitrary owner-scoped generated objects remain transient; no new spawn persistence or persistent character IDs.
-- Wire protocol number 58 and native .omwsave unchanged; an additive evidence packet requires matching builds for the new functionality. Older servers cannot read archive v10. Regression fixtures added. Full runtime validation remains necessary before release.
+- Wire protocol number 58 and native .omwsave unchanged; a client-only evidence extension uses the existing NPC snapshot ID with reserved sequence zero (ordinary snapshots require a positive sequence). Use matching builds for the new functionality. Older servers cannot read archive v10. Regression fixtures added. Full runtime validation remains necessary before release.
 
 ## Outstanding release blockers
 

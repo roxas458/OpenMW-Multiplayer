@@ -887,7 +887,17 @@ void Networking::processNpcSnapshot(RakNet::Packet* packet)
     RakNet::RakNetGUID claimed;
     NpcBatch value;
     if (!input.Read(id) || id != ID_MT_NPC_SNAPSHOT || !input.Read(claimed)
-        || claimed != packet->guid || !readNpcBatch(input, value) || !npcCellInScope(participant->second.value.cell, value.cell)) return;
+        || claimed != packet->guid) return;
+    const auto payloadOffset = input.GetReadOffset();
+    std::uint32_t sequence{};
+    if (!input.Read(sequence)) return;
+    if (sequence == npcInventoryEvidenceMarker)
+    {
+        processNpcInventoryEvidence(packet);
+        return;
+    }
+    input.SetReadOffset(payloadOffset);
+    if (!readNpcBatch(input, value) || !npcCellInScope(participant->second.value.cell, value.cell)) return;
     // First valid publisher owns the cell while renewing its lease.
     const auto now = std::chrono::steady_clock::now();
     if (!authorityParticipant(packet->guid, now)) return;
@@ -962,8 +972,10 @@ void Networking::processNpcInventoryEvidence(RakNet::Packet* packet)
     RakNet::BitStream input(packet->data, packet->length, false);
     unsigned char type{}; RakNet::RakNetGUID claimed;
     NpcInventoryEvidence evidence;
-    if (!input.Read(type) || type != ID_MT_NPC_INVENTORY_EVIDENCE || !input.Read(claimed)
-        || claimed != packet->guid || !readNpcInventoryEvidence(input, evidence)
+    std::uint32_t marker{};
+    if (!input.Read(type) || type != ID_MT_NPC_SNAPSHOT || !input.Read(claimed)
+        || claimed != packet->guid || !input.Read(marker) || marker != npcInventoryEvidenceMarker
+        || !readNpcInventoryEvidence(input, evidence)
         || previewPlayers.at(packet->guid).value.cell != evidence.cell) return;
     const auto owner = previewNpcs.find({packet->guid, evidence.cell});
     if (owner == previewNpcs.end() || !npcLeaseFresh(owner->second.received, now)) return;
@@ -1408,8 +1420,6 @@ void Networking::update(RakNet::Packet *packet, RakNet::BitStream &bsIn)
         processPreviewChat(packet);
     else if (packet->data[0] == ID_MT_NPC_SNAPSHOT)
         processNpcSnapshot(packet);
-    else if (packet->data[0] == ID_MT_NPC_INVENTORY_EVIDENCE)
-        processNpcInventoryEvidence(packet);
     else if (packet->data[0] == ID_MT_NPC_COMBAT)
     {
         if (packet->length > maxNpcCombatClaimBytes) return;

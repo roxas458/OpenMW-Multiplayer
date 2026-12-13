@@ -1,6 +1,6 @@
 # RC4.5 development — persistent inventory evidence
 
-Use matching development client/server and backups. Archive v10 reads older versions, but previous server binaries cannot read v10. Wire protocol number 58 and native save format unchanged; a new optional observation packet is appended, so use matching builds.
+Use matching development client/server and backups. Archive v10 reads older versions, but previous server binaries cannot read v10. Wire protocol number 58 and native save format unchanged; the optional client-to-server observation extension uses the existing NPC snapshot ID and reserved invalid sequence zero. No new byte-sized message ID is allocated; use matching builds.
 
 The singleplayer /mt worldseed WORLD_ID command additionally records supported already-resolved static NPC/creature inventories and equipment, including eligible corpse contents. No initialization of an untouched store, no automatic grants, no item or equipment replay. Inventory evidence may be stale. The active current-cell NPC publisher additionally captures supported stores every five seconds; the server checks handshake, world replay, live lease, matching identity and ambiguity, and limits update rate before saving. Unsupported or absent samples never clear prior evidence. It is not a canonical live NPC inventory. Unknown equipment is different from empty equipment. Unsupported items or invalid equipment relationships cause the evidence to be skipped.
 

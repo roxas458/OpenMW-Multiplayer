@@ -218,8 +218,10 @@ namespace mwmp
         requireWorldStorageTest(writeNpcInventoryEvidence(liveEvidence, RakNet::RakNetGUID{}, evidence, true));
         unsigned char evidenceType{}; RakNet::RakNetGUID evidenceGuid;
         NpcInventoryEvidence decodedEvidence;
-        requireWorldStorageTest(liveEvidence.Read(evidenceType) && evidenceType == ID_MT_NPC_INVENTORY_EVIDENCE
-            && liveEvidence.Read(evidenceGuid) && readNpcInventoryEvidence(liveEvidence, decodedEvidence)
+        std::uint32_t evidenceMarker = 1;
+        requireWorldStorageTest(liveEvidence.Read(evidenceType) && evidenceType == ID_MT_NPC_SNAPSHOT
+            && liveEvidence.Read(evidenceGuid) && liveEvidence.Read(evidenceMarker)
+            && evidenceMarker == npcInventoryEvidenceMarker && readNpcInventoryEvidence(liveEvidence, decodedEvidence)
             && decodedEvidence == evidence);
         auto badEquipment = evidence; badEquipment.equipment[1] = "fixture-item";
         requireWorldStorageTest(!validNpcInventoryEvidence(badEquipment));
