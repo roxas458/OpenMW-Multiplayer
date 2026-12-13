@@ -302,6 +302,22 @@ namespace mwmp
         bytes.resize(bytes.size() - 4);
         storageU32(bytes, worldStorageChecksum(bytes, bytes.size()));
         requireWorldStorageTest(decodePersistentWorld(bytes, identity, loaded) == Status::Invalid);
+        auto npcTransactionWorld = inventoryWorld;
+        npcTransactionWorld.npcInventories.at(npcInventoryKey(evidence)) = lootPlan->target;
+        npcTransactionWorld.cells.at(cell).revision = nextProgress.revision;
+        npcTransactionWorld.receipts.insert_or_assign(receiptKey(loot), TransferReceipt{loot, TransferStatus::Accepted, {}});
+        const auto npcLootPath = directory / "npc-loot-transaction.mtw";
+        savePersistentWorld(npcLootPath, identity, npcTransactionWorld);
+        requireWorldStorageTest(readPersistentWorld(npcLootPath, identity, loaded) == Status::Valid
+            && loaded.npcInventories == npcTransactionWorld.npcInventories
+            && loaded.receipts.at(receiptKey(loot)).request == loot
+            && loaded.receipts.at(receiptKey(loot)).status == TransferStatus::Accepted
+            && !planNpcLoot(loot, loaded.cells.at(cell), loaded.npcInventories.at(npcInventoryKey(evidence)), looter));
+        requireWorldStorageTest(encodePersistentWorld(npcTransactionWorld, identity, bytes));
+        bytes[worldStorageMagic.size()] = 10;
+        bytes.resize(bytes.size() - 4);
+        storageU32(bytes, worldStorageChecksum(bytes, bytes.size()));
+        requireWorldStorageTest(decodePersistentWorld(bytes, identity, loaded) == Status::Invalid);
         auto dropProgress = state.cells.at(cell);
         ObjectState serverDrop{sharedDropFile, 3, "gold_001", ObjectKind::GroundItem, true, 1};
         dropProgress.archive->objects.push_back(serverDrop);

@@ -1021,6 +1021,7 @@ void Networking::processNpcInventoryEvidence(RakNet::Packet* packet)
             npcCorpseObservedBy.insert_or_assign(key, packet->guid);
             npcInventoryRecoveryFence.confirm(npcInventoryEvidence, evidence);
         }
+        else npcCorpseObservedBy.erase(key);
         publishCorpseInventory(previous->second);
         return;
     }
@@ -1041,7 +1042,30 @@ void Networking::processNpcInventoryEvidence(RakNet::Packet* packet)
         npcInventoryRecoveryFence.pending.insert(key);
         return; // Retry confirmation on the next authoritative observation.
     }
-    if (previous == npcInventoryEvidence.end() || previous->second != evidence)
+    const bool changed = previous == npcInventoryEvidence.end() || previous->second != evidence;
+    // The client plans TakeAll against the same cell revision as the server.
+    // Every newly observed or changed corpse inventory must invalidate old requests.
+    const auto progress = cellProgress.cells.find(evidence.cell);
+    const bool newCorpseRevision = dead && (changed || !npcCorpseObservedBy.contains(key));
+    RakNet::BitStream progressPacket;
+    if (newCorpseRevision)
+    {
+        if (progress == cellProgress.cells.end() || progress->second.revision == std::numeric_limits<std::uint64_t>::max())
+        {
+            npcCorpseObservedBy.erase(key);
+            return;
+        }
+        auto next = progress->second;
+        ++next.revision;
+        if (!writeCellProgress(progressPacket, peer->GetMyGUID(), next))
+        {
+            npcCorpseObservedBy.erase(key);
+            return;
+        }
+        progress->second = std::move(next);
+        worldStorageDirty = true;
+    }
+    if (changed)
     {
         npcInventoryEvidence.insert_or_assign(key, evidence);
         worldStorageDirty = true;
@@ -1050,6 +1074,9 @@ void Networking::processNpcInventoryEvidence(RakNet::Packet* packet)
     {
         npcCorpseObservedBy.insert_or_assign(key, packet->guid);
         publishCorpseInventory(npcInventoryEvidence.at(key));
+        if (newCorpseRevision)
+            for (const auto& [guid, entry] : previewPlayers)
+                peer->Send(&progressPacket, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, guid, false);
     }
 }
 
