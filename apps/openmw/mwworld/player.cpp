@@ -204,7 +204,7 @@ namespace MWWorld
         if (!toActivate.getClass().hasToolTip(toActivate))
             return;
 
-        auto* world = MWBase::Environment::get().getWorld();
+        const auto world = MWBase::Environment::get().getWorld();
         if (world->mtNeedsInteractionRoute(toActivate))
         {
             const auto type = toActivate.getType();

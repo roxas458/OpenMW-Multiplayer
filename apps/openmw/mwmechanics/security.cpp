@@ -62,7 +62,7 @@ namespace MWMechanics
             auto& prng = MWBase::Environment::get().getWorld()->getPrng();
             if (Misc::Rng::roll0to99(prng) <= x)
             {
-                auto* world = MWBase::Environment::get().getWorld();
+                const auto world = MWBase::Environment::get().getWorld();
                 if (world->mtNeedsInteractionRoute(lock))
                 {
                     const bool sent = world->mtRequestInteraction(lock, MWBase::MtInteraction::Unlock);
@@ -123,7 +123,7 @@ namespace MWMechanics
             auto& prng = MWBase::Environment::get().getWorld()->getPrng();
             if (Misc::Rng::roll0to99(prng) <= x)
             {
-                auto* world = MWBase::Environment::get().getWorld();
+                const auto world = MWBase::Environment::get().getWorld();
                 if (world->mtNeedsInteractionRoute(trap))
                 {
                     const bool sent = world->mtRequestInteraction(trap, MWBase::MtInteraction::Disarm);

@@ -163,7 +163,7 @@ namespace MWGui
     void HUD::dropDraggedItem(float mouseX, float mouseY)
     {
         if (!mDragAndDrop->mIsOnDragAndDrop) return;
-        auto* world = MWBase::Environment::get().getWorld();
+        const auto world = MWBase::Environment::get().getWorld();
         if (mDragAndDrop->mItem.mFlags & ItemStack::Flag_Bound) return;
         if (world->mtRequestGroundDrop(mDragAndDrop->mItem.mBase,
                 static_cast<int>(mDragAndDrop->mDraggedCount), mouseX, mouseY))

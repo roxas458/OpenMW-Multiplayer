@@ -1,3 +1,4 @@
 RC4.5 intermediate validation request
 Retry 1: fix exhausted byte-sized message IDs; preserve existing packet IDs.
 Retry 2: migrate transport regressions to exact receipt keys.
+Retry 3: fix four OpenMW NotNullPtr deduction errors; transport tests and server compiled in prior run.
