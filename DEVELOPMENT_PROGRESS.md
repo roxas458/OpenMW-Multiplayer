@@ -1,4 +1,6 @@
-# Morrowind Together — development checkpoint
+# OpenMW Multiplayer — development checkpoint
+
+Formerly Morrowind Together. The following entries are historical checkpoints. Current status is tracked in the root README.
 
 Branch: main. Development checkpoint: 1.0.0-rc4, protocol 58. Based on Codex head c0872b8bbb0339bbd597c3e60de0fedf19dff6b3 and subsequent receipt safety commit badbe5ca339b7f4dd952094a7aa37126bddf1846. All prior history retained.
 

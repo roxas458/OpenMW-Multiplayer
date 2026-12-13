@@ -25,7 +25,7 @@ namespace Launcher::Multiplayer
     {
         if (activeLanguage()!="ru") return QString::fromUtf8(source);
         static const QHash<QString,QString> dictionary{
-            {QString::fromUtf8("Morrowind Together - Multiplayer"),QString::fromUtf8("Morrowind Together — Кооператив")},
+            {QString::fromUtf8("OpenMW Multiplayer - Multiplayer"),QString::fromUtf8("OpenMW Multiplayer — Кооператив")},
             {QString::fromUtf8("Use the selected OpenMW content profile. Connect only to a trusted private LAN or VPN."),QString::fromUtf8("Выберите профиль OpenMW. Подключайтесь только через доверенную локальную сеть или VPN.")},
             {QString::fromUtf8("Current OpenMW content profile: %1"),QString::fromUtf8("Текущий профиль OpenMW: %1")},
             {QString::fromUtf8("Multiplayer Mod Manager"),QString::fromUtf8("Менеджер модов кооператива")},
@@ -91,7 +91,7 @@ namespace Launcher::Multiplayer
             {QString::fromUtf8("A complete enforced mod check is unavailable. Continue using the game's own connection checks?"),QString::fromUtf8("Полная проверка обязательных модов недоступна. Продолжить со встроенной проверкой игры?")},
             {QString::fromUtf8("Cannot start game client."),QString::fromUtf8("Не удалось запустить игровой клиент.")},
             {QString::fromUtf8("Server: %1 | Players: %2 | Endpoint: %3:%4"),QString::fromUtf8("Сервер: %1 | Игроки: %2 | Адрес: %3:%4")},
-            {QString::fromUtf8("Morrowind Together - Server Browser (private test)"),QString::fromUtf8("Morrowind Together — Список приватных серверов")},
+            {QString::fromUtf8("OpenMW Multiplayer - Server Browser (private test)"),QString::fromUtf8("OpenMW Multiplayer — Список приватных серверов")},
             {QString::fromUtf8("Refresh searches the selected endpoint, local network and optional private registry."),QString::fromUtf8("Обновление ищет серверы по выбранному адресу, в локальной сети и приватном реестре.")},
             {QString::fromUtf8("Filter by server name or address"),QString::fromUtf8("Поиск по названию или адресу")},
             {QString::fromUtf8("Server"),QString::fromUtf8("Сервер")},
@@ -129,7 +129,7 @@ namespace Launcher::Multiplayer
             {QString::fromUtf8("Received %1 / %2 requirements"),QString::fromUtf8("Получено требований: %1 / %2")},
             {QString::fromUtf8("Server returned duplicate filenames."),QString::fromUtf8("Сервер вернул повторяющиеся имена файлов.")},
             {QString::fromUtf8("Check cancelled."),QString::fromUtf8("Проверка отменена.")},
-            {QString::fromUtf8("Morrowind Together - Multiplayer Mod Manager"),QString::fromUtf8("Morrowind Together — Менеджер модов")},
+            {QString::fromUtf8("OpenMW Multiplayer - Multiplayer Mod Manager"),QString::fromUtf8("OpenMW Multiplayer — Менеджер модов")},
             {QString::fromUtf8("OpenMW profile: %1 | %2 enabled files. Edit and clone profiles in Data Files."),QString::fromUtf8("Профиль OpenMW: %1 | Активных файлов: %2. Изменяйте и копируйте профили в файлах данных.")},
             {QString::fromUtf8("Local manifest. Compare with a live server or import a host manifest."),QString::fromUtf8("Локальный манифест. Сравните с сервером или импортируйте манифест хоста.")},
             {QString::fromUtf8("Content file"),QString::fromUtf8("Файл модификации")},

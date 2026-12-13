@@ -33,7 +33,7 @@ namespace Launcher::Multiplayer
         const std::function<void(QWidget*,const QString&,int)>& inspectMods = {})
     {
         QDialog window(parent);
-        window.setWindowTitle(mtTr("Morrowind Together - Server Browser (private test)"));
+        window.setWindowTitle(mtTr("OpenMW Multiplayer - Server Browser (private test)"));
         applyMorrowindStyle(window);
         window.resize(1040, 540);
         QVBoxLayout layout(&window);

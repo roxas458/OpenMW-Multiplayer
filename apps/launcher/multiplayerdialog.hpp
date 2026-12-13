@@ -145,7 +145,7 @@ namespace Launcher::Multiplayer
         const auto configAddress = namedId.isEmpty() ? address.toUtf8() : QByteArray("127.0.0.1");
         const int configPort = namedId.isEmpty() ? port : 25565;
         const QByteArray config = "[General]\nlocalAddress = " + configAddress + "\nport = " + QByteArray::number(configPort)
-            + "\nmaximumPlayers = 4\nhostname = Morrowind Together private test\nlogLevel = 1\npassword =\n"
+            + "\nmaximumPlayers = 4\nhostname = OpenMW Multiplayer private test\nlogLevel = 1\npassword =\n"
             "[Plugins]\nhome = ./" + relative.toUtf8() + "/server\nplugins = local.lua\n"
             "[MasterServer]\nenabled = false\naddress = localhost\nport = 25561\nrate = 10000\n";
         script += "end\nfunction OnServerPostInit()\n    tes3mp.LogMessage(1, \"MT_LOCAL_SERVER_READY\")\nend\n";
@@ -189,7 +189,7 @@ namespace Launcher::Multiplayer
         QSettings prefs(root.absoluteFilePath("mt-launcher.ini"), QSettings::IniFormat);
         activeLanguage()=languageOverride.isEmpty()?configuredLanguage():languageOverride;
         QDialog dialog(parent);
-        dialog.setWindowTitle(mtTr("Morrowind Together - Multiplayer"));
+        dialog.setWindowTitle(mtTr("OpenMW Multiplayer - Multiplayer"));
         applyMorrowindStyle(dialog);
         const auto available=dialog.screen()->availableGeometry().size();
         dialog.resize(qMin(960,available.width()-60),qMin(690,available.height()-70));
@@ -199,9 +199,9 @@ namespace Launcher::Multiplayer
         layout.setSpacing(10);
         QHBoxLayout heading;
         QVBoxLayout brand;
-        QLabel eyebrow(QStringLiteral("OPENMW  /  TES3MP   •   1.0.0-rc3.1"));
+        QLabel eyebrow(QStringLiteral("OMWMP   •   OpenMW 0.51.0"));
         eyebrow.setObjectName("mtEyebrow");
-        QLabel title(QStringLiteral("Morrowind Together"));
+        QLabel title(QStringLiteral("OpenMW Multiplayer"));
         title.setObjectName("mtTitle");
         brand.addWidget(&eyebrow); brand.addWidget(&title);
         heading.addLayout(&brand,1);
@@ -304,7 +304,7 @@ namespace Launcher::Multiplayer
         QLineEdit hostAddress(prefs.value("hostAddress", "127.0.0.1").toString());
         QSpinBox hostPort; hostPort.setRange(1,65535);
         hostPort.setValue(prefs.value("hostPort",25565).toInt());
-        QLineEdit hostname(prefs.value("hostname","Morrowind Together private test").toString());
+        QLineEdit hostname(prefs.value("hostname","OpenMW Multiplayer private test").toString());
         hostname.setMaxLength(100);
         QSpinBox capacity; capacity.setRange(1,64);
         capacity.setValue(prefs.value("capacity",4).toInt());
@@ -415,7 +415,7 @@ namespace Launcher::Multiplayer
             const auto id=worlds.currentData().toString();
             if (id.isEmpty())
             {
-                hostname.setText(prefs.value("hostname","Morrowind Together private test").toString());
+                hostname.setText(prefs.value("hostname","OpenMW Multiplayer private test").toString());
                 hostAddress.setText(prefs.value("hostAddress","127.0.0.1").toString());
                 hostPort.setValue(prefs.value("hostPort",25565).toInt());
                 capacity.setValue(prefs.value("capacity",4).toInt());

@@ -245,7 +245,7 @@ namespace Launcher::Multiplayer
     {
         const auto local=parseManifest(manifest);
         QDialog dialog(parent);
-        dialog.setWindowTitle(mtTr("Morrowind Together - Multiplayer Mod Manager"));
+        dialog.setWindowTitle(mtTr("OpenMW Multiplayer - Multiplayer Mod Manager"));
         applyMorrowindStyle(dialog);
         dialog.resize(1120,600);
         QVBoxLayout layout(&dialog);

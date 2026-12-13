@@ -1,124 +1,58 @@
-# Morrowind Together
+# OpenMW Multiplayer (OMWMP)
 
-Experimental co-op for OpenMW 0.51.0. The development branch is **main**. Candidate **1.0.0-rc3.1** uses protocol **54**. Use both clients and the server from the same build. The launcher checks the build and gameplay manifest. Use a trusted LAN or VPN and disposable profiles with legally installed game data.
+**One world. Many adventures.**
 
-- [Installation and two-player checks](docs/morrowind-together/RELEASE-PREPARATION-1.0.0-rc3.1.md)
-- [Changes, limitations and remaining release gates](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc3.1.md)
-- [Windows builds and diagnostics](https://github.com/roxas458/Morrowind-Together/actions/workflows/mt-windows-server.yml)
+Independent open-source multiplayer project based on OpenMW 0.51.0 and TES3MP, previously known as Morrowind Together. Our goal is cooperative exploration and quest progression in the native Morrowind engine. This is not an official OpenMW or TES3MP release.
 
-The upstream project description below applies to single-player OpenMW. Multiplayer quest, combat and mod compatibility remain under test.
+[![Windows validation](https://github.com/roxas458/Morrowind-Together/actions/workflows/mt-windows-server.yml/badge.svg?branch=main)](https://github.com/roxas458/Morrowind-Together/actions/workflows/mt-windows-server.yml)
+![Development status](https://img.shields.io/badge/status-release%20candidate-orange)
+![Protocol](https://img.shields.io/badge/protocol-61-blue)
+![License](https://img.shields.io/badge/license-GPL--3.0-blue)
 
----
+## Development status
 
-OpenMW
-======
+| Component | Current state |
+| --- | --- |
+| Development candidate | 1.0.0 RC4.6.5 stability audit |
+| Engine | OpenMW 0.51.0 |
+| Network protocol | 61 |
+| World archive | MTW v13 |
+| Windows x64 | [Successful validation of pre-rebrand code](https://github.com/roxas458/Morrowind-Together/actions/runs/49112453300) |
+| Public stable release | Not yet published |
 
-OpenMW is an open-source open-world RPG game engine that supports playing Morrowind by Bethesda Softworks. You need to own the game for OpenMW to play Morrowind.
+## Features
 
-OpenMW also comes with OpenMW-CS, a replacement for Bethesda's Construction Set.
+- Native multiplayer client and dedicated server with player, appearance, movement and animation synchronization.
+- Cell-scoped NPC authority, static reference binding, object synchronization and persistent world state.
+- Server-checked inventory transfers, historical receipts and conservative recovery of supported transactions.
+- Cooperative dialogue and journal mechanisms, with restrictions on script side effects.
+- Ordered mod manifest verification, CRC checks and multiplayer mod manager.
+- Opt-in Lua shared variables and event counters through `openmw.multiplayer`.
+- Qt launcher with server profiles and server browser.
 
-* Version: 0.51.0
-* License: GPLv3 (see [LICENSE](https://gitlab.com/OpenMW/openmw/-/raw/master/LICENSE) for more information)
-* Website: https://www.openmw.org
-* IRC: #openmw on irc.libera.chat
-* Discord: https://discord.gg/bWuqq2e
+These features are implemented to varying degrees; passing automated validation is not proof of full campaign or mod compatibility. Arbitrary Lua/MWScript side effects, generated actor persistence, and Tamriel Rebuilt gameplay still require further development or testing.
 
+## Getting started
 
-Font Licenses:
-* DejaVuLGCSansMono.ttf: custom (see [files/data/fonts/DejaVuFontLicense.txt](https://gitlab.com/OpenMW/openmw/-/raw/master/files/data/fonts/DejaVuFontLicense.txt) for more information)
-* DemonicLetters.ttf: SIL Open Font License (see [files/data/fonts/DemonicLettersFontLicense.txt](https://gitlab.com/OpenMW/openmw/-/raw/master/files/data/fonts/DemonicLettersFontLicense.txt) for more information)
-* MysticCards.ttf: SIL Open Font License (see [files/data/fonts/MysticCardsFontLicense.txt](https://gitlab.com/OpenMW/openmw/-/raw/master/files/data/fonts/MysticCardsFontLicense.txt) for more information)
+1. Own and install the original Morrowind game and any required expansion/mod data.
+2. Open [Windows validation builds](https://github.com/roxas458/Morrowind-Together/actions/workflows/mt-windows-server.yml) and download the artifact from a successful run. GitHub sign-in may be required.
+3. Extract the package and read its included instructions. Configure both clients with matching game content, version and load order.
+4. Launch the server and connect using the multiplayer launcher on a trusted LAN or VPN. Back up character saves and server archives before testing.
 
-Current Status
---------------
+Existing RC packages use `tes3mp.exe`, `tes3mp-server.exe` and `openmw-launcher.exe`. The rebranding intentionally preserves these names and existing data paths until a validated migration is available.
 
-The main quests in Morrowind, Tribunal and Bloodmoon are all completable. Some issues with side quests are to be expected (but rare). Check the [bug tracker](https://gitlab.com/OpenMW/openmw/-/issues/?milestone_title=openmw-1.0) for a list of issues we need to resolve before the "1.0" release. Even before the "1.0" release, however, OpenMW boasts some new [features](https://wiki.openmw.org/index.php?title=Features), such as improved graphics and user interfaces.
+## Documentation
 
-Pre-existing modifications created for the original Morrowind engine can be hit-and-miss. The OpenMW script compiler performs more thorough error-checking than Morrowind does, meaning that a mod created for Morrowind may not necessarily run in OpenMW. Some mods also rely on quirky behaviour or engine bugs in order to work. We are considering such compatibility issues on a case-by-case basis - in some cases adding a workaround to OpenMW may be feasible, in other cases fixing the mod will be the only option. If you know of any mods that work or don't work, feel free to add them to the [Mod status](https://wiki.openmw.org/index.php?title=Mod_status) wiki page.
+- [Installation and two-player checks](docs/morrowind-together/RELEASE-PREPARATION-1.0.0-rc4.md)
+- [Inventory recovery](docs/morrowind-together/RC4.6.2-RECOVERY.md)
+- [Mod compatibility](docs/morrowind-together/RC4.6.3-MOD-COMPATIBILITY.md)
+- [Lua multiplayer API](docs/morrowind-together/RC4.6.4-LUA-SYNC.md)
+- [Modded world validation](docs/morrowind-together/RC4.6.5-MODDED-WORLD.md)
+- [Stability audit](docs/morrowind-together/RC4.6.5-STABILITY-AUDIT.md)
+- [Development history](DEVELOPMENT_PROGRESS.md)
+- [Branch policy](docs/morrowind-together/BRANCHING.md)
+- [Rebranding and migration](docs/morrowind-together/OMWMP-REBRANDING.md)
 
-Getting Started
----------------
+## Credits and licensing
 
-* [Official forums](https://forum.openmw.org/)
-* [Installation instructions](https://openmw.readthedocs.io/en/latest/manuals/installation/index.html)
-* [Build from source](https://wiki.openmw.org/index.php?title=Development_Environment_Setup)
-* [Testing the game](https://wiki.openmw.org/index.php?title=Testing)
-* [How to contribute](https://wiki.openmw.org/index.php?title=Contribution_Wanted)
-* [Report a bug](https://gitlab.com/OpenMW/openmw/issues) - read the [guidelines](https://wiki.openmw.org/index.php?title=Bug_Reporting_Guidelines) before submitting your first bug!
-* [Known issues](https://gitlab.com/OpenMW/openmw/issues?label_name%5B%5D=Bug)
-
-The data path
--------------
-
-The data path tells OpenMW where to find your Morrowind files. If you run the launcher, OpenMW should be able to pick up the location of these files on its own, if both Morrowind and OpenMW are installed properly (installing Morrowind under WINE is considered a proper install).
-
-Command line options
---------------------
-
-    Syntax: openmw <options>
-    Allowed options:
-      --config arg                          additional config directories
-      --replace arg                         settings where the values from the
-                                            current source should replace those
-                                            from lower-priority sources instead of
-                                            being appended
-      --user-data arg                       set user data directory (used for
-                                            saves, screenshots, etc)
-      --resources arg (=resources)          set resources directory
-      --help                                print help message
-      --version                             print version information and quit
-      --data arg (=data)                    set data directories (later directories
-                                            have higher priority)
-      --data-local arg                      set local data directory (highest
-                                            priority)
-      --fallback-archive arg (=fallback-archive)
-                                            set fallback BSA archives (later
-                                            archives have higher priority)
-      --start arg                           set initial cell
-      --content arg                         content file(s): esm/esp, or
-                                            omwgame/omwaddon/omwscripts
-      --groundcover arg                     groundcover content file(s): esm/esp,
-                                            or omwgame/omwaddon
-      --no-sound [=arg(=1)] (=0)            disable all sounds
-      --script-all [=arg(=1)] (=0)          compile all scripts (excluding dialogue
-                                            scripts) at startup
-      --script-all-dialogue [=arg(=1)] (=0) compile all dialogue scripts at startup
-      --script-console [=arg(=1)] (=0)      enable console-only script
-                                            functionality
-      --script-run arg                      select a file containing a list of
-                                            console commands that is executed on
-                                            startup
-      --script-warn [=arg(=1)] (=1)         handling of warnings when compiling
-                                            scripts
-                                            0 - ignore warnings
-                                            1 - show warnings but consider script as
-                                            correctly compiled anyway
-                                            2 - treat warnings as errors
-      --load-savegame arg                   load a save game file on game startup
-                                            (specify an absolute filename or a
-                                            filename relative to the current
-                                            working directory)
-      --skip-menu [=arg(=1)] (=0)           skip main menu on game startup
-      --new-game [=arg(=1)] (=0)            run new game sequence (ignored if
-                                            skip-menu=0)
-      --encoding arg (=win1252)             Character encoding used in OpenMW game
-                                            messages:
-
-                                            win1250 - Central and Eastern European
-                                            such as Polish, Czech, Slovak,
-                                            Hungarian, Slovene, Bosnian, Croatian,
-                                            Serbian (Latin script), Romanian and
-                                            Albanian languages
-
-                                            win1251 - Cyrillic alphabet such as
-                                            Russian, Bulgarian, Serbian Cyrillic
-                                            and other languages
-
-                                            win1252 - Western European (Latin)
-                                            alphabet, used by default
-      --fallback arg                        fallback values
-      --no-grab [=arg(=1)] (=0)             Don't grab mouse cursor
-      --export-fonts [=arg(=1)] (=0)        Export Morrowind .fnt fonts to PNG
-                                            image and XML file in current directory
-      --activate-dist arg (=-1)             activation distance override
-      --random-seed arg (=<impl defined>)   seed value for random number generator
+Built on the work of [OpenMW](https://openmw.org/) and [TES3MP](https://tes3mp.com/), with thanks to their contributors. The original source history, copyright notices and licenses remain intact. See [AUTHORS.md](AUTHORS.md), [LICENSE](LICENSE), [LICENSE-TES3MP](LICENSE-TES3MP), [TES3MP credits](tes3mp-credits.md) and [upstream engine information](docs/morrowind-together/UPSTREAM-README.md). Original Morrowind game assets are not distributed by this project.
