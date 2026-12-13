@@ -111,6 +111,7 @@ namespace  mwmp
         CellProgressRegistry cellProgress;
         PersistentNpcCells persistentNpcs;
         PersistentNpcInventories npcInventoryEvidence;
+        std::map<NpcInventoryKey, std::chrono::steady_clock::time_point> npcInventoryObservedAt;
         std::set<PlayerCell> recoveredNpcCells;
         std::filesystem::path worldStoragePath;
         std::string worldStorageIdentity;
@@ -144,6 +145,7 @@ namespace  mwmp
         void processPreviewStatistics(RakNet::Packet* packet);
         void processPreviewChat(RakNet::Packet* packet);
         void processNpcSnapshot(RakNet::Packet* packet);
+        void processNpcInventoryEvidence(RakNet::Packet* packet);
         void processNpcCombatRequest(RakNet::Packet* packet);
         void processNpcCombatAck(RakNet::Packet* packet);
         void processObjectSnapshot(RakNet::Packet* packet);

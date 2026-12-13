@@ -1323,6 +1323,7 @@ void OMW::Engine::go()
     bool mtInventoryWarning = false;
     auto mtNextStatistics = mtNextSnapshot;
     auto mtNextNpc = mtNextSnapshot;
+    auto mtNextNpcInventory = mtNextSnapshot;
     auto mtNextObject = mtNextSnapshot;
     auto mtNextObjectBinding = mtNextSnapshot;
     auto mtPreviousObjectBinding = mtNextSnapshot;
@@ -1451,7 +1452,7 @@ void OMW::Engine::go()
                 mtNextNpcBinding = mtPreviousNpcBinding = mtPreviousObjectBinding = mtNextObjectBinding = std::chrono::steady_clock::now();
                 mtObjectBindingCell = {};
                 mtLastPublishedCell = {};
-                mtNextSnapshot = mtNextInventory = mtNextJournal = mtNextWorld = mtNextWeather = mtNextGlobals = mtNextStatistics = mtNextNpc = mtNextObject = std::chrono::steady_clock::now();
+                mtNextSnapshot = mtNextInventory = mtNextJournal = mtNextWorld = mtNextWeather = mtNextGlobals = mtNextStatistics = mtNextNpc = mtNextNpcInventory = mtNextObject = std::chrono::steady_clock::now();
                 mtPreviousFrame = mtNextSnapshot;
                 mtInventoryWarning = mtStatisticsWarning = false;
                 mtWasConnected = connected;
@@ -1993,6 +1994,26 @@ void OMW::Engine::go()
                         mMtSession->publishNpcs(npcCell, actors, complete);
                     }
                     mtNextNpc = now + mwmp::npcPublicationInterval;
+                }
+                if (haveLocal && !mMtRemoteValidation && mMtSession->worldReplayReady() && now >= mtNextNpcInventory)
+                {
+                    const auto player = mWorld->getPlayerPtr();
+                    if (!player.isEmpty() && player.isInCell() && mMtSession->hasLocalNpcAuthority(cell))
+                    {
+                        const auto found = mMtSession->npcSnapshots().find({mMtSession->localPlayerId(), cell});
+                        if (found != mMtSession->npcSnapshots().end())
+                            mwmp::bindNativeNpcs(player, player.getCell(), found->second,
+                                [&](const MWWorld::Ptr& ptr, const mwmp::NpcState& actor) {
+                                    try
+                                    {
+                                        if (const auto evidence = mwmp::captureNpcInventoryEvidence(ptr, cell, actor))
+                                            mMtSession->publishNpcInventoryEvidence(*evidence);
+                                    }
+                                    catch (const std::exception& e)
+                                    { Log(Debug::Warning) << "MT_NPC_INVENTORY_EVIDENCE_SKIPPED " << e.what(); }
+                                });
+                    }
+                    mtNextNpcInventory = now + std::chrono::seconds(5);
                 }
                 if (haveLocal && !mMtRemoteValidation && mMtSession->worldReplayReady() && now >= mtNextObject)
                 {

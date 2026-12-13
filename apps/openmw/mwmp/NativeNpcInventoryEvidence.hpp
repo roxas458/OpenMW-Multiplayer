@@ -1,6 +1,7 @@
 #pragma once
 #include "NativeContainerState.hpp"
 #include <components/openmw-mp/PersistentNpcInventory.hpp>
+#include <components/openmw-mp/NpcSnapshot.hpp>
 #include "../mwworld/inventorystore.hpp"
 
 namespace mwmp

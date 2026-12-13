@@ -953,6 +953,46 @@ void Networking::processNpcSnapshot(RakNet::Packet* packet)
         peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, guid, false);
 }
 
+void Networking::processNpcInventoryEvidence(RakNet::Packet* packet)
+{
+    if (worldStoragePath.empty() || packet->length > maxNpcInventoryRecordBytes) return;
+    auto* player = Players::getPlayer(packet->guid);
+    const auto now = std::chrono::steady_clock::now();
+    if (!player || !player->isHandshaked() || !authorityParticipant(packet->guid, now)) return;
+    RakNet::BitStream input(packet->data, packet->length, false);
+    unsigned char type{}; RakNet::RakNetGUID claimed;
+    NpcInventoryEvidence evidence;
+    if (!input.Read(type) || type != ID_MT_NPC_INVENTORY_EVIDENCE || !input.Read(claimed)
+        || claimed != packet->guid || !readNpcInventoryEvidence(input, evidence)
+        || previewPlayers.at(packet->guid).value.cell != evidence.cell) return;
+    const auto owner = previewNpcs.find({packet->guid, evidence.cell});
+    if (owner == previewNpcs.end() || !npcLeaseFresh(owner->second.received, now)) return;
+    const auto key = npcInventoryKey(evidence);
+    const auto actor = std::find_if(owner->second.value.actors.begin(), owner->second.value.actors.end(),
+        [&](const NpcState& v) { return NpcInventoryKey{v.contentFile, v.reference} == key
+            && canonicalCellId(v.baseId) == canonicalCellId(evidence.base); });
+    if (actor == owner->second.value.actors.end()) return;
+    for (const auto& [otherKey, entry] : previewNpcs)
+    {
+        if (otherKey == owner->first || !npcLeaseFresh(entry.received, now)) continue;
+        if (std::any_of(entry.value.actors.begin(), entry.value.actors.end(), [&](const NpcState& v) {
+            return NpcInventoryKey{v.contentFile, v.reference} == key;
+        })) return; // Ambiguous live identity is not evidence.
+    }
+    const auto previous = npcInventoryEvidence.find(key);
+    if (previous == npcInventoryEvidence.end() && npcInventoryEvidence.size() >= maxNpcInventoryRecords) return;
+    if (previous != npcInventoryEvidence.end()
+        && canonicalCellId(previous->second.base) != canonicalCellId(evidence.base)) return;
+    const auto stamp = npcInventoryObservedAt.find(key);
+    if (stamp != npcInventoryObservedAt.end() && now - stamp->second < std::chrono::seconds(2)) return;
+    npcInventoryObservedAt.insert_or_assign(key, now);
+    if (previous == npcInventoryEvidence.end() || previous->second != evidence)
+    {
+        npcInventoryEvidence.insert_or_assign(key, std::move(evidence));
+        worldStorageDirty = true;
+    }
+}
+
 void Networking::processNpcCombatRequest(RakNet::Packet* packet)
 {
     const auto now = std::chrono::steady_clock::now();
@@ -1368,6 +1408,8 @@ void Networking::update(RakNet::Packet *packet, RakNet::BitStream &bsIn)
         processPreviewChat(packet);
     else if (packet->data[0] == ID_MT_NPC_SNAPSHOT)
         processNpcSnapshot(packet);
+    else if (packet->data[0] == ID_MT_NPC_INVENTORY_EVIDENCE)
+        processNpcInventoryEvidence(packet);
     else if (packet->data[0] == ID_MT_NPC_COMBAT)
     {
         if (packet->length > maxNpcCombatClaimBytes) return;

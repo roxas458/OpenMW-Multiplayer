@@ -718,6 +718,15 @@ bool mwmp::ClientSession::publishNpcs(const PlayerCell& cell, const std::vector<
     return true;
 }
 
+bool mwmp::ClientSession::publishNpcInventoryEvidence(const NpcInventoryEvidence& evidence)
+{
+    if (!worldReplayReady() || !hasLocalNpcAuthority(evidence.cell)
+        || evidence.cell != mImpl->publishedCell || !validNpcInventoryEvidence(evidence)) return false;
+    RakNet::BitStream out;
+    return writeNpcInventoryEvidence(out, mImpl->peer->GetMyGUID(), evidence, true)
+        && mImpl->peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, mImpl->server, false);
+}
+
 const std::map<mwmp::NpcOwnerCell, mwmp::NpcBatch>& mwmp::ClientSession::npcSnapshots() const
 {
     return mImpl->npcs;

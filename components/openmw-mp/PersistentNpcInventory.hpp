@@ -44,10 +44,10 @@ namespace mwmp
     // Disk-only record. Reuses an existing message tag solely within .mtw
     // storage; no change to the live player inventory packet or protocol.
     inline bool writeNpcInventoryEvidence(RakNet::BitStream& out, RakNet::RakNetGUID diskGuid,
-        const NpcInventoryEvidence& v)
+        const NpcInventoryEvidence& v, bool live = false)
     {
         if (!validNpcInventoryEvidence(v)) return false;
-        out.Write(static_cast<unsigned char>(ID_MT_PLAYER_INVENTORY)); out.Write(diskGuid);
+        out.Write(static_cast<unsigned char>(live ? ID_MT_NPC_INVENTORY_EVIDENCE : ID_MT_PLAYER_INVENTORY)); out.Write(diskGuid);
         writeCell(out, v.cell); out.Write(v.contentFile); out.Write(v.reference); writeAppearanceId(out, v.base);
         out.Write(static_cast<std::uint8_t>(v.contents.items.size()));
         for (const auto& [key, count] : v.contents.items)

@@ -21,6 +21,7 @@
 #include <components/openmw-mp/ServerAddress.hpp>
 #include <map>
 #include <components/openmw-mp/NpcBinding.hpp>
+#include <components/openmw-mp/PersistentNpcInventory.hpp>
 #include <components/openmw-mp/NpcCombatClaim.hpp>
 #include <components/openmw-mp/DeferredNpcHit.hpp>
 #include <optional>
@@ -93,6 +94,7 @@ namespace mwmp
         void finishNpcCombatGrant(const CombatGrant& grant);
         bool hasLocalNpcAuthority(const PlayerCell& cell) const;
         bool publishNpcs(const PlayerCell& cell, const std::vector<NpcState>& actors, bool complete = false);
+        bool publishNpcInventoryEvidence(const NpcInventoryEvidence& evidence);
         const std::map<NpcOwnerCell, NpcBatch>& npcSnapshots() const;
         std::optional<NpcBatch> takeNpcRecoverySeed(const PlayerCell& cell);
         bool hasPendingNpcRecovery() const;

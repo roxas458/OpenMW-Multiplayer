@@ -214,6 +214,13 @@ namespace mwmp
         NpcInventoryEvidence evidence{cell, 0, 100, "fixture-npc", {true, {{"gold_001", 7}, {"fixture-item", 1}}}, true};
         evidence.equipment[0] = "fixture-item";
         requireWorldStorageTest(validNpcInventoryEvidence(evidence));
+        RakNet::BitStream liveEvidence;
+        requireWorldStorageTest(writeNpcInventoryEvidence(liveEvidence, RakNet::RakNetGUID{}, evidence, true));
+        unsigned char evidenceType{}; RakNet::RakNetGUID evidenceGuid;
+        NpcInventoryEvidence decodedEvidence;
+        requireWorldStorageTest(liveEvidence.Read(evidenceType) && evidenceType == ID_MT_NPC_INVENTORY_EVIDENCE
+            && liveEvidence.Read(evidenceGuid) && readNpcInventoryEvidence(liveEvidence, decodedEvidence)
+            && decodedEvidence == evidence);
         auto badEquipment = evidence; badEquipment.equipment[1] = "fixture-item";
         requireWorldStorageTest(!validNpcInventoryEvidence(badEquipment));
         badEquipment = evidence; badEquipment.equipmentKnown = false;
