@@ -275,6 +275,19 @@ int main()
     }
     RakNet::BitStream capacityWire;
     check(validObjectBatch(capacity) && writeObjectBatch(capacityWire, guid, capacity));
+    // A disjoint partial native observation cannot evict committed server drops
+    // or leave a stale complete archive when the merged native roster overflows.
+    CellProgressRegistry crowded;
+    auto& archived = crowded.cells.emplace(cell, CellProgress{maxSharedDropsPerCell, cell, 1, capacity}).first->second;
+    check(validCellProgress(archived));
+    auto newItem = vase;
+    newItem.reference = maxObjectStates + 1;
+    ObjectBatch partialOverflow{2, cell, {newItem}, false};
+    const auto* invalidated = crowded.observe(partialOverflow);
+    check(invalidated && invalidated->revision == maxSharedDropsPerCell + 1
+        && !invalidated->archive->complete && invalidated->archive->objects == capacity.objects);
+    check(!crowded.observe(partialOverflow));
+    check(findGroundStack(*archived.archive, {sharedDropFile, 1}, "vase"));
     capacity.objects.push_back({sharedDropFile, maxSharedDropsPerCell + 1, "vase", ObjectKind::GroundItem});
     check(!validObjectBatch(capacity));
     std::cout << "MT_SHARED_DROP_REGRESSION_OK\n";

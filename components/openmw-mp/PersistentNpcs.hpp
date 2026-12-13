@@ -106,9 +106,45 @@ namespace mwmp
             actor.grounded = false;
             actors.emplace(Key{actor.contentFile, actor.reference}, std::move(actor));
         }
-        if (old != cells.end() && !complete)
+        if (old != cells.end())
+        {
+            // A static reference cannot silently change its base record. Keep
+            // the last valid identity and invalidate completeness on conflict.
             for (const auto& actor : old->second.actors)
-                actors.try_emplace(Key{actor.contentFile, actor.reference}, actor);
+            {
+                const Key key{actor.contentFile, actor.reference};
+                const auto found = actors.find(key);
+                if (found != actors.end()
+                    && canonicalCellId(found->second.baseId) != canonicalCellId(actor.baseId))
+                {
+                    found->second = actor;
+                    complete = false;
+                }
+            }
+            if (!complete)
+                for (const auto& actor : old->second.actors)
+                    actors.try_emplace(Key{actor.contentFile, actor.reference}, actor);
+            // Do not leave a stale complete recovery seed when a partial union
+            // exceeds the archive budget. Preserve prior identities (including
+            // cross-cell claims), refresh overlapping records, and quarantine
+            // the roster until a complete observation fits.
+            if (actors.size() > maxNpcStates)
+            {
+                std::map<Key, NpcState> bounded;
+                for (const auto& actor : old->second.actors)
+                {
+                    const Key key{actor.contentFile, actor.reference};
+                    bounded.emplace(key, actors.at(key));
+                }
+                for (const auto& [key, actor] : actors)
+                {
+                    if (bounded.size() >= maxNpcStates) break;
+                    bounded.try_emplace(key, actor);
+                }
+                actors = std::move(bounded);
+                complete = false;
+            }
+        }
         if (actors.size() > maxNpcStates) return false;
         if (actors.empty())
         {

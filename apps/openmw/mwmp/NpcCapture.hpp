@@ -23,9 +23,10 @@ namespace mwmp
         if (player.isEmpty() || !player.isInCell() || !store) return actors;
         using Key = std::tuple<bool, std::int32_t, std::uint32_t>;
         std::map<Key, MWWorld::Ptr> candidates;
-        std::set<Key> ambiguous;
-        // A cell with more than this many distinct duplicates is already
-        // unsupported; fail closed rather than grow the quarantine without bound.
+        std::set<Key> seen;
+        // Track identities independently of the bounded candidate selection.
+        // Eviction from candidates must not erase evidence of a duplicate.
+        constexpr std::size_t maxScannedIdentities = 4096;
         bool invalidRoster = false;
         const auto& esm = world.getStore();
         bool truncated = false;
@@ -51,13 +52,13 @@ namespace mwmp
             if (base.empty() || base.size() > 128 || ref.mContentFile < -1 || ref.mContentFile >= 1000)
             { truncated = true; return true; }
             const Key key{!ref.hasContentFile(), ref.mContentFile, ref.mIndex};
-            if (ambiguous.contains(key)) { truncated = true; return true; }
-            if (candidates.contains(key))
+            if (!seen.insert(key).second)
             {
-                candidates.erase(key); ambiguous.insert(key); truncated = true;
-                if (ambiguous.size() > maxNpcStates) { invalidRoster = true; return false; }
+                candidates.erase(key);
+                truncated = true;
                 return true;
             }
+            if (seen.size() > maxScannedIdentities) { invalidRoster = true; return false; }
             candidates.emplace(key, ptr);
             if (candidates.size() > maxNpcStates)
             {

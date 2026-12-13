@@ -23,6 +23,12 @@ int main()
     if (issues.size() != 3 || issues.back().reason != ModMismatch::Checksum) return 7;
     wrong = matching; wrong.pop_back(); wrong.push_back({"Other.esp", {4}});
     if (compareModManifests(wrong, required).size() != 2) return 8;
+    wrong = matching; wrong.erase(wrong.begin());
+    const auto missing = compareModManifests(wrong, required);
+    if (missing.size() != 1 || missing.front().reason != ModMismatch::Missing) return 10;
+    wrong = matching; wrong.insert(wrong.begin(), {"Extra.esp", {4}});
+    const auto extra = compareModManifests(wrong, required);
+    if (extra.size() != 1 || extra.front().reason != ModMismatch::Extra) return 11;
     wrong = matching; wrong.push_back({"MORROWIND.ESM", {1}});
     if (validModManifest(wrong, true) || validModFileName("../bad.esp")
         || !builtinModFile("BUILTIN.OMWSCRIPTS") || modFileKind("Gameplay.OMWSCRIPTS") != ModFileKind::Lua) return 9;

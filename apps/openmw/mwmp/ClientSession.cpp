@@ -715,6 +715,11 @@ bool mwmp::ClientSession::publishNpcs(const PlayerCell& cell, const std::vector<
             && std::chrono::steady_clock::now() - mImpl->lastCombatClaim < npcAuthorityTimeout)) return false;
     NpcBatch value{mImpl->npcSequence + 1, cell, actors, complete};
     if (!validNpcBatch(value)) return false;
+    // Enumeration order is not state. Normalize before heartbeat comparison
+    // so reordered-but-identical rosters do not produce redundant packets.
+    std::sort(value.actors.begin(), value.actors.end(), [](const auto& a, const auto& b) {
+        return std::tie(a.contentFile, a.reference) < std::tie(b.contentFile, b.reference);
+    });
     const auto now = std::chrono::steady_clock::now();
     const auto last = mImpl->npcSent.find(cell);
     // Only skip unchanged updates while the server has echoed our current lease.

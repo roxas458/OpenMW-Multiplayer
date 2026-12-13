@@ -237,6 +237,21 @@ namespace mwmp
                         }
                     }
                 }
+                // After a handoff, the new owner's journal may omit a reward
+                // already observed and persisted by the previous owner. Never
+                // enable automatic following of that unfinished stage.
+                if (entry.status == QuestAuthorityStatus::Active && !entry.finished)
+                {
+                    if (!track.evidenceConsistent)
+                    {
+                        entry.status = QuestAuthorityStatus::Conflict;
+                        entry.journalRevision = 0;
+                        entry.rewardObserved = false;
+                    }
+                    else if (std::any_of(track.rewards.begin(), track.rewards.end(),
+                        [&](const auto& reward) { return reward.stage == entry.stage; }))
+                        entry.rewardObserved = true;
+                }
                 if (!track.evidenceConsistent) entry.rewardObserved = false;
                 next.emplace(id, std::move(entry));
             }

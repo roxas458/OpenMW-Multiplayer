@@ -44,7 +44,8 @@ namespace mwmp
     }
     inline bool sameDialogueActor(const DialogueValues& a, const DialogueValues& b)
     {
-        return sameDialogueReference(a, b) && a.cell == b.cell && a.baseId == b.baseId;
+        return sameDialogueReference(a, b) && a.cell == b.cell
+            && canonicalCellId(a.baseId) == canonicalCellId(b.baseId);
     }
     struct DialogueSession
     {

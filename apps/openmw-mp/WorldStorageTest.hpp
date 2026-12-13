@@ -363,6 +363,24 @@ namespace mwmp
             crowdedBatch.actors.push_back(actor);
         }
         crowdedWorld.npcs.insert_or_assign(cell, crowdedBatch);
+        // A partial overflow must invalidate a complete seed, not erase old
+        // identities or falsely advertise a recoverable cell.
+        auto overflowNpcs = crowdedWorld.npcs;
+        auto overflowActor = crowdedBatch.actors.front();
+        overflowActor.reference = maxNpcStates + 1;
+        NpcBatch overflow{2, cell, {overflowActor}, false};
+        requireWorldStorageTest(observePersistentNpcs(overflowNpcs, overflow)
+            && !overflowNpcs.at(cell).complete
+            && overflowNpcs.at(cell).actors == crowdedBatch.actors
+            && !recoverableNpcCells(overflowNpcs).contains(cell));
+        requireWorldStorageTest(!observePersistentNpcs(overflowNpcs, overflow));
+        auto conflictingNpc = crowdedBatch;
+        conflictingNpc.actors.front().baseId = "conflicting-base";
+        requireWorldStorageTest(!observePersistentNpcs(overflowNpcs, conflictingNpc)
+            || !overflowNpcs.at(cell).complete);
+        requireWorldStorageTest(overflowNpcs.at(cell).actors.front().baseId == crowdedBatch.actors.front().baseId);
+        requireWorldStorageTest(observePersistentNpcs(overflowNpcs, crowdedBatch)
+            && recoverableNpcCells(overflowNpcs).contains(cell));
         const auto crowdedPath = directory / "crowded-mod-cell.mtw";
         savePersistentWorld(crowdedPath, identity, crowdedWorld);
         requireWorldStorageTest(readPersistentWorld(crowdedPath, identity, loaded) == Status::Valid

@@ -56,6 +56,16 @@ namespace mwmp
         std::map<std::string, int> localByName, requiredByName;
         for (int i = 0; i < static_cast<int>(local.size()); ++i) localByName.emplace(modFileKey(local[i].first), i);
         for (int i = 0; i < static_cast<int>(required.size()); ++i) requiredByName.emplace(modFileKey(required[i].first), i);
+        // Compare order among shared files, not absolute indices shifted by
+        // a missing or extra plugin. The strict acceptance rule is unchanged:
+        // any missing, extra, reordered or mismatched file is still rejected.
+        std::map<std::string, int> localRank, requiredRank;
+        int rank = 0;
+        for (const auto& [name, hashes] : local)
+            if (requiredByName.contains(modFileKey(name))) localRank.emplace(modFileKey(name), rank++);
+        rank = 0;
+        for (const auto& [name, hashes] : required)
+            if (localByName.contains(modFileKey(name))) requiredRank.emplace(modFileKey(name), rank++);
         std::vector<ModIssue> issues;
         for (int i = 0; i < static_cast<int>(required.size()); ++i)
         {
@@ -63,7 +73,8 @@ namespace mwmp
             const auto found = localByName.find(modFileKey(name));
             if (found == localByName.end()) { issues.push_back({ModMismatch::Missing, name, -1, i}); continue; }
             const auto j = found->second;
-            if (j != i) issues.push_back({ModMismatch::Order, name, j, i});
+            if (localRank.at(modFileKey(name)) != requiredRank.at(modFileKey(name)))
+                issues.push_back({ModMismatch::Order, name, j, i});
             if (!hashes.empty() && (local[j].second.size() != 1
                 || std::find(hashes.begin(), hashes.end(), local[j].second.front()) == hashes.end()))
                 issues.push_back({ModMismatch::Checksum, name, j, i});

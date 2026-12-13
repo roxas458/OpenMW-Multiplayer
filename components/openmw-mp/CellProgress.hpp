@@ -69,6 +69,16 @@ namespace mwmp
             if (!batch.complete && observed.empty()) return nullptr;
             auto old = cells.find(batch.cell);
             bool complete = batch.complete;
+            const auto invalidateCompleteArchive = [&]() -> const CellProgress* {
+                if (old == cells.end() || !old->second.archive || !old->second.archive->complete
+                    || old->second.revision == std::numeric_limits<std::uint64_t>::max()) return nullptr;
+                // Retain every committed drop, pickup tombstone and container
+                // record. The rejected merge must not masquerade as a complete
+                // recovery checkpoint or destroy any server-owned item.
+                old->second.archive->complete = false;
+                ++old->second.revision;
+                return &old->second;
+            };
             if (old != cells.end() && old->second.archive)
             {
                 // Incomplete observations do not imply absence. Keep the last known
@@ -83,7 +93,7 @@ namespace mwmp
                     }
                     const auto it = observed.find(objectKey(value));
                     if (it != observed.end() && (canonicalCellId(it->second.baseId) != canonicalCellId(value.baseId)
-                        || it->second.kind != value.kind)) return nullptr;
+                        || it->second.kind != value.kind)) return invalidateCompleteArchive();
                     if (it == observed.end() && (!batch.complete
                         || (value.kind == ObjectKind::GroundItem && value.count == 0)
                         || (value.kind == ObjectKind::Container && (value.container.present || value.door.present))))
@@ -115,10 +125,11 @@ namespace mwmp
                     }
                 }
             }
-            if (observed.size() > maxArchiveObjectStates || (!batch.complete && observed.empty())) return nullptr;
+            if (observed.size() > maxArchiveObjectStates || (!batch.complete && observed.empty()))
+                return invalidateCompleteArchive();
             ObjectBatch archive{1, batch.cell, {}, complete};
             for (auto& [key, object] : observed) archive.objects.push_back(std::move(object));
-            if (!validObjectBatch(archive)) return nullptr;
+            if (!validObjectBatch(archive)) return invalidateCompleteArchive();
             if (old != cells.end() && old->second.archive)
             {
                 const auto& previous = *old->second.archive;
@@ -127,7 +138,7 @@ namespace mwmp
             }
             // A merge must remain encodable; never commit an archive that cannot be replayed or saved.
             RakNet::BitStream encoded;
-            if (!writeObjectBatch(encoded, RakNet::RakNetGUID{}, archive)) return nullptr;
+            if (!writeObjectBatch(encoded, RakNet::RakNetGUID{}, archive)) return invalidateCompleteArchive();
             auto* entry = findOrCreate(batch.cell);
             if (!entry || entry->revision == std::numeric_limits<std::uint64_t>::max()) return nullptr;
             entry->archive = std::move(archive);

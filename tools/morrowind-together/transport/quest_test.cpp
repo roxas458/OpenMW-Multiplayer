@@ -58,7 +58,26 @@ int main()
     grant.status = QuestAuthorityStatus::Conflict;
     check(!authorityMatches(grant, 33, {7, b}, second, false));
 
+    // A departed owner's durable reward observation must still block
+    // automatic following even if the replacement owner lacks that evidence.
+    QuestAuthorityRegistry registry;
+    PlayerJournal owner{1, b};
+    owner.values.rewards.push_back({second, {{"mod item", 1}}});
+    check(registry.refresh({{33, &owner}}));
+    check(registry.snapshot.entries.at(id).rewardObserved);
+    PlayerJournal replacement{1, b};
+    check(registry.refresh({{34, &replacement}}));
+    check(registry.snapshot.entries.at(id).owner == 34 && registry.snapshot.entries.at(id).rewardObserved);
+    replacement.values.rewards.push_back({second, {{"mod item", 2}}});
+    ++replacement.revision;
+    check(registry.refresh({{34, &replacement}}));
+    check(registry.snapshot.entries.at(id).status == QuestAuthorityStatus::Conflict
+        && !registry.snapshot.entries.at(id).journalRevision && validQuestAuthority(registry.snapshot));
+
     DialogueValues actor{true, PlayerCell::interior("inn"), 7, 23, "actor"};
+    auto caseVariant = actor;
+    caseVariant.baseId = "ACTOR";
+    check(sameDialogueActor(actor, caseVariant));
     auto moved = actor;
     moved.cell = PlayerCell::interior("hall");
     check(sameDialogueReference(actor, moved) && !sameDialogueActor(actor, moved));
