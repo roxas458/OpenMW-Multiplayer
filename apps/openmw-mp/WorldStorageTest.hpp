@@ -214,6 +214,39 @@ namespace mwmp
         NpcInventoryEvidence evidence{cell, 0, 100, "fixture-npc", {true, {{"gold_001", 7}, {"fixture-item", 1}}}, true};
         evidence.equipment[0] = "fixture-item";
         requireWorldStorageTest(validNpcInventoryEvidence(evidence));
+        // RC4.6: pure recovery planning and checkpoint overwrite protection.
+        auto localInventory = evidence;
+        localInventory.contents.items["gold_001"] = 3;
+        localInventory.contents.items["extra-item"] = 2;
+        localInventory.equipment[0].clear();
+        const auto recoveryPlan = planNpcInventoryRecovery(localInventory, evidence);
+        requireWorldStorageTest(recoveryPlan && recoveryPlan->equipmentChanged
+            && recoveryPlan->equipment == evidence.equipment
+            && recoveryPlan->delta == ContainerDelta{{"extra-item", -2}, {"gold_001", 4}});
+        const auto alreadyRestored = planNpcInventoryRecovery(evidence, evidence);
+        requireWorldStorageTest(alreadyRestored && alreadyRestored->delta.empty() && !alreadyRestored->equipmentChanged);
+        auto wrongActor = localInventory; ++wrongActor.reference;
+        requireWorldStorageTest(!planNpcInventoryRecovery(wrongActor, evidence));
+        wrongActor = localInventory; wrongActor.base = "other-npc";
+        requireWorldStorageTest(!planNpcInventoryRecovery(wrongActor, evidence));
+        wrongActor = localInventory; wrongActor.cell = PlayerCell::interior("other cell");
+        requireWorldStorageTest(!planNpcInventoryRecovery(wrongActor, evidence));
+        wrongActor = localInventory; wrongActor.contents = {};
+        requireWorldStorageTest(!planNpcInventoryRecovery(wrongActor, evidence));
+        wrongActor = localInventory; wrongActor.equipmentKnown = false;
+        requireWorldStorageTest(!planNpcInventoryRecovery(wrongActor, evidence));
+        PersistentNpcInventories recoveredInventories{{npcInventoryKey(evidence), evidence}};
+        NpcInventoryRecoveryFence fence;
+        fence.reset(recoveredInventories);
+        requireWorldStorageTest(!fence.confirm(recoveredInventories, localInventory)
+            && fence.pending.contains(npcInventoryKey(evidence))
+            && recoveredInventories.at(npcInventoryKey(evidence)) == evidence);
+        auto equipmentOnly = evidence; equipmentOnly.equipment[0].clear();
+        requireWorldStorageTest(!fence.confirm(recoveredInventories, equipmentOnly));
+        requireWorldStorageTest(fence.confirm(recoveredInventories, evidence) && fence.pending.empty());
+        requireWorldStorageTest(fence.confirm(recoveredInventories, localInventory));
+        fence.reset(recoveredInventories);
+        requireWorldStorageTest(!fence.confirm(recoveredInventories, localInventory));
         RakNet::BitStream liveEvidence;
         requireWorldStorageTest(writeNpcInventoryEvidence(liveEvidence, RakNet::RakNetGUID{}, evidence, true));
         unsigned char evidenceType{}; RakNet::RakNetGUID evidenceGuid;

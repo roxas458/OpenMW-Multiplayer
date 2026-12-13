@@ -111,6 +111,7 @@ namespace  mwmp
         CellProgressRegistry cellProgress;
         PersistentNpcCells persistentNpcs;
         PersistentNpcInventories npcInventoryEvidence;
+        NpcInventoryRecoveryFence npcInventoryRecoveryFence;
         std::map<NpcInventoryKey, std::chrono::steady_clock::time_point> npcInventoryObservedAt;
         std::set<PlayerCell> recoveredNpcCells;
         std::filesystem::path worldStoragePath;

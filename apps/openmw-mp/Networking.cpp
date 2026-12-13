@@ -995,6 +995,11 @@ void Networking::processNpcInventoryEvidence(RakNet::Packet* packet)
     if (previous == npcInventoryEvidence.end() && npcInventoryEvidence.size() >= maxNpcInventoryRecords) return;
     if (previous != npcInventoryEvidence.end()
         && canonicalCellId(previous->second.base) != canonicalCellId(evidence.base)) return;
+    if (!npcInventoryRecoveryFence.confirm(npcInventoryEvidence, evidence))
+    {
+        reportAuthorityConflict(packet->guid, "restored-npc-inventory");
+        return; // Keep the checkpoint until native recovery is confirmed.
+    }
     const auto stamp = npcInventoryObservedAt.find(key);
     if (stamp != npcInventoryObservedAt.end() && now - stamp->second < std::chrono::seconds(2)) return;
     npcInventoryObservedAt.insert_or_assign(key, now);
@@ -1659,6 +1664,7 @@ void Networking::configureWorldStorage(const std::filesystem::path& path, const 
     transferReceipts = std::move(loaded.receipts);
     persistentNpcs = std::move(loaded.npcs);
     npcInventoryEvidence = std::move(loaded.npcInventories);
+    npcInventoryRecoveryFence.reset(npcInventoryEvidence);
     recoveredNpcCells = recoverableNpcCells(persistentNpcs);
     LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "MT_NPC_ARCHIVE_RESTORED cells=%u", static_cast<unsigned>(persistentNpcs.size()));
     const auto now = std::chrono::steady_clock::now();

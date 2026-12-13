@@ -3,6 +3,7 @@
 #include <components/openmw-mp/Packets/Player/PlayerSnapshot.hpp>
 #include <map>
 #include <array>
+#include <set>
 
 namespace mwmp
 {
@@ -40,6 +41,53 @@ namespace mwmp
         }
         return true;
     }
+
+    // Recovery is a separate operation from live evidence. The plan is pure:
+    // native item/slot compatibility and the server's authority must still be checked
+    // before applying any delta to an actual actor.
+    struct NpcInventoryRecoveryPlan
+    {
+        ContainerDelta delta;
+        bool equipmentChanged = false;
+        std::array<std::string, npcEquipmentSlots> equipment{};
+    };
+    inline std::optional<NpcInventoryRecoveryPlan> planNpcInventoryRecovery(
+        const NpcInventoryEvidence& local, const NpcInventoryEvidence& saved)
+    {
+        if (!validNpcInventoryEvidence(local) || !validNpcInventoryEvidence(saved)
+            || npcInventoryKey(local) != npcInventoryKey(saved) || local.cell != saved.cell
+            || canonicalCellId(local.base) != canonicalCellId(saved.base)
+            || local.equipmentKnown != saved.equipmentKnown) return std::nullopt;
+        auto delta = planContainerDelta(local.contents, saved.contents);
+        if (!delta) return std::nullopt;
+        return NpcInventoryRecoveryPlan{std::move(*delta), local.equipment != saved.equipment, saved.equipment};
+    }
+
+    // Until native recovery is available, a recovered record is immutable
+    // until the authoritative client actually observes its saved state.
+    // Unknown or mismatching observations must never replace the checkpoint.
+    struct NpcInventoryRecoveryFence
+    {
+        std::set<NpcInventoryKey> pending;
+        void reset(const PersistentNpcInventories& archive)
+        {
+            pending.clear();
+            for (const auto& [key, value] : archive)
+                pending.insert(key);
+        }
+        bool confirm(const PersistentNpcInventories& archive, const NpcInventoryEvidence& observed)
+        {
+            const auto key = npcInventoryKey(observed);
+            if (!validNpcInventoryEvidence(observed)) return false;
+            if (!pending.contains(key)) return true;
+            const auto saved = archive.find(key);
+            if (saved == archive.end()) return false;
+            const auto plan = planNpcInventoryRecovery(observed, saved->second);
+            if (!plan || !plan->delta.empty() || plan->equipmentChanged) return false;
+            pending.erase(key);
+            return true;
+        }
+    };
 
     // Disk uses its existing inventory tag. Live evidence is a client-only
     // NPC snapshot extension: sequence zero is forbidden for ordinary snapshots.
