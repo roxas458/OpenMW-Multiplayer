@@ -1,0 +1,7 @@
+# RC4.6 — Native NPC inventory recovery integration
+
+Server-origin sequence-zero NPC snapshot offers carry the exact client observation and saved target. Only the current authenticated NPC authority in the same cell can receive an offer. The client matches the last sent observation and recaptures native state before a one-time application. Confirmation is a server-origin offer with equal expected and target. Pending offers block the existing native save guard until confirmation.
+
+The native path reconciles supported, resolved, non-scripted static actor stores through OpenMW item APIs. It validates records and equipment slots before mutation, removes excess quantities, applies supported equipment, recaptures state and attempts rollback to the observed state if reconciliation fails. Existing MTW v10 and protocol 58 packet IDs are unchanged. Older clients ignore recovery offers.
+
+Limitations: no automatic grants of missing items, including replacement variants that require a positive delta. NPC/corpse looting still needs a shared transaction ledger before grants can be safe. Dynamic actors, unresolved inventories, scripted actors/items, selected enchantments and open container listeners are excluded. Rollback is best effort; partial rollback failure is logged and the pending offer remains. The save guard is session-local and does not prove crash-safe recovery or prevent all interactions before an offer arrives. Remote non-authoritative clients are not yet synchronized. Windows compilation and two-client native gameplay validation are required.

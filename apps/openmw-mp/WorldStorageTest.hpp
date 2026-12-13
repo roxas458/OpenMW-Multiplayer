@@ -256,6 +256,19 @@ namespace mwmp
             && liveEvidence.Read(evidenceGuid) && liveEvidence.Read(evidenceMarker)
             && evidenceMarker == npcInventoryEvidenceMarker && readNpcInventoryEvidence(liveEvidence, decodedEvidence)
             && decodedEvidence == evidence);
+        RakNet::BitStream recoveryOffer;
+        requireWorldStorageTest(writeNpcInventoryRecoveryOffer(recoveryOffer, RakNet::RakNetGUID{}, {localInventory, evidence}));
+        NpcInventoryRecoveryOffer decodedOffer;
+        requireWorldStorageTest(recoveryOffer.Read(evidenceType) && evidenceType == ID_MT_NPC_SNAPSHOT
+            && recoveryOffer.Read(evidenceGuid) && recoveryOffer.Read(evidenceMarker)
+            && evidenceMarker == npcInventoryEvidenceMarker && readNpcInventoryRecoveryOffer(recoveryOffer, decodedOffer)
+            && decodedOffer.expected == localInventory && decodedOffer.target == evidence);
+        requireWorldStorageTest(!npcInventoryRecoveryWithoutGrants(*recoveryPlan));
+        auto excess = evidence; excess.contents.items["gold_001"] += 4;
+        const auto removeExcess = planNpcInventoryRecovery(excess, evidence);
+        requireWorldStorageTest(removeExcess && npcInventoryRecoveryWithoutGrants(*removeExcess));
+        RakNet::BitStream rejectedOffer;
+        requireWorldStorageTest(!writeNpcInventoryRecoveryOffer(rejectedOffer, RakNet::RakNetGUID{}, {wrongActor, evidence}));
         auto badEquipment = evidence; badEquipment.equipment[1] = "fixture-item";
         requireWorldStorageTest(!validNpcInventoryEvidence(badEquipment));
         badEquipment = evidence; badEquipment.equipmentKnown = false;

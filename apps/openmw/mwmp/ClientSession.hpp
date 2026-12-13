@@ -95,6 +95,7 @@ namespace mwmp
         bool hasLocalNpcAuthority(const PlayerCell& cell) const;
         bool publishNpcs(const PlayerCell& cell, const std::vector<NpcState>& actors, bool complete = false);
         bool publishNpcInventoryEvidence(const NpcInventoryEvidence& evidence);
+        std::optional<NpcInventoryRecoveryOffer> takeNpcInventoryRecovery(const NpcInventoryEvidence& observed);
         const std::map<NpcOwnerCell, NpcBatch>& npcSnapshots() const;
         std::optional<NpcBatch> takeNpcRecoverySeed(const PlayerCell& cell);
         bool hasPendingNpcRecovery() const;

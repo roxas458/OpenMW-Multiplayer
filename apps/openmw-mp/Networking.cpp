@@ -995,14 +995,26 @@ void Networking::processNpcInventoryEvidence(RakNet::Packet* packet)
     if (previous == npcInventoryEvidence.end() && npcInventoryEvidence.size() >= maxNpcInventoryRecords) return;
     if (previous != npcInventoryEvidence.end()
         && canonicalCellId(previous->second.base) != canonicalCellId(evidence.base)) return;
-    if (!npcInventoryRecoveryFence.confirm(npcInventoryEvidence, evidence))
-    {
-        reportAuthorityConflict(packet->guid, "restored-npc-inventory");
-        return; // Keep the checkpoint until native recovery is confirmed.
-    }
     const auto stamp = npcInventoryObservedAt.find(key);
     if (stamp != npcInventoryObservedAt.end() && now - stamp->second < std::chrono::seconds(2)) return;
     npcInventoryObservedAt.insert_or_assign(key, now);
+    const bool recovering = npcInventoryRecoveryFence.pending.contains(key);
+    const auto sendRecovery = [&](const NpcInventoryEvidence& target) {
+        RakNet::BitStream out;
+        return writeNpcInventoryRecoveryOffer(out, peer->GetMyGUID(), {evidence, target})
+            && peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, packet->guid, false);
+    };
+    if (!npcInventoryRecoveryFence.confirm(npcInventoryEvidence, evidence))
+    {
+        if (previous != npcInventoryEvidence.end()) sendRecovery(previous->second);
+        reportAuthorityConflict(packet->guid, "restored-npc-inventory");
+        return; // Keep the checkpoint until native recovery is confirmed.
+    }
+    if (recovering && !sendRecovery(evidence))
+    {
+        npcInventoryRecoveryFence.pending.insert(key);
+        return; // Retry confirmation on the next authoritative observation.
+    }
     if (previous == npcInventoryEvidence.end() || previous->second != evidence)
     {
         npcInventoryEvidence.insert_or_assign(key, std::move(evidence));

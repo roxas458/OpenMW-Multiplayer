@@ -7,7 +7,7 @@
 
 namespace mwmp
 {
-    // Offline native evidence, never authority to grant an item or equip it.
+    // Native evidence is observation only. Server-origin recovery offers are separate.
     inline constexpr unsigned npcEquipmentSlots = 19;
     inline constexpr unsigned maxNpcInventoryRecords = 2048;
     inline constexpr unsigned maxNpcInventoryRecordBytes = 8192;
@@ -63,7 +63,7 @@ namespace mwmp
         return NpcInventoryRecoveryPlan{std::move(*delta), local.equipment != saved.equipment, saved.equipment};
     }
 
-    // Until native recovery is available, a recovered record is immutable
+    // A recovered record remains immutable
     // until the authoritative client actually observes its saved state.
     // Unknown or mismatching observations must never replace the checkpoint.
     struct NpcInventoryRecoveryFence
@@ -92,12 +92,10 @@ namespace mwmp
     // Disk uses its existing inventory tag. Live evidence is a client-only
     // NPC snapshot extension: sequence zero is forbidden for ordinary snapshots.
     inline constexpr std::uint32_t npcInventoryEvidenceMarker = 0;
-    inline bool writeNpcInventoryEvidence(RakNet::BitStream& out, RakNet::RakNetGUID diskGuid,
-        const NpcInventoryEvidence& v, bool live = false)
+    inline bool writeNpcInventoryPayload(RakNet::BitStream& out, const NpcInventoryEvidence& v)
     {
         if (!validNpcInventoryEvidence(v)) return false;
-        out.Write(static_cast<unsigned char>(live ? ID_MT_NPC_SNAPSHOT : ID_MT_PLAYER_INVENTORY)); out.Write(diskGuid);
-        if (live) out.Write(npcInventoryEvidenceMarker);
+        const auto start = out.GetNumberOfBytesUsed();
         writeCell(out, v.cell); out.Write(v.contentFile); out.Write(v.reference); writeAppearanceId(out, v.base);
         out.Write(static_cast<std::uint8_t>(v.contents.items.size()));
         for (const auto& [key, count] : v.contents.items)
@@ -105,11 +103,20 @@ namespace mwmp
         out.Write(static_cast<std::uint8_t>(v.equipmentKnown));
         if (v.equipmentKnown)
             for (const auto& key : v.equipment) writeAppearanceId(out, key);
-        return out.GetNumberOfBytesUsed() <= maxNpcInventoryRecordBytes;
+        return out.GetNumberOfBytesUsed() - start <= maxNpcInventoryRecordBytes;
+    }
+    inline bool writeNpcInventoryEvidence(RakNet::BitStream& out, RakNet::RakNetGUID diskGuid,
+        const NpcInventoryEvidence& v, bool live = false)
+    {
+        if (!validNpcInventoryEvidence(v)) return false;
+        out.Write(static_cast<unsigned char>(live ? ID_MT_NPC_SNAPSHOT : ID_MT_PLAYER_INVENTORY)); out.Write(diskGuid);
+        if (live) out.Write(npcInventoryEvidenceMarker);
+        return writeNpcInventoryPayload(out, v) && out.GetNumberOfBytesUsed() <= maxNpcInventoryRecordBytes;
     }
 
-    inline bool readNpcInventoryEvidence(RakNet::BitStream& in, NpcInventoryEvidence& result)
+    inline bool readNpcInventoryPayload(RakNet::BitStream& in, NpcInventoryEvidence& result)
     {
+        const auto start = in.GetReadOffset();
         NpcInventoryEvidence v;
         std::uint8_t count{}, known{};
         if (!readCell(in, v.cell) || !in.Read(v.contentFile) || !in.Read(v.reference)
@@ -125,8 +132,47 @@ namespace mwmp
         v.equipmentKnown = known != 0;
         if (v.equipmentKnown)
             for (auto& key : v.equipment) if (!readAppearanceId(in, key)) return false;
-        if (in.GetNumberOfUnreadBits() || !validNpcInventoryEvidence(v)) return false;
+        if (in.GetReadOffset() - start > maxNpcInventoryRecordBytes * 8u || !validNpcInventoryEvidence(v)) return false;
         result = std::move(v);
+        return true;
+    }
+
+    inline bool readNpcInventoryEvidence(RakNet::BitStream& in, NpcInventoryEvidence& result)
+    {
+        NpcInventoryEvidence v;
+        if (!readNpcInventoryPayload(in, v) || in.GetNumberOfUnreadBits()) return false;
+        result = std::move(v);
+        return true;
+    }
+
+    struct NpcInventoryRecoveryOffer
+    {
+        NpcInventoryEvidence expected, target;
+    };
+    inline constexpr unsigned maxNpcInventoryOfferBytes = 2 * maxNpcInventoryRecordBytes + 32;
+    inline bool writeNpcInventoryRecoveryOffer(RakNet::BitStream& out, RakNet::RakNetGUID server,
+        const NpcInventoryRecoveryOffer& v)
+    {
+        if (!planNpcInventoryRecovery(v.expected, v.target)) return false;
+        out.Write(static_cast<unsigned char>(ID_MT_NPC_SNAPSHOT)); out.Write(server);
+        out.Write(npcInventoryEvidenceMarker);
+        return writeNpcInventoryPayload(out, v.expected) && writeNpcInventoryPayload(out, v.target)
+            && out.GetNumberOfBytesUsed() <= maxNpcInventoryOfferBytes;
+    }
+    inline bool readNpcInventoryRecoveryOffer(RakNet::BitStream& in, NpcInventoryRecoveryOffer& result)
+    {
+        NpcInventoryRecoveryOffer v;
+        if (!readNpcInventoryPayload(in, v.expected) || !readNpcInventoryPayload(in, v.target)
+            || in.GetNumberOfUnreadBits() || !planNpcInventoryRecovery(v.expected, v.target)) return false;
+        result = std::move(v);
+        return true;
+    }
+    // A restore may remove excess items or adjust equipment, but must not
+    // grant missing items until NPC looting shares the player transaction ledger.
+    inline bool npcInventoryRecoveryWithoutGrants(const NpcInventoryRecoveryPlan& plan)
+    {
+        for (const auto& [key, count] : plan.delta)
+            if (count > 0) return false;
         return true;
     }
 }

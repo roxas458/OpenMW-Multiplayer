@@ -24,6 +24,7 @@
 #include "mwmp/NativeRemoteActorProbe.hpp"
 #include "mwmp/NativeNpcCells.hpp"
 #include "mwmp/NativeNpcRecovery.hpp"
+#include "mwmp/NativeNpcInventoryRecovery.hpp"
 #include "mwmp/NativeDoorSync.hpp"
 #include "mwmp/NativeContainerTransfer.hpp"
 #include "mwmp/NativeGroundItems.hpp"
@@ -2007,7 +2008,18 @@ void OMW::Engine::go()
                                     try
                                     {
                                         if (const auto evidence = mwmp::captureNpcInventoryEvidence(ptr, cell, actor))
-                                            mMtSession->publishNpcInventoryEvidence(*evidence);
+                                        {
+                                            if (const auto offer = mMtSession->takeNpcInventoryRecovery(*evidence))
+                                            {
+                                                const bool restored = mwmp::applyNativeNpcInventoryRecovery(ptr, cell, actor, *offer);
+                                                Log(restored ? Debug::Info : Debug::Warning)
+                                                    << (restored ? "MT_NPC_INVENTORY_RECOVERY_APPLIED " : "MT_NPC_INVENTORY_RECOVERY_REVIEW ")
+                                                    << actor.baseId;
+                                                if (const auto after = mwmp::captureNpcInventoryEvidence(ptr, cell, actor))
+                                                    mMtSession->publishNpcInventoryEvidence(*after);
+                                            }
+                                            else mMtSession->publishNpcInventoryEvidence(*evidence);
+                                        }
                                     }
                                     catch (const std::exception& e)
                                     { Log(Debug::Warning) << "MT_NPC_INVENTORY_EVIDENCE_SKIPPED " << e.what(); }

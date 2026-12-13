@@ -147,6 +147,9 @@ struct mwmp::ClientSession::Impl
     std::map<NpcOwnerCell, NpcBatch> npcs;
     std::map<PlayerCell, NpcBatch> npcRecoverySeeds;
     std::set<PlayerCell> attemptedNpcRecovery;
+    PersistentNpcInventories sentNpcInventories;
+    std::map<NpcInventoryKey, NpcInventoryRecoveryOffer> npcInventoryOffers;
+    std::set<NpcInventoryKey> attemptedNpcInventories;
     NpcBindingSummary npcBinding;
     unsigned npcApplied = 0, npcExpired = 0, npcSuppressed = 0;
     struct SentNpc { NpcBatch value; std::chrono::steady_clock::time_point sent; };
@@ -232,6 +235,7 @@ void mwmp::ClientSession::disconnect()
     mImpl->publishedCell = {};
     mImpl->npcs.clear();
     mImpl->npcRecoverySeeds.clear(); mImpl->attemptedNpcRecovery.clear();
+    mImpl->sentNpcInventories.clear(); mImpl->npcInventoryOffers.clear(); mImpl->attemptedNpcInventories.clear();
     mImpl->npcBinding = {};
     mImpl->npcApplied = 0;
     mImpl->npcExpired = mImpl->npcSuppressed = 0;
@@ -723,8 +727,24 @@ bool mwmp::ClientSession::publishNpcInventoryEvidence(const NpcInventoryEvidence
     if (!worldReplayReady() || !hasLocalNpcAuthority(evidence.cell)
         || evidence.cell != mImpl->publishedCell || !validNpcInventoryEvidence(evidence)) return false;
     RakNet::BitStream out;
-    return writeNpcInventoryEvidence(out, mImpl->peer->GetMyGUID(), evidence, true)
-        && mImpl->peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, mImpl->server, false);
+    const auto key = npcInventoryKey(evidence);
+    if (worldWasRecovered() && !mImpl->sentNpcInventories.contains(key)
+        && mImpl->sentNpcInventories.size() >= maxNpcInventoryRecords) return false;
+    if (!writeNpcInventoryEvidence(out, mImpl->peer->GetMyGUID(), evidence, true)
+        || !mImpl->peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, mImpl->server, false)) return false;
+    if (worldWasRecovered()) mImpl->sentNpcInventories.insert_or_assign(key, evidence);
+    return true;
+}
+
+std::optional<mwmp::NpcInventoryRecoveryOffer> mwmp::ClientSession::takeNpcInventoryRecovery(
+    const NpcInventoryEvidence& observed)
+{
+    const auto key = npcInventoryKey(observed);
+    const auto found = mImpl->npcInventoryOffers.find(key);
+    if (!worldWasRecovered() || observed.cell != mImpl->publishedCell || !hasLocalNpcAuthority(observed.cell)
+        || found == mImpl->npcInventoryOffers.end() || found->second.expected != observed
+        || !mImpl->attemptedNpcInventories.insert(key).second) return std::nullopt;
+    return found->second;
 }
 
 const std::map<mwmp::NpcOwnerCell, mwmp::NpcBatch>& mwmp::ClientSession::npcSnapshots() const
@@ -743,7 +763,7 @@ std::optional<mwmp::NpcBatch> mwmp::ClientSession::takeNpcRecoverySeed(const Pla
 
 bool mwmp::ClientSession::hasPendingNpcRecovery() const
 {
-    return !mImpl->npcRecoverySeeds.empty();
+    return !mImpl->npcRecoverySeeds.empty() || !mImpl->npcInventoryOffers.empty();
 }
 
 mwmp::RemotePlayerId mwmp::ClientSession::localPlayerId() const
@@ -1423,6 +1443,33 @@ bool mwmp::ClientSession::poll()
         }
         if (type == ID_MT_NPC_SNAPSHOT)
         {
+            const auto payload = input.GetReadOffset();
+            std::uint32_t marker{};
+            if (!input.Read(marker)) continue;
+            if (marker == npcInventoryEvidenceMarker)
+            {
+                NpcInventoryRecoveryOffer offer;
+                if (guid != packet->guid || !worldWasRecovered() || packet->length > maxNpcInventoryOfferBytes
+                    || !readNpcInventoryRecoveryOffer(input, offer)
+                    || offer.expected.cell != mImpl->publishedCell || !hasLocalNpcAuthority(offer.expected.cell)) continue;
+                const auto key = npcInventoryKey(offer.expected);
+                const auto sent = mImpl->sentNpcInventories.find(key);
+                if (sent == mImpl->sentNpcInventories.end() || sent->second != offer.expected) continue;
+                const auto pending = mImpl->npcInventoryOffers.find(key);
+                if (offer.expected == offer.target)
+                {
+                    if (pending != mImpl->npcInventoryOffers.end())
+                    {
+                        const auto plan = planNpcInventoryRecovery(offer.expected, pending->second.target);
+                        if (plan && plan->delta.empty() && !plan->equipmentChanged)
+                            mImpl->npcInventoryOffers.erase(pending);
+                    }
+                }
+                else if (!mImpl->attemptedNpcInventories.contains(key))
+                    mImpl->npcInventoryOffers.insert_or_assign(key, std::move(offer));
+                continue;
+            }
+            input.SetReadOffset(payload);
             NpcBatch value;
             if (!readNpcBatch(input, value)) continue;
             if (guid == packet->guid)
