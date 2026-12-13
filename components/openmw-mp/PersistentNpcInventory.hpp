@@ -89,7 +89,7 @@ namespace mwmp
         }
     };
 
-    // Disk uses its existing inventory tag. Live evidence is a client-only
+    // Disk uses its existing inventory tag. Live evidence shares a directional
     // NPC snapshot extension: sequence zero is forbidden for ordinary snapshots.
     inline constexpr std::uint32_t npcInventoryEvidenceMarker = 0;
     inline bool writeNpcInventoryPayload(RakNet::BitStream& out, const NpcInventoryEvidence& v)

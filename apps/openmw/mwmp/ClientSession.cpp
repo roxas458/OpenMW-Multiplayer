@@ -1454,7 +1454,6 @@ bool mwmp::ClientSession::poll()
                     || offer.expected.cell != mImpl->publishedCell || !hasLocalNpcAuthority(offer.expected.cell)) continue;
                 const auto key = npcInventoryKey(offer.expected);
                 const auto sent = mImpl->sentNpcInventories.find(key);
-                if (sent == mImpl->sentNpcInventories.end() || sent->second != offer.expected) continue;
                 const auto pending = mImpl->npcInventoryOffers.find(key);
                 if (offer.expected == offer.target)
                 {
@@ -1465,7 +1464,8 @@ bool mwmp::ClientSession::poll()
                             mImpl->npcInventoryOffers.erase(pending);
                     }
                 }
-                else if (!mImpl->attemptedNpcInventories.contains(key))
+                else if (sent != mImpl->sentNpcInventories.end() && sent->second == offer.expected
+                    && !mImpl->attemptedNpcInventories.contains(key))
                     mImpl->npcInventoryOffers.insert_or_assign(key, std::move(offer));
                 continue;
             }

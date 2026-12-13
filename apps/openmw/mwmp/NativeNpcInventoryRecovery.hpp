@@ -1,5 +1,6 @@
 #pragma once
 #include "NativeNpcInventoryEvidence.hpp"
+#include "PlayerCellCapture.hpp"
 #include <stdexcept>
 #include <algorithm>
 
