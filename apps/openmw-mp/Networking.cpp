@@ -927,6 +927,7 @@ void Networking::processNpcSnapshot(RakNet::Packet* packet)
         && (!sameHandoffRoster(offer->second.offered, value)
             || !eligibleCombatHandoff(value, offer->second.claim, previewPlayers.at(offer->second.owner).value)))
         npcCombatHandoffs.erase(offer);
+    if (!worldStoragePath.empty() && observePersistentNpcs(persistentNpcs, value)) worldStorageDirty = true;
     previewNpcSequences.insert_or_assign(packet->guid, value.sequence);
     previewNpcs.insert_or_assign(key, NpcEntry{std::move(value), now});
     if (acquired) LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "MT_NPC_AUTHORITY_ACQUIRED");
@@ -1586,6 +1587,8 @@ void Networking::configureWorldStorage(const std::filesystem::path& path, const 
     sharedGlobals.checkpoint = std::move(loaded.globals);
     cellProgress.cells = std::move(loaded.cells);
     transferReceipts = std::move(loaded.receipts);
+    persistentNpcs = std::move(loaded.npcs);
+    LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "MT_NPC_ARCHIVE_RESTORED cells=%u", static_cast<unsigned>(persistentNpcs.size()));
     const auto now = std::chrono::steady_clock::now();
     for (auto& [key, receipt] : transferReceipts)
     {
@@ -1611,7 +1614,7 @@ bool Networking::flushWorldStorage()
     try
     {
         const PersistentWorld state{sharedWorld.checkpoint, regionalWeather.states, sharedGlobals.checkpoint,
-            cellProgress.cells, questAuthority.persistentQuests(), transferReceipts};
+            cellProgress.cells, questAuthority.persistentQuests(), transferReceipts, persistentNpcs};
         savePersistentWorld(worldStoragePath, worldStorageIdentity, state);
         worldStorageDirty = false;
         LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "MT_WORLD_STORAGE_SAVED");

@@ -13,6 +13,7 @@
 #include "mwmp/PlayerJournalCapture.hpp"
 #include "mwmp/QuestRewardCapture.hpp"
 #include "mwmp/WorldCapture.hpp"
+#include "mwmp/NativeWorldSeed.hpp"
 #include "mwmp/GlobalCapture.hpp"
 #include <components/openmw-mp/WorldTimeSync.hpp>
 #include "mwmp/NativeDialogueGate.hpp"
@@ -1207,6 +1208,33 @@ void OMW::Engine::go()
         });
         Log(Debug::Info) << "MT_ENGINE_SESSION_READY: handshake sent; preview only";
     }
+    else if (!mMtRemoteValidation && mMtRuntimeFrames == 0)
+    {
+        mWindowManager->setInteractiveConsoleHandler([this](std::string_view command) {
+            constexpr std::string_view prefix = "/mt worldseed ";
+            if (!command.starts_with(prefix) && command != "/mt worldseed") return false;
+            const auto print = [this](const std::string& value) {
+                mWindowManager->printToConsole("[MT] " + value + "\n", MWBase::WindowManager::sConsoleColor_Info);
+            };
+            try
+            {
+                if (command == "/mt worldseed" || !mwmp::validWorldStorageId(command.substr(prefix.size())))
+                    throw std::runtime_error("Usage: /mt worldseed WORLD_ID");
+                if (mStateManager->getState() != MWState::StateManager::State_Running
+                    || mStateManager->lastSavegame().empty())
+                    throw std::runtime_error("Load an existing native save in singleplayer first");
+                const auto output = mCfgMgr.getUserDataPath() / "mt-native-import.mtw";
+                const auto result = mwmp::writeNativeWorldSeed(*mWorld, *MWBase::Environment::get().getWorldModel(),
+                    output, command.substr(prefix.size()));
+                print("Seed written: " + Files::pathToUnicodeString(output) + " | cells="
+                    + std::to_string(result.cells) + " objects=" + std::to_string(result.objects)
+                    + " NPC records=" + std::to_string(result.actors) + " partial cells=" + std::to_string(result.partial)
+                    + ". Supported records only; NPC archive is not live replay.");
+            }
+            catch (const std::exception& e) { print(std::string("World seed failed: ") + e.what()); }
+            return true;
+        });
+    }
 #endif
 
 #ifdef _WIN32
@@ -2169,6 +2197,7 @@ void OMW::Engine::go()
     mLuaWorker->join();
 #ifdef MT_CLIENT_INTEGRATION
     mViewer->stopThreading();
+    mWindowManager->setInteractiveConsoleHandler({});
     mtReportRuntime();
     if (mMtSession)
     {

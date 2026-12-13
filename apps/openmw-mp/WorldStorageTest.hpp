@@ -165,6 +165,33 @@ namespace mwmp
         bytes.resize(bytes.size() - 4);
         storageU32(bytes, worldStorageChecksum(bytes, bytes.size()));
         requireWorldStorageTest(decodePersistentWorld(bytes, identity, loaded) == Status::Valid && loaded.receipts.size() == 1);
+        // RC4.3: static NPC archive, no transport target or animation on disk.
+        auto npcWorld = state;
+        NpcState npc{0, 100, "fixture-npc"};
+        npc.statistics.present = true;
+        npc.statistics.dynamics[0] = {10.f, 0.f, 10.f};
+        npc.statistics.dynamics[1] = {10.f, 0.f, 10.f};
+        auto another = npc; another.reference = 101;
+        NpcBatch live{42, cell, {npc, another}, true};
+        requireWorldStorageTest(observePersistentNpcs(npcWorld.npcs, live));
+        requireWorldStorageTest(npcWorld.npcs.at(cell).sequence == 1);
+        npc.statistics.dead = true; npc.statistics.dynamics[0].current = 0.f;
+        NpcBatch partial{43, cell, {npc}, false};
+        requireWorldStorageTest(observePersistentNpcs(npcWorld.npcs, partial)
+            && npcWorld.npcs.at(cell).actors.size() == 2 && !npcWorld.npcs.at(cell).complete);
+        requireWorldStorageTest(!observePersistentNpcs(npcWorld.npcs, partial));
+        const auto npcPath = directory / "npc-world.mtw";
+        savePersistentWorld(npcPath, identity, npcWorld);
+        requireWorldStorageTest(readPersistentWorld(npcPath, identity, loaded) == Status::Valid
+            && loaded.npcs.at(cell).actors == npcWorld.npcs.at(cell).actors
+            && loaded.npcs.at(cell).actors.front().statistics.dead);
+        requireWorldStorageTest(encodePersistentWorld(npcWorld, identity, bytes));
+        bytes[worldStorageMagic.size()] = 8;
+        bytes.resize(bytes.size() - 4);
+        storageU32(bytes, worldStorageChecksum(bytes, bytes.size()));
+        requireWorldStorageTest(decodePersistentWorld(bytes, identity, loaded) == Status::Invalid);
+        requireWorldStorageTest(observePersistentNpcs(npcWorld.npcs, NpcBatch{44, cell, {}, true})
+            && npcWorld.npcs.empty());
         // Keep the valid primary intact even if a different world occupies its backup path.
         const auto other = directory / "other.mtw";
         savePersistentWorld(other, "different-profile", state);

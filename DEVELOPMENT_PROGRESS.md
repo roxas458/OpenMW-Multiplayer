@@ -78,6 +78,12 @@ Compared the RC3 base fac2e7e270a7d709a8545db04091f32e9c27616c with main (9 comm
 - New offline server command --mt-audit-recovery compares MT2 client request fields against the selected archive, reporting accepted/conflict, mismatch, missing or legacy unverified. It makes no writes and grants no items; it does not establish ownership, verify the checkpoint fingerprint or prove world identity beyond the explicitly supplied archive identity.
 - Full native host world import/export, unvisited cells, durable character identity, cross-peer atomic checkpoints and automatic recovery remain open. No build or multiplayer test run; source regression fixtures added.
 
+## RC4.3 development — native world seed and historical NPC records (partial)
+
+- Archive v9 stores bounded static NPC observations (position, rotation, supported statistics and death state) without transport ownership, AI targets, animation or combat playback. Partial rosters retain previously observed actors when they fit; a complete empty roster clears that cell's historical entry. Generated actors and cross-cell identity reconciliation remain unsupported. The archive is restored to the server's historical registry, NOT automatically applied to native actors after restart.
+- An explicit offline /mt worldseed WORLD_ID console command converts supported loaded native cell stores to a new mt-native-import.mtw archive using the existing native .omwsave loader, including supported static objects, container and door state, static NPC observations, time and opt-in globals. No existing archive overwrite or merge, no automatic host detection, no unvisited cells or scripted state. NPC archive is diagnostic only; server's existing object recovery rules still apply. The normal native save format and wire protocol remain unchanged.
+- Source regression tests added. Build and live validation not run. Full native world import/export, generated objects, global character identities, automatic actor replay and host/guest atomic checkpoints remain blockers.
+
 ## Outstanding release blockers
 
 1. Durable client-side transfer escrow across process termination and backup rollback; atomic native settlement and a recovery UX. Current quarantine is deliberately conservative, not recovery. Unsupported inventories, scripted/restocking containers, corpses and ground transactions still need real synchronization.

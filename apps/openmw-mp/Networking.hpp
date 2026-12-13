@@ -109,6 +109,7 @@ namespace  mwmp
         RegionalWeatherRegistry regionalWeather;
         GlobalRegistry sharedGlobals;
         CellProgressRegistry cellProgress;
+        PersistentNpcCells persistentNpcs;
         std::filesystem::path worldStoragePath;
         std::string worldStorageIdentity;
         bool worldStorageDirty = false;

@@ -6,6 +6,7 @@
 #include <components/openmw-mp/QuestAuthority.hpp>
 #include <components/openmw-mp/Packets/Object/ContainerTransfer.hpp>
 #include <components/openmw-mp/Packets/Player/PlayerJournal.hpp>
+#include <components/openmw-mp/PersistentNpcs.hpp>
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -39,14 +40,15 @@ namespace mwmp
         // The original transport number is an idempotency key only. No live
         // sessions, inventory grants, timestamps or leases are restored.
         TransferReceiptHistory receipts;
+        PersistentNpcCells npcs;
     };
     using WorldStorageBytes = std::vector<unsigned char>;
     inline constexpr std::string_view worldStorageMagic = "MTWORLD1";
-    inline constexpr std::uint32_t worldStorageVersion = 8;
+    inline constexpr std::uint32_t worldStorageVersion = 9;
     inline constexpr unsigned maxTransferReceipts = 16384;
     inline constexpr unsigned legacyMaxTransferReceipts = 4096;
     inline constexpr std::size_t maxWorldStorageBytes = 24u * 1024u * 1024u;
-    inline constexpr unsigned maxStorageRecordBytes = maxJournalPacketBytes;
+    inline constexpr unsigned maxStorageRecordBytes = std::max<unsigned>(maxJournalPacketBytes, maxNpcPacketBytes);
     enum class WorldStorageStatus { Missing, Valid, Invalid, WrongIdentity, UnsupportedVersion };
 
     inline bool validWorldStorageId(std::string_view id)
@@ -84,13 +86,14 @@ namespace mwmp
     inline bool encodePersistentWorld(const PersistentWorld& state, std::string_view identity, WorldStorageBytes& result)
     {
         if (!validWorldStorageId(identity) || state.weather.size() > maxWeatherRegions || state.cells.size() > maxProgressCells
-            || state.quests.size() > maxAuthorityQuests || state.receipts.size() > maxTransferReceipts) return false;
+            || state.quests.size() > maxAuthorityQuests || state.receipts.size() > maxTransferReceipts
+            || state.npcs.size() > maxPersistentNpcCells) return false;
         WorldStorageBytes out(worldStorageMagic.begin(), worldStorageMagic.end());
         storageU32(out, worldStorageVersion);
         storageU32(out, static_cast<std::uint32_t>(identity.size()));
         out.insert(out.end(), identity.begin(), identity.end());
         storageU32(out, static_cast<std::uint32_t>(state.weather.size() + state.cells.size() + state.quests.size() + state.receipts.size()
-            + (state.world.revision ? 1 : 0) + (state.globals.revision ? 1 : 0)));
+            + state.npcs.size() + (state.world.revision ? 1 : 0) + (state.globals.revision ? 1 : 0)));
         const RakNet::RakNetGUID diskGuid{};
         if (state.world.revision)
         {
@@ -130,6 +133,12 @@ namespace mwmp
                 || !writeTransfer(packet, diskGuid, receipt.status, receipt.request)
                 || !appendStoragePacket(out, packet)) return false;
         }
+        for (const auto& [cell, batch] : state.npcs)
+        {
+            RakNet::BitStream packet;
+            if (cell != batch.cell || !validPersistentNpcBatch(batch)
+                || !writeNpcBatch(packet, diskGuid, batch) || !appendStoragePacket(out, packet)) return false;
+        }
         storageU32(out, worldStorageChecksum(out, out.size()));
         result = std::move(out); return true;
     }
@@ -155,14 +164,15 @@ namespace mwmp
         if (stored != identity) return Status::WrongIdentity;
         pos += idLength;
         const auto limit = maxWeatherRegions + maxProgressCells + 2 + (version >= 2 ? maxAuthorityQuests : 0)
-            + (version >= 8 ? maxTransferReceipts : version >= 3 ? legacyMaxTransferReceipts : 0);
+            + (version >= 8 ? maxTransferReceipts : version >= 3 ? legacyMaxTransferReceipts : 0)
+            + (version >= 9 ? maxPersistentNpcCells : 0);
         if (!storageReadU32(bytes, pos, count) || count > limit || pos > end) return Status::Invalid;
         PersistentWorld state;
         const RakNet::RakNetGUID diskGuid{};
         for (unsigned i = 0; i < count; ++i)
         {
             std::uint32_t length{};
-            if (!storageReadU32(bytes, pos, length) || !length || length > (version >= 2 ? maxStorageRecordBytes : maxCellProgressPacketBytes)
+            if (!storageReadU32(bytes, pos, length) || !length || length > (version >= 9 ? maxStorageRecordBytes : version >= 2 ? maxJournalPacketBytes : maxCellProgressPacketBytes)
                 || pos > end || length > end - pos) return Status::Invalid;
             RakNet::BitStream in(bytes.data() + pos, length, false);
             pos += length;
@@ -214,6 +224,14 @@ namespace mwmp
                     if (prior != state.receipts.end() && prior->first.first == key.first) return Status::Invalid;
                 }
                 if (!state.receipts.emplace(key, std::move(receipt)).second) return Status::Invalid;
+            }
+            else if (type == ID_MT_NPC_SNAPSHOT && version >= 9)
+            {
+                NpcBatch batch;
+                if (state.npcs.size() >= maxPersistentNpcCells || length > maxNpcPacketBytes
+                    || !readNpcBatch(in, batch) || !validPersistentNpcBatch(batch)) return Status::Invalid;
+                const auto cell = batch.cell;
+                if (!state.npcs.emplace(cell, std::move(batch)).second) return Status::Invalid;
             }
             else return Status::Invalid;
         }

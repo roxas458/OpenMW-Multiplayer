@@ -258,7 +258,10 @@ int main(int argc, char *argv[])
                 << " cells=" << state.cells.size() << " quests=" << state.quests.size();
             std::size_t rewards = 0;
             for (const auto& [id, values] : state.quests) rewards += values.rewards.size();
-            std::cout << " rewards=" << rewards << " receipts=" << state.receipts.size() << '\n';
+            std::size_t actors = 0;
+            for (const auto& [cell, batch] : state.npcs) actors += batch.actors.size();
+            std::cout << " rewards=" << rewards << " receipts=" << state.receipts.size()
+                << " npc_cells=" << state.npcs.size() << " npc_records=" << actors << '\n';
             return 0;
         }
         catch (const std::exception& e)
