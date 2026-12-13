@@ -66,7 +66,6 @@ namespace mwmp
                 object.activationRevision = 0;
                 observed.emplace(objectKey(object), std::move(object));
             }
-            if (!batch.complete && observed.empty()) return nullptr;
             auto old = cells.find(batch.cell);
             bool complete = batch.complete;
             const auto invalidateCompleteArchive = [&]() -> const CellProgress* {
@@ -79,6 +78,7 @@ namespace mwmp
                 ++old->second.revision;
                 return &old->second;
             };
+            if (!batch.complete && observed.empty()) return invalidateCompleteArchive();
             if (old != cells.end() && old->second.archive)
             {
                 // Incomplete observations do not imply absence. Keep the last known

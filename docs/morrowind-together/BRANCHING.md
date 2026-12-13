@@ -1,9 +1,9 @@
 # OpenMW Multiplayer branch policy
 
 Active development: main only. All new RC changes are committed directly to main.
-Current development candidate: RC4.7.2 stability and first OMWMP build (validation pending), protocol 61, archive v13.
-Last verified pre-rebrand candidate: RC4.6.5 stability audit, commit 0ceda76ffd00f616dc29a60d894c375a0ea34900.
-Windows validation: https://github.com/roxas458/OpenMW-Multiplayer/actions/runs/49112453300
+Current development candidate: RC4.8 multiplayer/world stability (validation pending), protocol 61, archive v13.
+Last verified candidate: RC4.7.2, commit dedcbf47c7a24ee9487317ac64832460899d1a7f.
+Windows validation: https://github.com/roxas458/OpenMW-Multiplayer/actions/runs/49134529432
 
 - main: default and sole active development/integration branch; its head may contain unvalidated changes.
 - develop: historical development branch retained at the RC4.6 integration commit; no new work planned.

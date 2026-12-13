@@ -2,6 +2,10 @@
 
 Formerly Morrowind Together. The following entries are historical checkpoints. Current status is tracked in the root README.
 
+## RC4.8 — Multiplayer gameplay and world stability
+
+RC4.7.2 Windows validation completed successfully (run 49134529432). RC4.8 improves bounded NPC and world checkpoint handling, preserves previously recorded quest reward evidence across authority handoffs, normalizes NPC snapshot ordering, and improves mod-order diagnostics. Regression tests added; RC4.8 not yet compiled.
+
 ## RC4.7 — Public identity and package migration
 
 OMWMP repository slug confirmed; renamed multiplayer binary outputs and adjusted launcher, packaging and runtime test consumers. Added a vector launcher emblem, updated discovery display version and package validation. No protocol or archive change. Windows validation pending.

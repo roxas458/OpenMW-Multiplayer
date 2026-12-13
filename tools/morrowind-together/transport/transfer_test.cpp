@@ -287,6 +287,8 @@ int main()
     check(invalidated && invalidated->revision == maxSharedDropsPerCell + 1
         && !invalidated->archive->complete && invalidated->archive->objects == capacity.objects);
     check(!crowded.observe(partialOverflow));
+    archived.archive->complete = true;
+    check(crowded.observe({3, cell, {}, false}) && !archived.archive->complete);
     check(findGroundStack(*archived.archive, {sharedDropFile, 1}, "vase"));
     capacity.objects.push_back({sharedDropFile, maxSharedDropsPerCell + 1, "vase", ObjectKind::GroundItem});
     check(!validObjectBatch(capacity));
