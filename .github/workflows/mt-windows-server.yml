@@ -1,7 +1,11 @@
 name: Morrowind Together - 1.0.0-rc4 Windows multiplayer validation
 on:
   workflow_dispatch:
-  # Private candidate validation is manual only; never publish a release.
+  push:
+    branches: [main]
+    paths:
+      - 'tools/morrowind-together/validation/rc4.5.request'
+  # Explicit RC4.5 validation marker or manual dispatch; never publish a release.
 permissions:
   contents: read
 concurrency:
