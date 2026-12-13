@@ -64,7 +64,9 @@ def exercise(build, work):
         if peer.wait(timeout=20) or "MT_RECEIPT_AFTER_RESTART_OK" not in peer_log.read_text(errors="replace"):
             raise RuntimeError(f"Pending receipt recovery failed, exit={peer.returncode}")
         text = restored_log.read_text(errors="replace")
-        if "MT_TRANSFER_RECEIPTS_RESTORED count=2" not in text or "MT_CONTAINER_TRANSFER_COMMITTED" in text:
+        # Four committed operations plus the definitive contention rejection.
+        # This crash probe exits before the two shared-drop operations.
+        if "MT_TRANSFER_RECEIPTS_RESTORED count=5" not in text or "MT_CONTAINER_TRANSFER_COMMITTED" in text:
             raise RuntimeError("The restarted server lost receipts or repeated a transaction")
         print("MT_RECEIPT_AFTER_RESTART_OK")
 

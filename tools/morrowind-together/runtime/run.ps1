@@ -135,7 +135,7 @@ try {
             $boxClient = Get-ChildItem $BuildDir -Filter mt-client-check.exe -Recurse | Select-Object -First 1
             if (-not $boxClient) { throw 'Container validation client missing' }
             $boxLog = & $boxClient.FullName --mt-container-probe
-            if ($LASTEXITCODE -ne 0 -or ($boxLog -join ' ') -notmatch 'MT_CONTAINER_CONFLICT_AND_RECOVERY_OK' -or ($boxLog -join ' ') -notmatch 'MT_DIALOGUE_CONTENTION_OK' -or ($boxLog -join ' ') -notmatch 'MT_NPC_TWO_PHASE_HANDOFF_OK') {
+            if ($LASTEXITCODE -ne 0 -or ($boxLog -join ' ') -notmatch 'MT_CONTAINER_CONFLICT_AND_RECOVERY_OK' -or ($boxLog -join ' ') -notmatch 'MT_DIALOGUE_CONTENTION_OK' -or ($boxLog -join ' ') -notmatch 'MT_NPC_TWO_PHASE_HANDOFF_OK' -or ($boxLog -join ' ') -notmatch 'MT_SHARED_DROP_TWO_PEER_OK') {
                 throw "Concurrent container transaction probe failed: $LASTEXITCODE"
             }
             Write-Host $boxLog
@@ -153,7 +153,9 @@ try {
         if ($output -notmatch 'MT_WORLD_STORAGE_READY' -or $output -notmatch 'MT_WORLD_STORAGE_SAVED' -or $output -match 'MT_WORLD_STORAGE_SAVE_FAILED') { throw 'Missing successful persistent world save' }
         $saveCheck = & $server.FullName --check-world-save (Join-Path $root $worldSave) mt-runtime-probe
         if ($LASTEXITCODE -ne 0 -or ($saveCheck -join ' ') -notmatch 'MT_WORLD_STORAGE_CHECK_OK world=1 globals=3 regions=2 cells=[3-9][0-9]*\b|MT_WORLD_STORAGE_CHECK_OK world=1 globals=3 regions=2 cells=[1-9][0-9]+\b') { throw "World save content verification failed: $saveCheck" }
-        if (($saveCheck -join ' ') -notmatch 'quests=2 rewards=2 receipts=2\b') { throw "Persisted quest evidence missing: $saveCheck" }
+        # Four container commits, one rejected competing request and two shared-drop commits.
+        # RC4.2 retains every exact receipt instead of only the latest per origin.
+        if (($saveCheck -join ' ') -notmatch 'quests=2 rewards=2 receipts=7\b') { throw "Persisted quest or exact transaction history missing: $saveCheck" }
         Write-Host $saveCheck
     }
     if ([regex]::Matches($output,'A connection is incoming').Count -lt 2) { throw 'Missing server-side incoming connections' }
@@ -166,8 +168,8 @@ try {
     if ($PlayerSync -and ([regex]::Matches($output, 'MT_NPC_COMBAT_HANDOFF_OFFERED').Count -ne 2 -or [regex]::Matches($output, 'MT_NPC_COMBAT_HANDOFF_CONFIRMED').Count -ne 1)) {
         throw 'NPC handoff changed ownership before acknowledgement or replayed a confirmation'
     }
-    if ($PlayerSync -and [regex]::Matches($output, 'MT_CONTAINER_TRANSFER_COMMITTED').Count -ne 4) {
-        throw 'A conflicting request or reconnect changed the number of transfers'
+    if ($PlayerSync -and [regex]::Matches($output, 'MT_CONTAINER_TRANSFER_COMMITTED').Count -ne 6) {
+        throw 'Expected four container and two shared-drop commits; a conflicting request or reconnect may have changed the count'
     }
     $expectedHandshakes = if ($PlayerSync) { 1 + $expectedParticipants } else { 1 }
     if ($PlayerSync -and [regex]::Matches($output, 'MT_WORLD_REPLAY_ACK_OK').Count -ne $expectedParticipants) { throw 'World replay acknowledgement count mismatch' }
@@ -214,7 +216,7 @@ if ($PlayerSync) {
         } finally { if (-not $d.HasExited) { Stop-Process -Id $d.Id -Force } }
         if (-not $restored.WaitForExit(65000) -or $restored.ExitCode -ne 0) { throw 'Recovered server shutdown failed' }
         $restoredSaveCheck = & $server.FullName --check-world-save (Join-Path $root $worldSave) mt-runtime-probe
-        if ($LASTEXITCODE -ne 0 -or ($restoredSaveCheck -join ' ') -notmatch 'quests=2 rewards=2 receipts=2\b') { throw 'Quest or transaction evidence lost after restart' }
+        if ($LASTEXITCODE -ne 0 -or ($restoredSaveCheck -join ' ') -notmatch 'quests=2 rewards=2 receipts=7\b') { throw 'Quest or transaction evidence lost after restart' }
         $recoveredLog = Get-Content $recoveryOut -Raw
         if ([regex]::Matches($recoveredLog, 'MT_WORLD_REPLAY_ACK_OK').Count -ne 1 -or $recoveredLog -notmatch 'MT_WORLD_AUTHORITY_DENIED restored-cell') { throw 'Missing recovered authority admission or rejection evidence' }
         if ($recoveredLog -notmatch 'MT_WORLD_STORAGE_READY' -or $recoveredLog -notmatch 'MT_WORLD_STORAGE_SAVED' -or $recoveredLog -match 'MT_WORLD_STORAGE_SAVE_FAILED|MT_SCRIPT_CRASH') { throw 'Recovered server storage lifecycle failed' }
