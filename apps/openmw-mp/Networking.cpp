@@ -448,6 +448,9 @@ void Networking::processPreviewSnapshot(RakNet::Packet* packet)
     regionalWeather.releaseOwner(packet->guid.g, value.cell, [this](const auto& weather) { broadcastRegionWeather(weather); });
     if (value.cell.kind == CellKind::Unavailable)
     {
+        // Character/world reload can reuse native RefNums within a connection.
+        // Never allow an unavailable-world transition to carry old bindings.
+        dynamicNpcRegistry.release(packet->guid.g);
         if (sharedWorld.release(packet->guid.g)) broadcastSharedWorld();
         const auto journal = previewJournals.find(packet->guid);
         if (journal != previewJournals.end() && journal->second.received != std::chrono::steady_clock::time_point{})

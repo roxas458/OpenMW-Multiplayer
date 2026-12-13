@@ -72,8 +72,19 @@ namespace mwmp
                     remove(world, it->second);
                     it = mReplicas.erase(it);
                 }
-                else if (resolve(it->second).isEmpty()) it = mReplicas.erase(it);
-                else ++it;
+                else
+                {
+                    const auto ptr = resolve(it->second);
+                    if (ptr.isEmpty()) it = mReplicas.erase(it);
+                    else if (captureCell(*ptr.getCell()->getCell()) != batch.cell)
+                    {
+                        // An incorrectly relocated replica is not a native
+                        // actor and must not be updated in another cell.
+                        remove(world, it->second);
+                        it = mReplicas.erase(it);
+                    }
+                    else ++it;
+                }
             }
             for (const auto& actor : batch.actors)
             {
@@ -108,9 +119,15 @@ namespace mwmp
                         pos.pos[i] = actor.position[i];
                         pos.rot[i] = actor.rotation[i];
                     }
+                    source.getPtr().getRefData().setMtObjectReplica(true);
                     const auto ptr = world.placeObject(source.getPtr(), player.getCell(), pos);
                     if (ptr.isEmpty() || ptr.getCellRef().hasContentFile()) continue;
                     ptr.getRefData().setMtObjectReplica(true); // transient, never a native save record
+                    if (!ptr.isInCell() || captureCell(*ptr.getCell()->getCell()) != batch.cell)
+                    {
+                        world.deleteObject(ptr);
+                        continue;
+                    }
                     MWBase::Environment::get().getWorldModel()->registerPtr(ptr);
                     it = mReplicas.emplace(actor.reference, Replica{ptr.getCellRef().getRefNum(), actor.baseId, ptr.mRef}).first;
                 }

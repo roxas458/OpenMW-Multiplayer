@@ -140,6 +140,7 @@ namespace mwmp
                         if (!configureNativeStack(source.getPtr(), value.baseId)) continue;
                         ESM::Position pos{};
                         for (unsigned i = 0; i < 3; ++i) pos.pos[i] = value.position[i];
+                        source.getPtr().getRefData().setMtObjectReplica(true);
                         const auto ptr = world.placeObject(source.getPtr(), store, pos);
                         if (ptr.isEmpty()) continue;
                         ptr.getRefData().setMtObjectReplica(true);
@@ -234,6 +235,7 @@ namespace mwmp
                     if (value.kind == ObjectKind::Activator && !eligibleGeneratedActivator(source.getPtr())) continue;
                     ESM::Position pos{};
                     for (unsigned i = 0; i < 3; ++i) { pos.pos[i] = value.position[i]; pos.rot[i] = value.rotation[i]; }
+                    source.getPtr().getRefData().setMtObjectReplica(true);
                     const auto ptr = world.placeObject(source.getPtr(), store, pos);
                     if (ptr.isEmpty() || ptr.getCellRef().hasContentFile()) continue;
                     ptr.getRefData().setMtObjectReplica(true);

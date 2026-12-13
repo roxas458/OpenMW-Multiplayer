@@ -628,6 +628,11 @@ namespace MWLua
     void LuaManager::objectAddedToScene(const MWWorld::Ptr& ptr)
     {
         mObjectLists.objectAddedToScene(ptr); // assigns generated RefNum if it is not set yet.
+#ifdef MT_CLIENT_INTEGRATION
+        // Network replicas are presentation objects. Do not launch local
+        // auto-start scripts or emit an active event for a second native actor.
+        if (ptr.getRefData().isMtObjectReplica()) return;
+#endif
         mEngineEvents.addToQueue(EngineEvents::OnActive{ getId(ptr) });
 
         LocalScripts* localScripts = ptr.getRefData().getLuaScripts();

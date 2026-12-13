@@ -372,6 +372,10 @@ namespace mwmp
         requireWorldStorageTest(!dynamic.observe(18, generatedBatch) && dynamic.records.size() == 1);
         auto dynamicWorld = state;
         dynamicWorld.dynamicNpcs = dynamic.records;
+        const auto dynamicPath = directory / "dynamic-npc-world.mtw";
+        savePersistentWorld(dynamicPath, identity, dynamicWorld);
+        requireWorldStorageTest(readPersistentWorld(dynamicPath, identity, loaded) == Status::Valid
+            && loaded.dynamicNpcs.size() == 1 && loaded.dynamicNpcs.at(dynamicId).cell == generatedBatch.cell);
         requireWorldStorageTest(encodePersistentWorld(dynamicWorld, identity, bytes));
         requireWorldStorageTest(decodePersistentWorld(bytes, identity, loaded) == Status::Valid
             && loaded.dynamicNpcs.size() == 1

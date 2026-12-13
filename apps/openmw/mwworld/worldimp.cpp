@@ -1996,7 +1996,12 @@ namespace MWWorld
         }
 
         MWWorld::Ptr dropped = object.getClass().copyToCell(object, *cell, pos, count);
-
+#ifdef MT_CLIENT_INTEGRATION
+        // Propagate the transient marker before scene insertion starts Lua
+        // and native scripts, not after placeObject returns.
+        if (!dropped.isEmpty() && object.getRefData().isMtObjectReplica())
+            dropped.getRefData().setMtObjectReplica(true);
+#endif
         initObjectInCell(dropped, *cell, adjustPos);
 
         return dropped;
@@ -2028,12 +2033,15 @@ namespace MWWorld
             {
                 mWorldScene->addObjectToScene(object);
             }
-            const auto& script = object.getClass().getScript(object);
-            if (!script.empty())
+#ifdef MT_CLIENT_INTEGRATION
+            if (!object.getRefData().isMtObjectReplica())
+#endif
             {
-                mLocalScripts.add(script, object);
+                const auto& script = object.getClass().getScript(object);
+                if (!script.empty())
+                    mLocalScripts.add(script, object);
+                addContainerScripts(object, &cell);
             }
-            addContainerScripts(object, &cell);
         }
 
         if (!object.getClass().isActor() && adjustPos && object.getRefData().getBaseNode())
