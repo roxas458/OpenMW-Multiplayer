@@ -1178,6 +1178,20 @@ bool mwmp::ClientSession::requestContainerTransfer(const PlayerCell& cell, const
     return true;
 }
 
+bool mwmp::ClientSession::beginStartupRecoveryQuery(const ContainerTransfer& request)
+{
+    if (!isConnected() || mImpl->transfer || !validTransfer(request)) return false;
+    mImpl->transfer.emplace(PendingTransfer{request, {}, {}});
+    mImpl->lastTransferQuery = {};
+    return true;
+}
+
+void mwmp::ClientSession::endStartupRecoveryQuery()
+{
+    // Startup recovery never reserves a native item or submits a new request.
+    mImpl->transfer.reset();
+}
+
 const mwmp::ClientSession::PendingTransfer* mwmp::ClientSession::pendingTransfer() const
 {
     return mImpl->transfer ? &*mImpl->transfer : nullptr;

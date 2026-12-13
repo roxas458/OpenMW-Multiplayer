@@ -1,4 +1,5 @@
 #include <components/openmw-mp/NpcLoot.hpp>
+#include <components/openmw-mp/StartupTransferRecovery.hpp>
 #pragma once
 #include <components/openmw-mp/WorldStorage.hpp>
 #include <source_location>
@@ -318,6 +319,33 @@ namespace mwmp
         bytes.resize(bytes.size() - 4);
         storageU32(bytes, worldStorageChecksum(bytes, bytes.size()));
         requireWorldStorageTest(decodePersistentWorld(bytes, identity, loaded) == Status::Invalid);
+        StartupTransferRecovery startup;
+        startup.request = {44, 1, cell, {sharedDropFile, 8}, "gold_001", 7, 4,
+            ContainerOp::GroundDrop, "gold_001", 1, {1.f, 2.f, 3.f}};
+        // Use the fixture's interior cell; interior position is unrestricted.
+        startup.before = {{"gold_001", 88}};
+        startup.delta = {{"gold_001", -1}};
+        const auto recoveredBag = recoveryInventoryTarget(startup, TransferStatus::Accepted);
+        requireWorldStorageTest(recoveredBag && recoveredBag->at("gold_001") == 87
+            && recoveryInventoryTarget(startup, TransferStatus::Conflict) == std::optional<InventoryItems>(startup.before)
+            && !recoveryInventoryTarget(startup, TransferStatus::Unknown));
+        std::ostringstream startupDetails;
+        startupDetails << "server " << ClientSaveFence::hex("127.0.0.1") << " 25565\nbase-save "
+            << ClientSaveFence::hex("fixture.omwsave") << '\n' << recoveryRequestFields(startup.request)
+            << "before " << ClientSaveFence::hex("gold_001") << " 88\ndelta "
+            << ClientSaveFence::hex("gold_001") << " -1\n";
+        const auto startupLine = "MT2 44 1 7 " + ClientSaveFence::hex(startupDetails.str());
+        const auto decodedStartup = parseStartupTransferRecovery(startupLine);
+        requireWorldStorageTest(decodedStartup && decodedStartup->request == startup.request
+            && decodedStartup->before == startup.before && decodedStartup->delta == startup.delta);
+        requireWorldStorageTest(!parseStartupTransferRecovery(startupLine + " extra"));
+        startup.request.op = ContainerOp::Take;
+        startup.request.key = {0, 3};
+        startup.request.dropPosition = {};
+        startup.delta = {{"gold_001", 1}};
+        requireWorldStorageTest(!recoveryInventoryTarget(startup, TransferStatus::Accepted));
+        startup.baseFingerprint = std::pair<std::uint64_t, std::uint64_t>{1, 2};
+        requireWorldStorageTest(recoveryInventoryTarget(startup, TransferStatus::Accepted)->at("gold_001") == 89);
         auto dropProgress = state.cells.at(cell);
         ObjectState serverDrop{sharedDropFile, 3, "gold_001", ObjectKind::GroundItem, true, 1};
         dropProgress.archive->objects.push_back(serverDrop);

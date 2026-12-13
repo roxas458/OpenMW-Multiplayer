@@ -3,6 +3,7 @@
 #include "NativeContainerSync.hpp"
 #include "PlayerInventoryCapture.hpp"
 #include "NativeNpcInventoryEvidence.hpp"
+#include <components/openmw-mp/StartupTransferRecovery.hpp>
 #include "../mwmechanics/creaturestats.hpp"
 #include "../mwbase/windowmanager.hpp"
 
@@ -184,6 +185,45 @@ namespace mwmp
         if (reserved > 0) MWBase::Environment::get().getWindowManager()->inventoryUpdated(player);
         if (!sent) return refuse("[MT] Drop unavailable. Wait for synchronization or choose another location.");
         return true;
+    }
+
+    inline bool applyStartupTransferRecovery(const MWWorld::Ptr& player,
+        const StartupTransferRecovery& rec, TransferStatus status)
+    {
+        const auto current = captureInventory(player);
+        const auto target = recoveryInventoryTarget(rec, status);
+        if (!current || *current != rec.before || !target) return false;
+        if (status == TransferStatus::Conflict) return true;
+        auto& store = player.getClass().getInventoryStore(player);
+        for (const auto& [id, amount] : rec.delta)
+        {
+            if (!preflightNativeStack(id)) return false;
+            if (amount < 0)
+            {
+                int available = 0;
+                for (auto it = store.begin(); it != store.end(); ++it)
+                    if (nativeStackKey(*it) == id && !store.isEquipped(*it))
+                        available += it->getCellRef().getCount();
+                if (available < -amount) return false;
+            }
+        }
+        for (const auto& [id, amount] : rec.delta)
+        {
+            if (amount < 0)
+            {
+                int remaining = -amount;
+                for (auto it = store.begin(); it != store.end() && remaining > 0;)
+                {
+                    const auto item = *it++;
+                    if (nativeStackKey(item) == id && !store.isEquipped(item))
+                        remaining -= store.remove(item, remaining, false);
+                }
+                if (remaining) return false;
+            }
+            else if (!addNativeStack(store, id, amount)) return false;
+        }
+        MWBase::Environment::get().getWindowManager()->inventoryUpdated(player);
+        return captureInventory(player) == target;
     }
 
     inline bool applyTransferReceipt(const MWWorld::Ptr& player, const ClientSession::PendingTransfer& transfer)

@@ -28,6 +28,15 @@ namespace mwmp
             return present || static_cast<bool>(ec);
         }
 
+        // Only the startup recovery path may adopt an existing journal, after
+        // verifying the source save, exact receipt and native inventory.
+        bool adoptRecoveredJournal() noexcept
+        {
+            if (mTouched || !blocked()) return false;
+            mTouched = true;
+            return true;
+        }
+
         // Encode arbitrary mod IDs and paths without introducing record separators.
         static std::string hex(std::string_view value)
         {

@@ -157,6 +157,8 @@ namespace mwmp
         // Called before any native reservation or network submission.
         void setTransferCheckpointHook(std::function<bool(const PendingTransfer&)> hook)
         { mTransferCheckpointHook = std::move(hook); }
+        bool beginStartupRecoveryQuery(const ContainerTransfer& request);
+        void endStartupRecoveryQuery();
         const PendingTransfer* pendingTransfer() const;
         void markTransferSettlementFailed();
         void finishTransfer();

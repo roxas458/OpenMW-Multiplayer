@@ -1057,12 +1057,14 @@ void OMW::Engine::go()
     mwmp::NativeQuestFollow mtFollow;
     std::uint64_t mtTransferGame = 0;
     auto mtLoadedGame = mStateManager->gameGeneration();
-    mwmp::ClientSaveFence mtSaveFence(mCfgMgr.getUserDataPath() / "mt-uncheckpointed-transfers.log");
+    const auto mtRecoveryPath = mCfgMgr.getUserDataPath() / "mt-uncheckpointed-transfers.log";
+    mwmp::ClientSaveFence mtSaveFence(mtRecoveryPath);
+    const bool mtStartupRecovery = mMtPort != 0 && !mMtRemoteValidation && mtSaveFence.blocked();
+    bool mtRecoveryLoading = false, mtRecoverySaving = false, mtRecoveryFailed = false;
     bool mtReconnectAfterLoad = false;
     if (mMtPort != 0)
     {
-        if (!mMtRemoteValidation && mtSaveFence.blocked())
-            throw std::runtime_error("[MT] An uncheckpointed multiplayer inventory transfer remains. Preserve the character saves, server archive and mt-uncheckpointed-transfers.log for recovery. Multiplayer connection refused; singleplayer is still available.");
+        if (mtStartupRecovery) Log(Debug::Info) << "MT_STARTUP_RECOVERY_REQUIRED";
         Log(Debug::Info) << "MT_ENGINE_RESOURCES_READY";
         mwmp::ClientManifest manifest;
         for (const auto& name : mContentFiles)
@@ -1075,7 +1077,8 @@ void OMW::Engine::go()
         if (result != 0)
         {
             Log(Debug::Error) << "MT_ENGINE_CONNECTION_FAILED " << result << ": " << mwmp::connectionErrorText(result);
-            throw std::runtime_error("Morrowind Together connection failed (" + std::to_string(result) + "): "
+            if (mtStartupRecovery) mtRecoveryFailed = true;
+            else throw std::runtime_error("Morrowind Together connection failed (" + std::to_string(result) + "): "
                 + std::string(mwmp::connectionErrorText(result)));
         }
         mWindowManager->setMtDialogueHandler([this, &mtDialogue](const MWWorld::Ptr& actor) {
@@ -1103,6 +1106,8 @@ void OMW::Engine::go()
                     details << "before " << Fence::hex(id) << ' ' << count << '\n';
                 for (const auto& [id, delta] : pending.plan.playerDelta)
                     details << "delta " << Fence::hex(id) << ' ' << delta << '\n';
+                if (const auto fingerprint = mwmp::recoverySaveFingerprint(mStateManager->lastSavegame()))
+                    details << "base-hash " << fingerprint->first << ' ' << fingerprint->second << '\n';
                 const bool recorded = mtSaveFence.record(request.origin, request.sequence, request.cellRevision, details.str());
                 if (!recorded) Log(Debug::Error) << "MT_TRANSFER_CHECKPOINT_WRITE_FAILED";
                 return recorded;
@@ -1113,7 +1118,14 @@ void OMW::Engine::go()
                     Log(Debug::Error) << "MT_TRANSFER_CHECKPOINT_CLEAR_FAILED; preserve the recovery marker";
             });
         }
-        mStateManager->setMtTransferGuard([this, &mtTransferGame, &mtSaveFence](bool saving) {
+        mStateManager->setMtTransferGuard([this, &mtTransferGame, &mtSaveFence, &mtRecoveryLoading,
+            &mtRecoverySaving, &mtRecoveryFailed](bool saving) {
+            if (mtRecoveryFailed)
+            {
+                mWindowManager->messageBox("[MT] Recovery requires review. Preserve the original save and journal; restart after resolving the transaction.");
+                return true;
+            }
+            if ((!saving && mtRecoveryLoading) || (saving && mtRecoverySaving)) return false;
             if (!mMtSession) return false;
             if (saving && !mMtRemoteValidation && mMtSession->hasPendingNpcRecovery())
             {
@@ -1210,8 +1222,8 @@ void OMW::Engine::go()
             return false;
         });
         mMtRemoteView = std::make_unique<mwmp::RemotePlayerView>(*mWorld->getRenderingManager()->getLightRoot(), *mResourceSystem);
-        mWindowManager->setInteractiveConsoleHandler([this, &mtFollow](std::string_view command) {
-            return mMtSession && mwmp::handleInteractionCommand(command, *mMtSession, *mWindowManager, mtFollow);
+        mWindowManager->setInteractiveConsoleHandler([this, &mtFollow, &mtRecoveryFailed](std::string_view command) {
+            return mMtSession && !mtRecoveryFailed && mwmp::handleInteractionCommand(command, *mMtSession, *mWindowManager, mtFollow);
         });
         Log(Debug::Info) << "MT_ENGINE_SESSION_READY: handshake sent; preview only";
     }
@@ -1279,7 +1291,87 @@ void OMW::Engine::go()
     if (stats.is_open())
         Resource::collectStatistics(*mViewer);
 
-    // Start the game
+    // Resolve a single durable receipt before gameplay or normal world publication.
+#ifdef MT_CLIENT_INTEGRATION
+    if (mtStartupRecovery)
+    {
+        try
+        {
+            if (mtRecoveryFailed || !mMtSession || !mMtSession->isConnected())
+                throw std::runtime_error("Cannot connect to the original server");
+            const auto rec = mwmp::readStartupTransferRecovery(mtRecoveryPath);
+            if (!rec || rec->server != mMtSession->serverAddress() || rec->port != mMtSession->serverPort())
+                throw std::runtime_error("Journal needs review or belongs to another endpoint");
+            const auto root = std::filesystem::canonical(mCfgMgr.getUserDataPath() / "saves");
+            const auto base = std::filesystem::canonical(Files::pathFromUnicodeString(rec->baseSave));
+            const auto relative = base.lexically_relative(root);
+            if (relative.empty() || relative.is_absolute() || *relative.begin() == ".."
+                || base.extension() != ".omwsave" || !std::filesystem::is_regular_file(base)
+                || (!mSaveGameFile.empty() && !std::filesystem::equivalent(mSaveGameFile, base)))
+                throw std::runtime_error("Select the original character save");
+            if (rec->baseFingerprint && mwmp::recoverySaveFingerprint(base) != rec->baseFingerprint)
+                throw std::runtime_error("Original save fingerprint differs");
+            mtRecoveryLoading = true;
+            mStateManager->loadGame(base);
+            mtRecoveryLoading = false;
+            if (mStateManager->getState() != MWBase::StateManager::State_Running
+                || !std::filesystem::equivalent(mStateManager->lastSavegame(), base))
+                throw std::runtime_error("Original character save did not load");
+            const auto player = mWorld->getPlayerPtr();
+            if (player.isEmpty() || !player.isInCell()
+                || mwmp::captureInventory(player) != std::optional<mwmp::InventoryItems>(rec->before))
+                throw std::runtime_error("Loaded inventory differs from the original transaction");
+            if (!mMtSession->beginStartupRecoveryQuery(rec->request))
+                throw std::runtime_error("Cannot query the original receipt");
+            const auto cell = mwmp::captureCell(*player.getCell()->getCell());
+            const auto& pos = player.getRefData().getPosition();
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(12);
+            while (std::chrono::steady_clock::now() < deadline && mMtSession->poll())
+            {
+                mMtSession->publishSnapshot(cell, {pos.pos[0], pos.pos[1], pos.pos[2]},
+                    {pos.rot[0], pos.rot[1], pos.rot[2]});
+                if (mwmp::transferSettled(mMtSession->pendingTransfer()->status)) break;
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+            const auto status = mMtSession->pendingTransfer()->status;
+            mMtSession->endStartupRecoveryQuery();
+            if (!mwmp::transferSettled(status))
+                throw std::runtime_error("Server has no definitive receipt");
+            if (!mwmp::applyStartupTransferRecovery(player, *rec, status))
+                throw std::runtime_error("Native inventory could not be reconciled");
+            if (!mtSaveFence.adoptRecoveredJournal())
+                throw std::runtime_error("Cannot adopt recovery journal");
+            // New slot: never overwrite the original save or clear the fence
+            // before a durable native checkpoint exists.
+            mtRecoverySaving = true;
+            mStateManager->saveGame("MT recovered transaction");
+            mtRecoverySaving = false;
+            if (mtSaveFence.blocked())
+                throw std::runtime_error("Recovered character checkpoint was not saved");
+            Log(Debug::Info) << "MT_STARTUP_RECOVERY_COMPLETE";
+            mWindowManager->messageBox("[MT] Inventory transaction recovered and saved in a new slot.");
+            mtLoadedGame = mStateManager->gameGeneration();
+        }
+        catch (const std::exception& ex)
+        {
+            mtRecoveryLoading = mtRecoverySaving = false;
+            mtRecoveryFailed = true;
+            if (mMtSession)
+            {
+                mMtSession->endStartupRecoveryQuery();
+                mMtSession->disconnect();
+            }
+            if (mStateManager->getState() == MWBase::StateManager::State_Running)
+                mStateManager->endGame();
+            mWindowManager->pushGuiMode(MWGui::GM_MainMenu);
+            Log(Debug::Error) << "MT_STARTUP_RECOVERY_REVIEW " << ex.what();
+            mWindowManager->interactiveMessageBox(std::string("[MT] Recovery needs review: ") + ex.what()
+                + ". Original saves and journal preserved. Multiplayer gameplay is disabled for this launch.",
+                {"#{Interface:OK}"});
+        }
+    }
+    else
+#endif
     if (!mSaveGameFile.empty())
     {
         mStateManager->loadGame(mSaveGameFile);
