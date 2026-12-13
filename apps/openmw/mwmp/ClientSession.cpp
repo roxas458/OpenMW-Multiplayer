@@ -1545,9 +1545,17 @@ bool mwmp::ClientSession::poll()
                             mImpl->npcInventoryOffers.erase(pending);
                     }
                 }
-                else if (sent != mImpl->sentNpcInventories.end() && sent->second == offer.expected
-                    && !mImpl->attemptedNpcInventories.contains(key))
-                    mImpl->npcInventoryOffers.insert_or_assign(key, std::move(offer));
+                else if (sent != mImpl->sentNpcInventories.end() && sent->second == offer.expected)
+                {
+                    // A revised native observation can make a previously
+                    // unsupported recovery possible. Never retry an identical
+                    // offer automatically, but permit a genuinely new plan.
+                    if (pending != mImpl->npcInventoryOffers.end()
+                        && (pending->second.expected != offer.expected || pending->second.target != offer.target))
+                        mImpl->attemptedNpcInventories.erase(key);
+                    if (!mImpl->attemptedNpcInventories.contains(key))
+                        mImpl->npcInventoryOffers.insert_or_assign(key, std::move(offer));
+                }
                 continue;
             }
             input.SetReadOffset(payload);

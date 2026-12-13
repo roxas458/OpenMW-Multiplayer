@@ -1013,11 +1013,16 @@ void Networking::processNpcInventoryEvidence(RakNet::Packet* packet)
     if (previous == npcInventoryEvidence.end() && npcInventoryEvidence.size() >= maxNpcInventoryRecords) return;
     if (previous != npcInventoryEvidence.end()
         && canonicalCellId(previous->second.base) != canonicalCellId(evidence.base)) return;
+    const bool dead = npcLootActorMatches(evidence, *actor);
+    // Invalidate a stale usable corpse observation even if the new packet is
+    // throttled. A new owner or a changed inventory must be revalidated.
+    const auto observer = npcCorpseObservedBy.find(key);
+    if (observer != npcCorpseObservedBy.end() && (!dead || observer->second != packet->guid
+        || previous == npcInventoryEvidence.end() || previous->second != evidence))
+        npcCorpseObservedBy.erase(observer);
     const auto stamp = npcInventoryObservedAt.find(key);
     if (stamp != npcInventoryObservedAt.end() && now - stamp->second < std::chrono::seconds(2)) return;
     npcInventoryObservedAt.insert_or_assign(key, now);
-    const bool dead = npcLootActorMatches(evidence, *actor);
-    if (!dead) npcCorpseObservedBy.erase(key);
     // Once a receipt exists, delayed observations (including a new owner or
     // a restarted client) cannot replenish the corpse. Keep the durable state.
     if (lootedNpcInventories.contains(key))
@@ -1027,7 +1032,14 @@ void Networking::processNpcInventoryEvidence(RakNet::Packet* packet)
         if (comparison && comparison->delta.empty() && !comparison->equipmentChanged)
         {
             npcCorpseObservedBy.insert_or_assign(key, packet->guid);
-            npcInventoryRecoveryFence.confirm(npcInventoryEvidence, evidence);
+            const bool pending = npcInventoryRecoveryFence.pending.contains(key);
+            if (pending && npcInventoryRecoveryFence.confirm(npcInventoryEvidence, evidence))
+            {
+                RakNet::BitStream confirmation;
+                if (!writeNpcInventoryRecoveryOffer(confirmation, peer->GetMyGUID(), {evidence, evidence})
+                    || !peer->Send(&confirmation, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, packet->guid, false))
+                    npcInventoryRecoveryFence.pending.insert(key);
+            }
         }
         else npcCorpseObservedBy.erase(key);
         publishCorpseInventory(previous->second);

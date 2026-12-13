@@ -345,7 +345,14 @@ namespace mwmp
         startup.delta = {{"gold_001", 1}};
         requireWorldStorageTest(!recoveryInventoryTarget(startup, TransferStatus::Accepted));
         startup.baseFingerprint = std::pair<std::uint64_t, std::uint64_t>{1, 2};
-        requireWorldStorageTest(recoveryInventoryTarget(startup, TransferStatus::Accepted)->at("gold_001") == 89);
+        const auto credit = recoveryInventoryTarget(startup, TransferStatus::Accepted);
+        requireWorldStorageTest(credit && credit->at("gold_001") == 89);
+        requireWorldStorageTest(!parseStartupTransferRecovery(startupLine + std::string(1, '\0')));
+        auto invalidStartup = startup;
+        invalidStartup.delta = {{"gold_001", 2}};
+        requireWorldStorageTest(!recoveryInventoryTarget(invalidStartup, TransferStatus::Accepted));
+        invalidStartup = startup; invalidStartup.before.clear(); invalidStartup.delta = {{"gold_001", -1}};
+        requireWorldStorageTest(!recoveryInventoryTarget(invalidStartup, TransferStatus::Accepted));
         auto crowdedWorld = state;
         auto crowdedBatch = seed;
         crowdedBatch.actors.clear();

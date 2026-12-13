@@ -38,6 +38,7 @@
 #include <cerrno>
 #include <chrono>
 #include <future>
+#include <thread>
 #include <system_error>
 
 #include <osgDB/ReaderWriter>
@@ -1328,14 +1329,20 @@ void OMW::Engine::go()
             const auto cell = mwmp::captureCell(*player.getCell()->getCell());
             const auto& pos = player.getRefData().getPosition();
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(12);
+            auto status = mwmp::TransferStatus::Unknown;
             while (std::chrono::steady_clock::now() < deadline && mMtSession->poll())
             {
+                const auto* pending = mMtSession->pendingTransfer();
+                if (!pending) break;
+                if (mwmp::transferSettled(pending->status))
+                {
+                    status = pending->status;
+                    break;
+                }
                 mMtSession->publishSnapshot(cell, {pos.pos[0], pos.pos[1], pos.pos[2]},
                     {pos.rot[0], pos.rot[1], pos.rot[2]});
-                if (mwmp::transferSettled(mMtSession->pendingTransfer()->status)) break;
                 std::this_thread::sleep_for(std::chrono::milliseconds(20));
             }
-            const auto status = mMtSession->pendingTransfer()->status;
             mMtSession->endStartupRecoveryQuery();
             if (!mwmp::transferSettled(status))
                 throw std::runtime_error("Server has no definitive receipt");
@@ -1512,6 +1519,15 @@ void OMW::Engine::go()
                     Log(Debug::Warning) << "MT_SAVE_RECONNECT_FAILED; /mt reconnect is available";
             }
             const bool connected = mMtSession->poll();
+            // The Lua worker must never observe an authority from a previous
+            // server checkpoint while the native application tick is delayed.
+            const auto scriptView = mwmp::scriptSyncBridge.view();
+            if (scriptView.ready && (!connected || !mMtSession->worldReplayReady()
+                || mStateManager->getState() != MWBase::StateManager::State_Running
+                || scriptView.checkpoint != mMtSession->sharedGlobals()
+                || (scriptView.owner && (!mMtSession->sharedWorld().owner
+                    || !mMtSession->isLocalPlayer(mMtSession->sharedWorld().owner)))))
+                mwmp::scriptSyncBridge.reset();
             if (mtLoadedGame != mStateManager->gameGeneration())
             {
                 mtLoadedGame = mStateManager->gameGeneration();

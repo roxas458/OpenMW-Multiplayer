@@ -97,7 +97,7 @@ namespace mwmp
 
     inline std::optional<StartupTransferRecovery> parseStartupTransferRecovery(std::string_view line)
     {
-        if (line.size() > 1024 * 1024) return std::nullopt;
+        if (line.size() > 1024 * 1024 || line.find('\0') != std::string_view::npos) return std::nullopt;
         StartupTransferRecovery rec;
         auto& req = rec.request;
         std::istringstream head{std::string(line)};
@@ -120,7 +120,7 @@ namespace mwmp
         };
         unsigned cellKind{}, op{}, port{};
         if (!(in >> tag) || tag != "server" || !readHex(rec.server) || !(in >> port)
-            || !port || port > 65535 || !(in >> tag) || tag != "base-save" || !readHex(rec.baseSave)
+            || rec.server.empty() || !port || port > 65535 || !(in >> tag) || tag != "base-save" || !readHex(rec.baseSave)
             || rec.baseSave.empty() || !(in >> tag >> cellKind) || tag != "cell" || cellKind > 2
             || !readHex(req.cell.id) || !(in >> req.cell.x >> req.cell.y)
             || !(in >> tag >> req.key.first >> req.key.second) || tag != "object" || !readHex(req.base)
@@ -153,7 +153,7 @@ namespace mwmp
             else rec.delta.emplace_back(id, amount);
             if (rec.before.size() > maxInventoryEntries || rec.delta.size() > maxInventoryEntries) return std::nullopt;
         }
-        if (!in.eof() || !recoveryInventoryTarget(rec, TransferStatus::Accepted)) return std::nullopt;
+        if (!in.eof() || in.bad() || !recoveryInventoryTarget(rec, TransferStatus::Accepted)) return std::nullopt;
         return rec;
     }
 

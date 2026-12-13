@@ -29,7 +29,7 @@ namespace mwmp
         void publish(bool ready, bool owner, const GlobalCheckpoint& checkpoint)
         {
             std::lock_guard lock(mMutex);
-            if (!ready || !owner || checkpoint.revision != mView.checkpoint.revision) mChange.reset();
+            if (!ready || !owner || checkpoint != mView.checkpoint) mChange.reset();
             mView = {ready, ready && owner, ready ? checkpoint : GlobalCheckpoint{}};
         }
         View view() const

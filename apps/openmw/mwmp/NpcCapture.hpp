@@ -10,6 +10,8 @@
 #include "../mwworld/class.hpp"
 #include <set>
 #include <map>
+#include <iterator>
+#include <tuple>
 
 namespace mwmp
 {
@@ -25,6 +27,7 @@ namespace mwmp
         // A cell with more than this many distinct duplicates is already
         // unsupported; fail closed rather than grow the quarantine without bound.
         bool invalidRoster = false;
+        const auto& esm = world.getStore();
         bool truncated = false;
         const bool interior = !store->isExterior();
         const auto cell = captureCell(*store->getCell());
@@ -36,7 +39,8 @@ namespace mwmp
             const auto id = ptr.getCellRef().getRefId();
             if (!ref.mIndex || !id.is<ESM::StringRefId>()) { truncated = true; return true; }
             if (!ref.hasContentFile() && (!interior || ref.mContentFile != -1
-                || !ptr.getClass().getScript(ptr).empty() || ptr.getRefData().getLuaScripts()))
+                || !ptr.getClass().getScript(ptr).empty() || ptr.getRefData().getLuaScripts()
+                || esm.findStatic(id) != ptr.getType()))
             {
                 // Unsupported generated actors still belong to this cell. Do not
                 // advertise a complete roster or allow an idle-cell handoff over them.

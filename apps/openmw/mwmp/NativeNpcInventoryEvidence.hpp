@@ -1,5 +1,6 @@
 #pragma once
 #include "NativeContainerState.hpp"
+#include "PlayerCellCapture.hpp"
 #include <components/openmw-mp/PersistentNpcInventory.hpp>
 #include <components/openmw-mp/NpcSnapshot.hpp>
 #include "../mwworld/inventorystore.hpp"
@@ -13,7 +14,16 @@ namespace mwmp
         // inventory. Unsupported stacks mean unknown, not an empty store.
         if (ptr.isEmpty() || !ptr.getRefData().getCustomData() || actor.contentFile < 0
             || ptr.getRefData().getMtRemotePlayer() || ptr.getRefData().isMtObjectReplica()) return std::nullopt;
+        if (!ptr.isInCell() || captureCell(*ptr.getCell()->getCell()) != cell
+            || !ptr.getRefData().isEnabled() || ptr.getCellRef().getCount() <= 0
+            || ptr.getRefData().isDeletedByContentFile()) return std::nullopt;
+        const auto ref = ptr.getCellRef().getRefNum();
+        const auto base = ptr.getCellRef().getRefId();
+        if (!ref.hasContentFile() || ref.mContentFile != actor.contentFile || ref.mIndex != actor.reference
+            || !base.is<ESM::StringRefId>() || canonicalCellId(base.getRefIdString()) != canonicalCellId(actor.baseId))
+            return std::nullopt;
         const auto& cls = ptr.getClass();
+        if (!cls.isActor()) return std::nullopt;
         const auto& store = cls.getContainerStore(ptr);
         if (!store.isResolved()) return std::nullopt;
         NpcInventoryEvidence v{cell, actor.contentFile, actor.reference, actor.baseId, captureContainerStore(store)};

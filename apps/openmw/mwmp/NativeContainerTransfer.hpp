@@ -190,6 +190,7 @@ namespace mwmp
     inline bool applyStartupTransferRecovery(const MWWorld::Ptr& player,
         const StartupTransferRecovery& rec, TransferStatus status)
     {
+        if (player.isEmpty()) return false;
         const auto current = captureInventory(player);
         const auto target = recoveryInventoryTarget(rec, status);
         if (!current || *current != rec.before || !target) return false;
