@@ -707,9 +707,35 @@ void Networking::processGlobalProposal(RakNet::Packet* packet)
     if (sharedWorld.expire(now)) broadcastSharedWorld();
     const auto owner = sharedWorld.checkpoint.owner;
     if (packet->guid.g != owner) { reportAuthorityConflict(packet->guid, "global-owner"); return; }
-    const auto revision = sharedGlobals.checkpoint.revision;
-    if (sharedGlobals.accept(packet->guid.g, owner, value, now) && sharedGlobals.checkpoint.revision != revision)
-        broadcastGlobals();
+    const bool extended = std::any_of(value.values.begin(), value.values.end(),
+        [](const auto& entry) { return modSharedGlobal(entry.first); });
+    // The opt-in script API exposes committed state. Do not acknowledge a
+    // change that could disappear after a server crash.
+    if (extended && worldStoragePath.empty())
+    {
+        reportAuthorityConflict(packet->guid, "script-globals-require-storage");
+        return;
+    }
+    const auto previous = sharedGlobals;
+    if (sharedGlobals.accept(packet->guid.g, owner, value, now)
+        && sharedGlobals.checkpoint.revision != previous.checkpoint.revision)
+    {
+        if (extended)
+        {
+            const bool dirty = worldStorageDirty;
+            worldStorageDirty = true;
+            if (!flushWorldStorage())
+            {
+                sharedGlobals = previous;
+                worldStorageDirty = dirty;
+                reportAuthorityConflict(packet->guid, "script-globals-storage");
+                sendGlobals(packet->guid);
+                return;
+            }
+            for (const auto& [guid, entry] : previewPlayers) sendGlobals(guid);
+        }
+        else broadcastGlobals();
+    }
     else if (value.baseRevision != sharedGlobals.checkpoint.revision)
         sendGlobals(packet->guid);
 }

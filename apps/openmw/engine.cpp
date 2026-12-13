@@ -2030,7 +2030,9 @@ void OMW::Engine::go()
                     bool compatible = true;
                     if (shared.revision && (!localWorldOwner || !localGlobalsOwner))
                         compatible = mwmp::applyGlobals(*mWorld, shared.values);
-                    const bool scriptReady = shared.revision && compatible;
+                    const auto scriptLocal = mwmp::captureGlobals(*mWorld);
+                    const bool scriptReady = shared.revision && compatible && scriptLocal
+                        && mwmp::sameGlobalSchema(*scriptLocal, shared.values);
                     const bool scriptOwner = scriptReady && localWorldOwner && localGlobalsOwner;
                     if (const auto change = mwmp::scriptSyncBridge.take(shared, scriptOwner))
                     {

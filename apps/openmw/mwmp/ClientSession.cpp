@@ -1,6 +1,7 @@
 #include <components/openmw-mp/ModCompatibility.hpp>
 #include <components/openmw-mp/NpcLoot.hpp>
 #include "ClientSession.hpp"
+#include "ScriptSyncBridge.hpp"
 #include <components/openmw-mp/Packets/Object/ContainerTransfer.hpp>
 #include <components/openmw-mp/GameplayCompatibility.hpp>
 #include <components/openmw-mp/RuntimeSelection.hpp>
@@ -1001,7 +1002,7 @@ bool mwmp::ClientSession::publishGlobals(const SharedGlobals& values)
     const auto& checkpoint = mImpl->globals;
     if (!mImpl->world.owner || !isLocalPlayer(mImpl->world.owner)) return true;
     if (checkpoint.owner && !isLocalPlayer(checkpoint.owner)) return true;
-    if (checkpoint.revision && (!sameGlobalSchema(checkpoint.values, values)
+    if (checkpoint.revision && (!validSharedGlobalTransition(checkpoint.values, values)
         || (!checkpoint.owner && checkpoint.values != values))) return false;
     const auto now = std::chrono::steady_clock::now();
     if (now - mImpl->lastGlobalsSend < std::chrono::milliseconds(500)) return true;
@@ -3039,6 +3040,22 @@ namespace
             || !extendedPacket.Read(extendedType) || extendedType != ID_MT_GLOBAL_STATE
             || !extendedPacket.Read(extendedGuid) || !readGlobals(extendedPacket, extendedDecoded)
             || extendedDecoded != extended.checkpoint) return false;
+        ScriptSyncBridge bridge;
+        bridge.publish(true, false, extended.checkpoint);
+        if (bridge.request("mt_shared_event_fixture", 1, 2)) return false;
+        bridge.publish(true, true, extended.checkpoint);
+        if (bridge.request("mt_shared_event_fixture", 0, 1)
+            || bridge.request("mt_shared_event_fixture", 1, 3)
+            || !bridge.request("mt_shared_event_fixture", 1, 2)
+            || bridge.request("mt_shared_event_fixture", 1, 2)) return false;
+        const auto change = bridge.take(extended.checkpoint, true);
+        if (!change || change->desired.value != 2 || bridge.take(extended.checkpoint, true)) return false;
+        if (!bridge.request("mt_shared_event_fixture", 1, 2)) return false;
+        auto newer = extended.checkpoint; ++newer.revision;
+        if (bridge.take(newer, true)) return false;
+        if (!bridge.request("mt_shared_event_fixture", 1, 2)) return false;
+        bridge.reset();
+        if (bridge.view().ready || bridge.take(extended.checkpoint, true)) return false;
         GlobalRegistry registry;
         GlobalProposal first{1, 0, globalFixture(0)};
         if (registry.accept(2, 1, first, now) || !registry.accept(1, 1, first, now)
