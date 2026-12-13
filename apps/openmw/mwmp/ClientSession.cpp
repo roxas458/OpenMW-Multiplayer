@@ -35,6 +35,7 @@
 #include <components/openmw-mp/RemoteActorDirectory.hpp>
 #include <components/openmw-mp/NpcLifecycle.hpp>
 #include <components/openmw-mp/NpcStability.hpp>
+#include <components/openmw-mp/PersistentNpcs.hpp>
 #include <set>
 #include <limits>
 #include <components/openmw-mp/Packets/PacketPreInit.hpp>
@@ -144,6 +145,8 @@ struct mwmp::ClientSession::Impl
     }
     PlayerCell publishedCell;
     std::map<NpcOwnerCell, NpcBatch> npcs;
+    std::map<PlayerCell, NpcBatch> npcRecoverySeeds;
+    std::set<PlayerCell> attemptedNpcRecovery;
     NpcBindingSummary npcBinding;
     unsigned npcApplied = 0, npcExpired = 0, npcSuppressed = 0;
     struct SentNpc { NpcBatch value; std::chrono::steady_clock::time_point sent; };
@@ -228,6 +231,7 @@ void mwmp::ClientSession::disconnect()
     mImpl->objectLifecycle = {};
     mImpl->publishedCell = {};
     mImpl->npcs.clear();
+    mImpl->npcRecoverySeeds.clear(); mImpl->attemptedNpcRecovery.clear();
     mImpl->npcBinding = {};
     mImpl->npcApplied = 0;
     mImpl->npcExpired = mImpl->npcSuppressed = 0;
@@ -717,6 +721,20 @@ bool mwmp::ClientSession::publishNpcs(const PlayerCell& cell, const std::vector<
 const std::map<mwmp::NpcOwnerCell, mwmp::NpcBatch>& mwmp::ClientSession::npcSnapshots() const
 {
     return mImpl->npcs;
+}
+
+std::optional<mwmp::NpcBatch> mwmp::ClientSession::takeNpcRecoverySeed(const PlayerCell& cell)
+{
+    const auto found = mImpl->npcRecoverySeeds.find(cell);
+    if (!worldReplayReady() || found == mImpl->npcRecoverySeeds.end()
+        || hasLocalNpcAuthority(cell) || hasRemoteNpcAuthority(cell)
+        || !mImpl->attemptedNpcRecovery.insert(cell).second) return std::nullopt;
+    return found->second;
+}
+
+bool mwmp::ClientSession::hasPendingNpcRecovery() const
+{
+    return !mImpl->npcRecoverySeeds.empty();
 }
 
 mwmp::RemotePlayerId mwmp::ClientSession::localPlayerId() const
@@ -1398,6 +1416,14 @@ bool mwmp::ClientSession::poll()
         {
             NpcBatch value;
             if (!readNpcBatch(input, value)) continue;
+            if (guid == packet->guid)
+            {
+                if (worldWasRecovered() && value.complete && validPersistentNpcBatch(value)
+                    && npcCellInScope(mImpl->publishedCell, value.cell)
+                    && !hasLocalNpcAuthority(value.cell) && !hasRemoteNpcAuthority(value.cell))
+                    mImpl->npcRecoverySeeds.try_emplace(value.cell, std::move(value));
+                continue;
+            }
             const auto remote = mImpl->remote.find(guid.g);
             if (guid == mImpl->peer->GetMyGUID() ? !npcCellInScope(mImpl->publishedCell, value.cell)
                 : remote == mImpl->remote.end() || !npcCellInScope(remote->second.cell, value.cell)) continue;
@@ -1425,6 +1451,8 @@ bool mwmp::ClientSession::poll()
                     mImpl->provisionalNpcSeeds.insert_or_assign(value.cell, value.sequence);
                     mImpl->npcSent.erase(value.cell);
                 }
+                mImpl->npcRecoverySeeds.erase(value.cell);
+                mImpl->attemptedNpcRecovery.erase(value.cell);
                 mImpl->npcs.insert_or_assign(key, std::move(value));
                 mImpl->npcReceived.insert_or_assign(key, std::chrono::steady_clock::now());
             }

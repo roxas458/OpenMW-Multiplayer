@@ -920,6 +920,23 @@ void Networking::processNpcSnapshot(RakNet::Packet* packet)
             npcCellInScope(value.cell, participant->second.value.cell), dead))
             actor.targetPlayer = 0;
     const bool acquired = old == previewNpcs.end();
+    if (acquired && recoveredNpcCells.contains(value.cell))
+    {
+        const auto saved = persistentNpcs.find(value.cell);
+        if (saved == persistentNpcs.end() || !npcRecoveryRosterMatches(saved->second, value))
+        {
+            reportAuthorityConflict(packet->guid, "restored-npc-roster");
+            return;
+        }
+        if (!npcRecoveryStateMatches(saved->second, value))
+        {
+            // Server-origin snapshot is recovery data, never a live player lease.
+            RakNet::BitStream seed;
+            if (writeNpcBatch(seed, peer->GetMyGUID(), saved->second))
+                peer->Send(&seed, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, packet->guid, false);
+            return;
+        }
+    }
     RakNet::BitStream out;
     if (!writeNpcBatch(out, packet->guid, value)) return;
     const auto offer = npcCombatHandoffs.find(value.cell);
@@ -927,6 +944,7 @@ void Networking::processNpcSnapshot(RakNet::Packet* packet)
         && (!sameHandoffRoster(offer->second.offered, value)
             || !eligibleCombatHandoff(value, offer->second.claim, previewPlayers.at(offer->second.owner).value)))
         npcCombatHandoffs.erase(offer);
+    if (acquired) recoveredNpcCells.erase(value.cell);
     if (!worldStoragePath.empty() && observePersistentNpcs(persistentNpcs, value)) worldStorageDirty = true;
     previewNpcSequences.insert_or_assign(packet->guid, value.sequence);
     previewNpcs.insert_or_assign(key, NpcEntry{std::move(value), now});
@@ -1588,6 +1606,7 @@ void Networking::configureWorldStorage(const std::filesystem::path& path, const 
     cellProgress.cells = std::move(loaded.cells);
     transferReceipts = std::move(loaded.receipts);
     persistentNpcs = std::move(loaded.npcs);
+    recoveredNpcCells = recoverableNpcCells(persistentNpcs);
     LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "MT_NPC_ARCHIVE_RESTORED cells=%u", static_cast<unsigned>(persistentNpcs.size()));
     const auto now = std::chrono::steady_clock::now();
     for (auto& [key, receipt] : transferReceipts)

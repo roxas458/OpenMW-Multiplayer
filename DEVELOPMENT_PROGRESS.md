@@ -84,6 +84,12 @@ Compared the RC3 base fac2e7e270a7d709a8545db04091f32e9c27616c with main (9 comm
 - An explicit offline /mt worldseed WORLD_ID console command converts supported loaded native cell stores to a new mt-native-import.mtw archive using the existing native .omwsave loader, including supported static objects, container and door state, static NPC observations, time and opt-in globals. No existing archive overwrite or merge, no automatic host detection, no unvisited cells or scripted state. NPC archive is diagnostic only; server's existing object recovery rules still apply. The normal native save format and wire protocol remain unchanged.
 - Source regression tests added. Build and live validation not run. Full native world import/export, generated objects, global character identities, automatic actor replay and host/guest atomic checkpoints remain blockers.
 
+## RC4.4 development — initial native NPC recovery (partial)
+
+- On persistent startup, select complete, globally unambiguous static NPC rosters for recovery. A first lease proposal must match native cell, static references and canonical base IDs. If statistics/transforms diverge, send an existing NPC snapshot with the server GUID as recovery seed instead of granting authority. Compare recaptured state with bounded pose/current-value tolerances before granting a lease. Partial or duplicate rosters are not auto-replayed.
+- Client separates server-origin seed from live player snapshots, attempts native correction once per seed/cell/session, preflights every reference, refuses changes to scripted/replica actors and refuses resurrection. No spawning, cross-cell movement, inventory or AI replay. A failed correction requires review; saves are blocked while an outstanding seed is tracked on the connected client. Disconnect clears that session cache; this is not durable recovery escrow.
+- Wire layout/protocol 58 and archive v9 unchanged; use matching RC4.4 client/server because older clients do not understand server-origin NPC seeds. Source regression fixtures added; no full build or two-peer validation. NPC inventory, dynamic entities, durable character IDs, coordinated checkpoints and offline export remain outstanding.
+
 ## Outstanding release blockers
 
 1. Durable client-side transfer escrow across process termination and backup rollback; atomic native settlement and a recovery UX. Current quarantine is deliberately conservative, not recovery. Unsupported inventories, scripted/restocking containers, corpses and ground transactions still need real synchronization.

@@ -94,6 +94,8 @@ namespace mwmp
         bool hasLocalNpcAuthority(const PlayerCell& cell) const;
         bool publishNpcs(const PlayerCell& cell, const std::vector<NpcState>& actors, bool complete = false);
         const std::map<NpcOwnerCell, NpcBatch>& npcSnapshots() const;
+        std::optional<NpcBatch> takeNpcRecoverySeed(const PlayerCell& cell);
+        bool hasPendingNpcRecovery() const;
         bool isLocalPlayer(RemotePlayerId id) const;
         RemotePlayerId localPlayerId() const;
         bool isNpcSnapshotFresh(const NpcOwnerCell& key) const;

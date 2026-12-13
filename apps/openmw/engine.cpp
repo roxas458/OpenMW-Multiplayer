@@ -23,6 +23,7 @@
 #include "mwmp/NativeNpcLifecycle.hpp"
 #include "mwmp/NativeRemoteActorProbe.hpp"
 #include "mwmp/NativeNpcCells.hpp"
+#include "mwmp/NativeNpcRecovery.hpp"
 #include "mwmp/NativeDoorSync.hpp"
 #include "mwmp/NativeContainerTransfer.hpp"
 #include "mwmp/NativeGroundItems.hpp"
@@ -1113,6 +1114,11 @@ void OMW::Engine::go()
         }
         mStateManager->setMtTransferGuard([this, &mtTransferGame, &mtSaveFence](bool saving) {
             if (!mMtSession) return false;
+            if (saving && !mMtRemoteValidation && mMtSession->hasPendingNpcRecovery())
+            {
+                mWindowManager->messageBox("[MT] NPC recovery has not been confirmed. Preserve the current save and server archive.", MWGui::ShowInDialogueMode_Never);
+                return true;
+            }
             const auto* transfer = mMtSession->pendingTransfer();
             if (!transfer)
             {
@@ -1968,6 +1974,19 @@ void OMW::Engine::go()
                     for (const auto& [npcCell, store] : mwmp::activeNpcCells(player, mWorld->getWorldScene()))
                     {
                         if (mMtSession->hasRemoteNpcAuthority(npcCell)) continue;
+                        if (const auto seed = mMtSession->takeNpcRecoverySeed(npcCell))
+                        {
+                            try
+                            {
+                                if (mwmp::applyNativeNpcRecovery(*mWorld, *mMechanicsManager, player, store, *seed))
+                                    Log(Debug::Info) << "MT_NPC_RECOVERY_APPLIED " << npcCell.id;
+                                else Log(Debug::Warning) << "MT_NPC_RECOVERY_REVIEW " << npcCell.id;
+                            }
+                            catch (const std::exception& e)
+                            {
+                                Log(Debug::Error) << "MT_NPC_RECOVERY_FAILED " << e.what();
+                            }
+                        }
                         bool complete = false;
                         const auto actors = mwmp::captureNpcs(*mWorld, player, store, complete, mMtSession->localPlayerId());
                         mMtSession->publishNpcs(npcCell, actors, complete);

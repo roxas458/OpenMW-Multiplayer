@@ -110,6 +110,7 @@ namespace  mwmp
         GlobalRegistry sharedGlobals;
         CellProgressRegistry cellProgress;
         PersistentNpcCells persistentNpcs;
+        std::set<PlayerCell> recoveredNpcCells;
         std::filesystem::path worldStoragePath;
         std::string worldStorageIdentity;
         bool worldStorageDirty = false;

@@ -3,6 +3,7 @@
 #include <map>
 #include <utility>
 #include <algorithm>
+#include <set>
 
 namespace mwmp
 {
@@ -20,6 +21,69 @@ namespace mwmp
                 && actor.motion == MotionGroup::Idle && actor.motionSpeed == 1.f && !actor.grounded
                 && actor.statistics.present;
         });
+    }
+
+    // Only an unambiguous complete static roster can be used as a recovery seed.
+    // Identity is native content index + reference + canonical base in the same cell.
+    inline bool npcRecoveryRosterMatches(const NpcBatch& seed, const NpcBatch& observed)
+    {
+        if (!seed.complete || !validPersistentNpcBatch(seed) || !observed.complete
+            || !validNpcBatch(observed) || seed.cell != observed.cell
+            || seed.actors.size() != observed.actors.size()) return false;
+        for (const auto& saved : seed.actors)
+        {
+            const auto found = std::find_if(observed.actors.begin(), observed.actors.end(), [&](const NpcState& actor) {
+                return actor.contentFile == saved.contentFile && actor.reference == saved.reference;
+            });
+            if (found == observed.actors.end() || canonicalCellId(found->baseId) != canonicalCellId(saved.baseId)
+                || !found->statistics.present) return false;
+        }
+        return true;
+    }
+
+    inline bool npcRecoveryActorMatches(const NpcState& saved, const NpcState& observed)
+    {
+        if (saved.contentFile != observed.contentFile || saved.reference != observed.reference
+            || canonicalCellId(saved.baseId) != canonicalCellId(observed.baseId)
+            || !saved.statistics.present || !observed.statistics.present) return false;
+        for (unsigned i = 0; i < 3; ++i)
+            if (std::abs(saved.position[i] - observed.position[i]) > 1.f
+                || std::abs(npcAngleDelta(saved.rotation[i], observed.rotation[i])) > 0.02f) return false;
+        const auto& a = saved.statistics;
+        const auto& b = observed.statistics;
+        if (a.dead != b.dead || a.level != b.level || a.attributes != b.attributes) return false;
+        for (unsigned i = 0; i < 3; ++i)
+            if (a.dynamics[i].base != b.dynamics[i].base || a.dynamics[i].modifier != b.dynamics[i].modifier
+                || std::abs(a.dynamics[i].current - b.dynamics[i].current) > 0.5f) return false;
+        return true;
+    }
+
+    inline bool npcRecoveryStateMatches(const NpcBatch& seed, const NpcBatch& observed)
+    {
+        if (!npcRecoveryRosterMatches(seed, observed)) return false;
+        for (const auto& saved : seed.actors)
+        {
+            const auto found = std::find_if(observed.actors.begin(), observed.actors.end(), [&](const NpcState& actor) {
+                return actor.contentFile == saved.contentFile && actor.reference == saved.reference;
+            });
+            if (!npcRecoveryActorMatches(saved, *found)) return false;
+        }
+        return true;
+    }
+
+    inline std::set<PlayerCell> recoverableNpcCells(const PersistentNpcCells& cells)
+    {
+        using Key = std::pair<std::int32_t, std::uint32_t>;
+        std::map<Key, unsigned> claims;
+        for (const auto& [cell, batch] : cells)
+            for (const auto& actor : batch.actors) ++claims[{actor.contentFile, actor.reference}];
+        std::set<PlayerCell> result;
+        for (const auto& [cell, batch] : cells)
+            if (batch.complete && validPersistentNpcBatch(batch)
+                && std::all_of(batch.actors.begin(), batch.actors.end(), [&](const NpcState& actor) {
+                    return claims.at({actor.contentFile, actor.reference}) == 1;
+                })) result.insert(cell);
+        return result;
     }
 
     inline bool observePersistentNpcs(PersistentNpcCells& cells, const NpcBatch& observed)

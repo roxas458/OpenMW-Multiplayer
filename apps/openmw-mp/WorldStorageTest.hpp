@@ -175,6 +175,23 @@ namespace mwmp
         NpcBatch live{42, cell, {npc, another}, true};
         requireWorldStorageTest(observePersistentNpcs(npcWorld.npcs, live));
         requireWorldStorageTest(npcWorld.npcs.at(cell).sequence == 1);
+        const auto seed = npcWorld.npcs.at(cell);
+        requireWorldStorageTest(recoverableNpcCells(npcWorld.npcs).contains(cell)
+            && npcRecoveryRosterMatches(seed, live) && npcRecoveryStateMatches(seed, live));
+        auto staleNpc = live;
+        staleNpc.actors[0].position[0] += 100.f;
+        requireWorldStorageTest(npcRecoveryRosterMatches(seed, staleNpc)
+            && !npcRecoveryStateMatches(seed, staleNpc));
+        staleNpc = live; staleNpc.actors[0].statistics.dynamics[0].current = 5.f;
+        requireWorldStorageTest(!npcRecoveryStateMatches(seed, staleNpc));
+        staleNpc = live; staleNpc.actors[0].baseId = "wrong-npc";
+        requireWorldStorageTest(!npcRecoveryRosterMatches(seed, staleNpc));
+        staleNpc = live; staleNpc.complete = false;
+        requireWorldStorageTest(!npcRecoveryRosterMatches(seed, staleNpc));
+        auto duplicate = npcWorld.npcs;
+        auto elsewhere = seed; elsewhere.cell = PlayerCell::interior("other-room");
+        duplicate.emplace(elsewhere.cell, elsewhere);
+        requireWorldStorageTest(recoverableNpcCells(duplicate).empty());
         npc.statistics.dead = true; npc.statistics.dynamics[0].current = 0.f;
         NpcBatch partial{43, cell, {npc}, false};
         requireWorldStorageTest(observePersistentNpcs(npcWorld.npcs, partial)
