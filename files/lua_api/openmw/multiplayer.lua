@@ -1,0 +1,22 @@
+--- Morrowind Together extension. Available only to global scripts in the multiplayer build.
+-- Shared values must be static ESM globals named mt_shared_mod_<namespace>_<key>
+-- or mt_shared_event_<namespace>_<key> (nonnegative long event counter).
+-- @module openmw.multiplayer
+local multiplayer = {}
+--- Whether a shared script checkpoint is available.
+-- @function [parent=#multiplayer] isReady
+--- Whether this client currently owns the shared world and global checkpoint.
+-- @function [parent=#multiplayer] isWorldAuthority
+--- Read the last server-confirmed value, or nil if unavailable.
+-- @function [parent=#multiplayer] getShared
+-- @param #string id
+-- @return #number
+--- Queue a conditional change, only on the current authority.
+-- A true result means queued, NOT committed. Observe getShared for confirmation.
+-- Event counters only accept an increment of one. No arbitrary Lua data or execution.
+-- @function [parent=#multiplayer] compareAndSet
+-- @param #string id
+-- @param #number expected
+-- @param #number desired
+-- @return #boolean
+return multiplayer

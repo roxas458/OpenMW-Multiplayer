@@ -16,6 +16,7 @@
 #include "mwmp/WorldCapture.hpp"
 #include "mwmp/NativeWorldSeed.hpp"
 #include "mwmp/GlobalCapture.hpp"
+#include "mwmp/ScriptSyncBridge.hpp"
 #include <components/openmw-mp/WorldTimeSync.hpp>
 #include "mwmp/NativeDialogueGate.hpp"
 #include "mwmp/PlayerStatisticsCapture.hpp"
@@ -1439,6 +1440,7 @@ void OMW::Engine::go()
     mtLoadedGame = mStateManager->gameGeneration();
     if (mMtSession)
         mStateManager->setMtBeforeWorldReset([&] {
+            mwmp::scriptSyncBridge.reset();
             mtReconnectAfterLoad = mtReconnectAfterLoad || mMtSession->isConnected();
             mtDialogue.reset(*mWindowManager);
             mWorld->pruneMtRemoteCollisions({});
@@ -1521,6 +1523,7 @@ void OMW::Engine::go()
             const auto generation = mMtSession->sessionGeneration();
             if (connected != mtWasConnected || generation != mtSessionGeneration)
             {
+                mwmp::scriptSyncBridge.reset();
                 mtDialogue.reset(*mWindowManager);
                 mWorld->pruneMtRemoteCollisions({});
                 mtNativeActorProbe.clear(*mWorld);
@@ -2027,11 +2030,24 @@ void OMW::Engine::go()
                     bool compatible = true;
                     if (shared.revision && (!localWorldOwner || !localGlobalsOwner))
                         compatible = mwmp::applyGlobals(*mWorld, shared.values);
+                    const bool scriptReady = shared.revision && compatible;
+                    const bool scriptOwner = scriptReady && localWorldOwner && localGlobalsOwner;
+                    if (const auto change = mwmp::scriptSyncBridge.take(shared, scriptOwner))
+                    {
+                        const auto local = mwmp::captureGlobals(*mWorld);
+                        if (local && *local == shared.values)
+                        {
+                            const MWWorld::GlobalVariableName name(change->id);
+                            if (change->desired.type == 'f') mWorld->setGlobalFloat(name, static_cast<float>(change->desired.value));
+                            else mWorld->setGlobalInt(name, static_cast<int>(change->desired.value));
+                        }
+                    }
                     if (localWorldOwner && compatible && (!shared.owner || localGlobalsOwner))
                     {
                         const auto values = mwmp::captureGlobals(*mWorld);
                         if (values && !values->empty()) mMtSession->publishGlobals(*values);
                     }
+                    mwmp::scriptSyncBridge.publish(scriptReady, scriptOwner, shared);
                     mtNextGlobals = now + std::chrono::milliseconds(500);
                 }
                 if (haveLocal && !mMtRemoteValidation && now >= mtNextJournal)
@@ -2362,6 +2378,7 @@ void OMW::Engine::go()
 
     mLuaWorker->join();
 #ifdef MT_CLIENT_INTEGRATION
+    mwmp::scriptSyncBridge.reset();
     mViewer->stopThreading();
     mWindowManager->setInteractiveConsoleHandler({});
     mtReportRuntime();

@@ -346,6 +346,18 @@ namespace mwmp
         requireWorldStorageTest(!recoveryInventoryTarget(startup, TransferStatus::Accepted));
         startup.baseFingerprint = std::pair<std::uint64_t, std::uint64_t>{1, 2};
         requireWorldStorageTest(recoveryInventoryTarget(startup, TransferStatus::Accepted)->at("gold_001") == 89);
+        auto scriptWorld = state;
+        scriptWorld.globals.values.emplace("mt_shared_mod_fixture_stage", SharedGlobalValue{'l', 20});
+        scriptWorld.globals.values.emplace("mt_shared_event_fixture", SharedGlobalValue{'l', 1});
+        const auto scriptPath = directory / "script-state.mtw";
+        savePersistentWorld(scriptPath, identity, scriptWorld);
+        requireWorldStorageTest(readPersistentWorld(scriptPath, identity, loaded) == Status::Valid
+            && loaded.globals.values == scriptWorld.globals.values);
+        requireWorldStorageTest(encodePersistentWorld(scriptWorld, identity, bytes));
+        bytes[worldStorageMagic.size()] = 11;
+        bytes.resize(bytes.size() - 4);
+        storageU32(bytes, worldStorageChecksum(bytes, bytes.size()));
+        requireWorldStorageTest(decodePersistentWorld(bytes, identity, loaded) == Status::Invalid);
         auto dropProgress = state.cells.at(cell);
         ObjectState serverDrop{sharedDropFile, 3, "gold_001", ObjectKind::GroundItem, true, 1};
         dropProgress.archive->objects.push_back(serverDrop);

@@ -1,7 +1,7 @@
 # Morrowind Together branch policy
 
 Active development: main only. All new RC changes are committed directly to main.
-Current development candidate: RC4.6.3 (not yet validated), protocol 59, archive v11.
+Current development candidate: RC4.6.4 (not yet validated), protocol 60, archive v12.
 Last verified candidate: RC4.5, commit 0dcf5d12c486d3e3b4643096ce2124f58a4e7315.
 Windows validation: https://github.com/roxas458/Morrowind-Together/actions/runs/49071618183
 

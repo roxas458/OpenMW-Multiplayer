@@ -3,22 +3,30 @@
 #include "../mwbase/world.hpp"
 #include "../mwworld/globalvariablename.hpp"
 #include <optional>
+#include <components/esm3/loadglob.hpp>
+#include <components/openmw-mp/PlayerInventory.hpp>
+#include "../mwbase/environment.hpp"
+#include "../mwworld/esmstore.hpp"
 
 namespace mwmp
 {
     inline std::optional<SharedGlobals> captureGlobals(const MWBase::World& world)
     {
         SharedGlobals values;
-        for (const auto& [id, type] : sharedGlobalSchema)
+        const auto& records = MWBase::Environment::get().getESMStore()->get<ESM::Global>();
+        for (const auto& record : records)
         {
+            if (!record.mId.is<ESM::StringRefId>() || !records.searchStatic(record.mId) || records.isDynamic(record.mId)) continue;
+            const auto id = canonicalInventoryId(record.mId.getRefIdString());
+            if (!sharedGlobalName(id)) continue;
             const MWWorld::GlobalVariableName name(id);
-            const char actual = world.getGlobalVariableType(name);
-            if (actual == ' ') continue;
-            if (actual != type) return std::nullopt;
+            const char type = world.getGlobalVariableType(name);
+            if (type == ' ') continue;
+            if (type != 's' && type != 'l' && type != 'f') return std::nullopt;
             const SharedGlobalValue value{type, type == 'f' ? static_cast<double>(world.getGlobalFloat(name))
                 : static_cast<double>(world.getGlobalInt(name))};
-            if (!validSharedGlobal(id, value)) return std::nullopt;
-            values.emplace(std::string(id), value);
+            if (!validSharedGlobal(id, value) || values.size() >= maxSharedGlobals
+                || !values.emplace(id, value).second) return std::nullopt;
         }
         return values;
     }

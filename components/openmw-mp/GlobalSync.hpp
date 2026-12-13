@@ -10,6 +10,24 @@ namespace mwmp
     inline constexpr std::array<std::pair<std::string_view, char>, 3> sharedGlobalSchema{{
         {"mt_shared_short", 's'}, {"mt_shared_long", 'l'}, {"mt_shared_float", 'f'}
     }};
+    inline constexpr std::size_t maxSharedGlobals = 32;
+    inline constexpr std::size_t maxSharedGlobalName = 64;
+    inline bool eventGlobal(std::string_view id) { return id.starts_with("mt_shared_event_"); }
+    inline bool modSharedGlobal(std::string_view id)
+    {
+        if (id.size() > maxSharedGlobalName) return false;
+        const auto prefix = eventGlobal(id) ? std::string_view("mt_shared_event_") : std::string_view("mt_shared_mod_");
+        if (!id.starts_with(prefix) || id.size() == prefix.size()) return false;
+        for (char c : id.substr(prefix.size()))
+            if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) return false;
+        return true;
+    }
+    inline bool sharedGlobalName(std::string_view id)
+    {
+        if (modSharedGlobal(id)) return true;
+        for (const auto& [name, type] : sharedGlobalSchema) if (name == id) return true;
+        return false;
+    }
     struct SharedGlobalValue
     {
         char type = ' ';
@@ -22,6 +40,9 @@ namespace mwmp
         bool allowed = false;
         for (const auto& [name, type] : sharedGlobalSchema)
             if (id == name && v.type == type) allowed = true;
+        if (modSharedGlobal(id))
+            allowed = eventGlobal(id) ? v.type == 'l' && v.value >= 0
+                : v.type == 's' || v.type == 'l' || v.type == 'f';
         if (!allowed || !std::isfinite(v.value)) return false;
         if (v.type == 'f') return std::abs(v.value) <= 1000000000.0
             && static_cast<double>(static_cast<float>(v.value)) == v.value;
@@ -31,7 +52,7 @@ namespace mwmp
     }
     inline bool validSharedGlobals(const SharedGlobals& values)
     {
-        if (values.empty() || values.size() > sharedGlobalSchema.size()) return false;
+        if (values.empty() || values.size() > maxSharedGlobals) return false;
         for (const auto& [id, value] : values) if (!validSharedGlobal(id, value)) return false;
         return true;
     }
@@ -43,6 +64,14 @@ namespace mwmp
             const auto it = b.find(id);
             if (it == b.end() || it->second.type != v.type) return false;
         }
+        return true;
+    }
+    inline bool validSharedGlobalTransition(const SharedGlobals& before, const SharedGlobals& after)
+    {
+        if (!sameGlobalSchema(before, after)) return false;
+        for (const auto& [id, value] : before)
+            if (eventGlobal(id) && (after.at(id).value < value.value || after.at(id).value > value.value + 1.0))
+                return false;
         return true;
     }
     struct GlobalProposal
@@ -83,7 +112,7 @@ namespace mwmp
                 || v.baseRevision != checkpoint.revision) return false;
             if (checkpoint.owner && (checkpoint.owner != sender || v.sequence <= sequence
                 || now < received || now - received < worldMinInterval)) return false;
-            if (checkpoint.revision && (!sameGlobalSchema(checkpoint.values, v.values)
+            if (checkpoint.revision && (!validSharedGlobalTransition(checkpoint.values, v.values)
                 || (!checkpoint.owner && checkpoint.values != v.values))) return false;
             const bool changed = !checkpoint.revision || checkpoint.owner != sender || checkpoint.values != v.values;
             if (changed) checkpoint = {checkpoint.revision + 1, sender, v.values};

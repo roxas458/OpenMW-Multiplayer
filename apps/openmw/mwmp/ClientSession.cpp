@@ -3023,6 +3023,22 @@ namespace
         using namespace mwmp;
         using Clock = std::chrono::steady_clock;
         const auto now = Clock::time_point{} + std::chrono::seconds(60);
+        GlobalRegistry extended;
+        SharedGlobals optIn{{"mt_shared_mod_fixture_flag", {'s', 1}}, {"mt_shared_event_fixture", {'l', 0}}};
+        if (!validSharedGlobals(optIn) || !extended.accept(1, 1, {1, 0, optIn}, now)) return false;
+        auto event = optIn; event.at("mt_shared_event_fixture").value = 1;
+        if (extended.accept(2, 1, {2, 1, event}, now + std::chrono::seconds(1))
+            || !extended.accept(1, 1, {2, 1, event}, now + std::chrono::seconds(1))
+            || extended.accept(1, 1, {3, 2, optIn}, now + std::chrono::seconds(2))) return false;
+        auto skipped = event; skipped.at("mt_shared_event_fixture").value = 3;
+        if (extended.accept(1, 1, {3, 2, skipped}, now + std::chrono::seconds(2))) return false;
+        RakNet::BitStream extendedPacket;
+        GlobalCheckpoint extendedDecoded;
+        unsigned char extendedType{}; RakNet::RakNetGUID extendedGuid;
+        if (!writeGlobals(extendedPacket, RakNet::RakNetGUID{}, extended.checkpoint)
+            || !extendedPacket.Read(extendedType) || extendedType != ID_MT_GLOBAL_STATE
+            || !extendedPacket.Read(extendedGuid) || !readGlobals(extendedPacket, extendedDecoded)
+            || extendedDecoded != extended.checkpoint) return false;
         GlobalRegistry registry;
         GlobalProposal first{1, 0, globalFixture(0)};
         if (registry.accept(2, 1, first, now) || !registry.accept(1, 1, first, now)

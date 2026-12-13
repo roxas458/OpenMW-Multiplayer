@@ -46,7 +46,7 @@ namespace mwmp
     };
     using WorldStorageBytes = std::vector<unsigned char>;
     inline constexpr std::string_view worldStorageMagic = "MTWORLD1";
-    inline constexpr std::uint32_t worldStorageVersion = 11;
+    inline constexpr std::uint32_t worldStorageVersion = 12;
     inline constexpr unsigned maxTransferReceipts = 16384;
     inline constexpr unsigned legacyMaxTransferReceipts = 4096;
     inline constexpr std::size_t maxWorldStorageBytes = 24u * 1024u * 1024u;
@@ -193,6 +193,8 @@ namespace mwmp
             else if (type == ID_MT_GLOBAL_STATE)
             {
                 if (length > maxGlobalPacketBytes || state.globals.revision || !readGlobals(in, state.globals) || state.globals.owner) return Status::Invalid;
+                if (version < 12 && std::any_of(state.globals.values.begin(), state.globals.values.end(),
+                    [](const auto& entry) { return modSharedGlobal(entry.first); })) return Status::Invalid;
             }
             else if (type == ID_MT_REGION_WEATHER_STATE)
             {

@@ -25,6 +25,9 @@
 #include "uibindings.hpp"
 #include "vfsbindings.hpp"
 #include "worldbindings.hpp"
+#ifdef MT_CLIENT_INTEGRATION
+#include "../mwmp/ScriptSyncBridge.hpp"
+#endif
 
 namespace MWLua
 {
@@ -42,6 +45,26 @@ namespace MWLua
         };
     }
 
+#ifdef MT_CLIENT_INTEGRATION
+    static sol::table initMultiplayerScriptPackage(const Context& context)
+    {
+        sol::state_view lua = context.sol();
+        sol::table api(lua, sol::create);
+        api["isReady"] = [] { return mwmp::scriptSyncBridge.view().ready; };
+        api["isWorldAuthority"] = [] { return mwmp::scriptSyncBridge.view().owner; };
+        api["getShared"] = [](const std::string& id) -> sol::optional<double> {
+            const auto view = mwmp::scriptSyncBridge.view();
+            const auto found = view.checkpoint.values.find(id);
+            if (!view.ready || found == view.checkpoint.values.end() || !mwmp::modSharedGlobal(id)) return sol::nullopt;
+            return found->second.value;
+        };
+        api["compareAndSet"] = [](const std::string& id, double expected, double desired) {
+            return mwmp::scriptSyncBridge.request(id, expected, desired);
+        };
+        return LuaUtil::makeReadOnly(api);
+    }
+#endif
+
     std::map<std::string, sol::object> initGlobalPackages(const Context& context)
     {
         initObjectBindingsForGlobalScripts(context);
@@ -50,6 +73,9 @@ namespace MWLua
             { "openmw.core", initCorePackage(context) },
             { "openmw.types", initTypesPackage(context) },
             { "openmw.world", initWorldPackage(context) },
+#ifdef MT_CLIENT_INTEGRATION
+            { "openmw.multiplayer", initMultiplayerScriptPackage(context) },
+#endif
         };
     }
 

@@ -5,7 +5,7 @@
 namespace mwmp
 {
     static_assert(ID_MT_GLOBAL_STATE <= 255);
-    inline constexpr unsigned maxGlobalPacketBytes = 512;
+    inline constexpr unsigned maxGlobalPacketBytes = 4096;
     inline void writeGlobalValues(RakNet::BitStream& out, const SharedGlobals& values)
     {
         out.Write(static_cast<unsigned char>(values.size()));
@@ -19,7 +19,7 @@ namespace mwmp
     inline bool readGlobalValues(RakNet::BitStream& in, SharedGlobals& result)
     {
         unsigned char count{};
-        if (!in.Read(count) || count == 0 || count > sharedGlobalSchema.size()) return false;
+        if (!in.Read(count) || count == 0 || count > maxSharedGlobals) return false;
         SharedGlobals values;
         for (unsigned i = 0; i < count; ++i)
         {
