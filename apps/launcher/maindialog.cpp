@@ -35,9 +35,9 @@ namespace
 {
 #ifdef MT_LAUNCHER
     constexpr const char* toolBarStyle =
-        "QToolBar { background: #211e18; border: 0; border-bottom: 1px solid #8e7446; padding: 5px; spacing: 4px; }"
-        "QToolButton { min-width: 70px; color: #ebd5a5; background: transparent; padding: 5px; border: 1px solid transparent; }"
-        "QToolButton:checked, QToolButton:hover { background: #403422; border: 1px solid #9b7c45; }";
+        "QToolBar { background: #161d27; border: 0; border-bottom: 1px solid #4b5666; padding: 5px; spacing: 4px; }"
+        "QToolButton { min-width: 70px; color: #e7e0d1; background: transparent; padding: 5px; border: 1px solid transparent; }"
+        "QToolButton:checked, QToolButton:hover { background: #303b49; border: 1px solid #dcb477; }";
 #else
     constexpr const char* toolBarStyle = "QToolBar { border: 0px; } QToolButton { min-width: 70px }";
 #endif

@@ -15,7 +15,7 @@ Independent open-source multiplayer project based on OpenMW 0.51.0 and TES3MP, p
 
 | Component | Current state |
 | --- | --- |
-| Development candidate | 1.0.0 RC4.7 rebranding (validation pending) |
+| Development candidate | 1.0.0 RC4.7.1 branding and launcher modernization (validation pending) |
 | Engine | OpenMW 0.51.0 |
 | Network protocol | 61 |
 | World archive | MTW v13 |
