@@ -37,6 +37,10 @@ jobs:
         if (!$package.Contains("protocol=$protocol;") -or !$package.Contains("Protocol $protocol'") -or $browserMatches -ne 2) {
           throw 'Package or server browser protocol differs from Version.hpp'
         }
+        $publicVersion = [regex]::Match($header, '#define OMWMP_VERSION\s+"([^"]+)"')
+        if (!$publicVersion.Success -or !$package.Contains("version='$($publicVersion.Groups[1].Value)'") -or !$browser.Contains('b"' + $publicVersion.Groups[1].Value + '"')) {
+          throw 'Public OMWMP version differs between header, packaging and discovery test'
+        }
         Write-Host "Runtime, package and browser protocol verified: $protocol"
 
 

@@ -1,6 +1,7 @@
 #pragma once
 #include <QDialog>
 #include "mtappearance.hpp"
+#include "omwmpbrand.hpp"
 #include <QCheckBox>
 #include <QGuiApplication>
 #include <QClipboard>
@@ -34,6 +35,7 @@ namespace Launcher::Multiplayer
     {
         QDialog window(parent);
         window.setWindowTitle(mtTr("OpenMW Multiplayer - Server Browser (private test)"));
+        window.setWindowIcon(omwmpIcon());
         applyMorrowindStyle(window);
         window.resize(1040, 540);
         QVBoxLayout layout(&window);

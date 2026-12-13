@@ -1,6 +1,7 @@
 #pragma once
 #include <QDialog>
 #include "mtappearance.hpp"
+#include "omwmpbrand.hpp"
 #include <QColor>
 #include <QBrush>
 #include <QVBoxLayout>
@@ -246,6 +247,7 @@ namespace Launcher::Multiplayer
         const auto local=parseManifest(manifest);
         QDialog dialog(parent);
         dialog.setWindowTitle(mtTr("OpenMW Multiplayer - Multiplayer Mod Manager"));
+        dialog.setWindowIcon(omwmpIcon());
         applyMorrowindStyle(dialog);
         dialog.resize(1120,600);
         QVBoxLayout layout(&dialog);

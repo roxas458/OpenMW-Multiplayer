@@ -1,10 +1,12 @@
 # OpenMW Multiplayer (OMWMP)
 
+<img src="docs/morrowind-together/omwmp-logo.svg" width="96" alt="OMWMP emblem">
+
 **One world. Many adventures.**
 
 Independent open-source multiplayer project based on OpenMW 0.51.0 and TES3MP, previously known as Morrowind Together. Our goal is cooperative exploration and quest progression in the native Morrowind engine. This is not an official OpenMW or TES3MP release.
 
-[![Windows validation](https://github.com/roxas458/Morrowind-Together/actions/workflows/mt-windows-server.yml/badge.svg?branch=main)](https://github.com/roxas458/Morrowind-Together/actions/workflows/mt-windows-server.yml)
+[![Windows validation](https://github.com/roxas458/OpenMW-Multiplayer/actions/workflows/mt-windows-server.yml/badge.svg?branch=main)](https://github.com/roxas458/OpenMW-Multiplayer/actions/workflows/mt-windows-server.yml)
 ![Development status](https://img.shields.io/badge/status-release%20candidate-orange)
 ![Protocol](https://img.shields.io/badge/protocol-61-blue)
 ![License](https://img.shields.io/badge/license-GPL--3.0-blue)
@@ -13,11 +15,11 @@ Independent open-source multiplayer project based on OpenMW 0.51.0 and TES3MP, p
 
 | Component | Current state |
 | --- | --- |
-| Development candidate | 1.0.0 RC4.6.5 stability audit |
+| Development candidate | 1.0.0 RC4.7 rebranding (validation pending) |
 | Engine | OpenMW 0.51.0 |
 | Network protocol | 61 |
 | World archive | MTW v13 |
-| Windows x64 | [Successful validation of pre-rebrand code](https://github.com/roxas458/Morrowind-Together/actions/runs/49112453300) |
+| Windows x64 | [Successful validation of pre-rebrand code](https://github.com/roxas458/OpenMW-Multiplayer/actions/runs/49112453300) |
 | Public stable release | Not yet published |
 
 ## Features
@@ -35,11 +37,11 @@ These features are implemented to varying degrees; passing automated validation 
 ## Getting started
 
 1. Own and install the original Morrowind game and any required expansion/mod data.
-2. Open [Windows validation builds](https://github.com/roxas458/Morrowind-Together/actions/workflows/mt-windows-server.yml) and download the artifact from a successful run. GitHub sign-in may be required.
+2. Open [Windows validation builds](https://github.com/roxas458/OpenMW-Multiplayer/actions/workflows/mt-windows-server.yml) and download the artifact from a successful run. GitHub sign-in may be required.
 3. Extract the package and read its included instructions. Configure both clients with matching game content, version and load order.
 4. Launch the server and connect using the multiplayer launcher on a trusted LAN or VPN. Back up character saves and server archives before testing.
 
-Existing RC packages use `tes3mp.exe`, `tes3mp-server.exe` and `openmw-launcher.exe`. The rebranding intentionally preserves these names and existing data paths until a validated migration is available.
+RC4.7 changes the multiplayer client and server to `openmw-mp.exe` and `openmw-mp-server.exe`. The launcher remains `openmw-launcher.exe`. Use a fresh extracted package; do not mix binaries from different builds. Pre-RC4.7 packages still use the legacy TES3MP filenames. Existing save and configuration formats are unchanged by this rename.
 
 ## Documentation
 

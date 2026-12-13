@@ -90,6 +90,7 @@ Launcher::MainDialog::MainDialog(const Files::ConfigurationManager& configuratio
     createIcons();
 #ifdef MT_LAUNCHER
     setWindowTitle(tr("OpenMW Multiplayer Launcher"));
+    setWindowIcon(Multiplayer::omwmpIcon());
     // Match the existing 48px TextUnderIcon toolbar actions, rather than
     // inserting a text-only action centered in the icon row.
     QPixmap multiplayerPixmap(48, 48);

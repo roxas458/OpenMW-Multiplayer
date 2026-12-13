@@ -2,6 +2,10 @@
 
 Formerly Morrowind Together. The following entries are historical checkpoints. Current status is tracked in the root README.
 
+## RC4.7 — Public identity and package migration
+
+OMWMP repository slug confirmed; renamed multiplayer binary outputs and adjusted launcher, packaging and runtime test consumers. Added a vector launcher emblem, updated discovery display version and package validation. No protocol or archive change. Windows validation pending.
+
 Branch: main. Development checkpoint: 1.0.0-rc4, protocol 58. Based on Codex head c0872b8bbb0339bbd597c3e60de0fedf19dff6b3 and subsequent receipt safety commit badbe5ca339b7f4dd952094a7aa37126bddf1846. All prior history retained.
 
 ## Post-Codex source review

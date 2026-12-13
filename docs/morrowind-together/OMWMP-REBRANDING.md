@@ -1,11 +1,19 @@
-# OpenMW Multiplayer (OMWMP): rebranding
+# OpenMW Multiplayer (OMWMP): rebranding and migration
 
-The project formerly named Morrowind Together adopts OpenMW Multiplayer, abbreviated OMWMP, as its public name. It remains independent of the upstream OpenMW and TES3MP teams.
+Formerly Morrowind Together, this independent project is now hosted at https://github.com/roxas458/OpenMW-Multiplayer. Upstream history, author credits and licenses remain intact.
 
-The first rebranding commit updates the README, launcher titles, multiplayer browser, mod manager, translations and default hostname for new configurations. Existing saved profile values are not rewritten. Existing source history and upstream credit are retained. The GitHub repository slug remains Morrowind-Together until the owner renames it in repository settings.
+## RC4.7 binary and package naming
 
-## Compatibility
+| Component | New name |
+|---|---|
+| Client output | openmw-mp.exe |
+| Dedicated server output | openmw-mp-server.exe |
+| Qt launcher | openmw-launcher.exe |
+| Windows package | OMWMP-1.0.0-rc4.7-Windows-x64 |
+| Display version | 1.0.0-rc4.7 |
+| Network protocol | 61 |
+| World archive | MTW v13 |
 
-This is a display/documentation migration, not a gameplay release. Keep protocol 61, MTW v13, executable names, wire IDs, save and recovery locations, legacy command names, workflow and package filenames unchanged. Do not blanket-replace TES3MP identifiers or copyright notices. Existing packages retain their original labels. A later packaging migration must update the executable consumers, tests and packaging scripts together and validate both fresh installs and upgrades.
+CMake target identifiers and legacy build options remain compatible. The OMWMP display version is centralized in Version.hpp for server output and discovery. Existing Lua tes3mp API, wire IDs, handshake identity, user-data paths, server config filenames, logs, recovery journals and save files remain unchanged. The new Qt emblem is generated at runtime and an SVG is provided for project branding. Windows executable resource icons have not yet been replaced.
 
-No new build is requested in this commit. The previous Windows validation succeeded before this change. The new launcher strings require compilation and visual testing.
+Extract the new package into a clean directory, keep the old installation and backups, copy only required user configuration/game content as appropriate, and use matching client/server builds. Existing custom scripts or shortcuts that reference tes3mp.exe or tes3mp-server.exe must be updated. Do not mix old and new binaries. The previous RC4.6.5 validation passed; RC4.7 requires its own Windows and upgrade validation. No automatic release or build is requested.

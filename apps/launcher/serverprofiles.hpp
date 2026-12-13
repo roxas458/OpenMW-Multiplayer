@@ -125,7 +125,7 @@ namespace Launcher::Multiplayer
     inline QString runSnapshotOperation(QWidget* parent,const QDir& root,const QStringList& arguments)
     {
         QProcess process;
-        process.setProgram(root.absoluteFilePath("tes3mp-server.exe"));
+        process.setProgram(root.absoluteFilePath("openmw-mp-server.exe"));
         process.setWorkingDirectory(root.absolutePath());
         process.setArguments(arguments);
         process.setProcessChannelMode(QProcess::MergedChannels);

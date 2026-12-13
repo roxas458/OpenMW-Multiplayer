@@ -183,7 +183,7 @@ int main(int argc, char *argv[])
     // start scripts or modify the user's configuration.
     if (argc == 2 && std::string_view(argv[1]) == "--version")
     {
-        std::cout << "OpenMW Multiplayer 1.0.0-rc4.7"
+        std::cout << OMWMP_NAME " " OMWMP_VERSION
                   << " | OpenMW " << Version::getVersion()
                   << " | Protocol " << TES3MP_PROTO_VERSION << '\n';
         return 0;

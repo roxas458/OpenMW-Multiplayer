@@ -83,8 +83,10 @@ foreach ($utility in @('prepare_local.py','verify_profile.py','mt_master.py','st
 $docs = New-Item -ItemType Directory (Join-Path $stage 'docs')
 Move-Item (Join-Path $stage 'README.txt') (Join-Path $docs.FullName 'OpenMW-README.txt')
 Move-Item (Join-Path $stage 'CHANGELOG.txt') (Join-Path $docs.FullName 'OpenMW-CHANGELOG.txt')
-Copy-Item docs/morrowind-together/RELEASE-PREPARATION-1.0.0-rc4.md (Join-Path $stage 'MT-README.md')
-Copy-Item docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.md (Join-Path $docs.FullName 'MT-RELEASE-NOTES.md')
+Copy-Item docs/morrowind-together/OMWMP-REBRANDING.md (Join-Path $stage 'MT-README.md')
+Copy-Item docs/morrowind-together/omwmp-logo.svg (Join-Path $docs.FullName 'omwmp-logo.svg')
+Copy-Item docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.7.md (Join-Path $docs.FullName 'MT-RELEASE-NOTES.md')
+Copy-Item docs/morrowind-together/RELEASE-PREPARATION-1.0.0-rc4.md (Join-Path $docs.FullName 'RC4-TEST-PREPARATION.md')
 # Remove remaining empty build directory skeletons, but never touch resource,
 # plugin or notice trees (some upstream empty directories may be intentional).
 Get-ChildItem -LiteralPath $stage -Directory -Force -Recurse |
