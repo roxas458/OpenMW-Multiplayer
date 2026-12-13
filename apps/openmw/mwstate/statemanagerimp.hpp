@@ -70,6 +70,8 @@ namespace MWState
         /// \param bypass Skip new game mechanics.
 
         void endGame();
+        // Discard only the in-memory world after failed startup recovery; never write a save.
+        void discardMtRecoveryWorld() { cleanup(true); }
 
         void resumeGame() override;
 

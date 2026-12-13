@@ -4,6 +4,7 @@
 #include <charconv>
 #include <optional>
 #include <cmath>
+#include <set>
 
 namespace mwmp
 {
@@ -67,12 +68,14 @@ namespace mwmp
             || !validInventory({1, rec.before}) || rec.delta.empty()
             || (!rec.baseFingerprint && !recoveryDebit(rec.request.op))) return std::nullopt;
         const auto& req = rec.request;
+        // A TakeAll receipt does not carry the individual granted stacks.
+        // Never reconstruct a credit that cannot be checked against the exact request.
+        if (req.op == ContainerOp::TakeAll || req.op == ContainerOp::NpcTakeAll) return std::nullopt;
         if (recoveryDebit(req.op))
         {
             if (rec.delta != ContainerDelta{{req.item, -static_cast<int>(req.count)}}) return std::nullopt;
         }
-        else if (req.op != ContainerOp::TakeAll && req.op != ContainerOp::NpcTakeAll
-            && rec.delta != ContainerDelta{{req.item, static_cast<int>(req.count)}}) return std::nullopt;
+        else if (rec.delta != ContainerDelta{{req.item, static_cast<int>(req.count)}}) return std::nullopt;
         auto target = rec.before;
         std::set<std::string> keys;
         for (const auto& [id, delta] : rec.delta)

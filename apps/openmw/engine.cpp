@@ -1361,8 +1361,7 @@ void OMW::Engine::go()
                 mMtSession->endStartupRecoveryQuery();
                 mMtSession->disconnect();
             }
-            if (mStateManager->getState() == MWBase::StateManager::State_Running)
-                mStateManager->endGame();
+            mStateManager->discardMtRecoveryWorld();
             mWindowManager->pushGuiMode(MWGui::GM_MainMenu);
             Log(Debug::Error) << "MT_STARTUP_RECOVERY_REVIEW " << ex.what();
             mWindowManager->interactiveMessageBox(std::string("[MT] Recovery needs review: ") + ex.what()
@@ -1501,7 +1500,7 @@ void OMW::Engine::go()
     {
 #ifdef MT_CLIENT_INTEGRATION
         const auto mtRuntimeStart = mwmp::RuntimeClock::now();
-        if (mMtSession)
+        if (mMtSession && !mtRecoveryFailed)
         {
             if (mtReconnectAfterLoad && mStateManager->getState() == MWBase::StateManager::State_Running)
             {
@@ -1553,7 +1552,7 @@ void OMW::Engine::go()
         }
 #endif
 #ifdef MT_CLIENT_INTEGRATION
-        if (mMtSession && mMtRemoteView)
+        if (mMtSession && mMtRemoteView && !mtRecoveryFailed)
         {
             const auto uiState = mMtSession->uiState();
             const auto uiGeneration = mMtSession->sessionGeneration();
