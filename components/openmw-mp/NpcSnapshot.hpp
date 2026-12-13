@@ -36,7 +36,14 @@ namespace mwmp
         return validNpcStatistics(actor.statistics) && validNpcCombat(actor.combat)
             && (!actor.targetPlayer || (actor.combat.engaged && actor.statistics.present && !actor.statistics.dead));
     }
-    constexpr unsigned maxNpcStates = 32;
+    constexpr unsigned maxNpcStates = 96;
+    // Static content identities take priority over publisher-local generated
+    // references. Stable ordering avoids churn when a crowded cell is partial.
+    inline bool npcCapturePriority(const NpcState& a, const NpcState& b)
+    {
+        return std::tuple{a.contentFile < 0, a.contentFile, a.reference}
+            < std::tuple{b.contentFile < 0, b.contentFile, b.reference};
+    }
     inline bool npcCellInScope(const PlayerCell& center, const PlayerCell& cell)
     {
         if (!validCell(center) || !validCell(cell) || center.kind == CellKind::Unavailable) return false;

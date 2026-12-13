@@ -9,7 +9,7 @@
 namespace mwmp
 {
     static_assert(ID_MT_NPC_SNAPSHOT <= 255);
-    constexpr unsigned maxNpcPacketBytes = 24576;
+    constexpr unsigned maxNpcPacketBytes = 60000;
     inline bool validNpcBatch(const NpcBatch& value)
     {
         if (!value.sequence || !validCell(value.cell) || value.cell.kind == CellKind::Unavailable

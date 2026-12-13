@@ -7,7 +7,7 @@
 
 namespace mwmp
 {
-    inline constexpr unsigned maxJournalQuests = 64, maxJournalTopics = 64, maxJournalHistory = 64;
+    inline constexpr unsigned maxJournalQuests = 96, maxJournalTopics = 96, maxJournalHistory = 64;
     struct JournalRecord
     {
         std::string quest, info;

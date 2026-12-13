@@ -9,6 +9,7 @@
 #include "../mwworld/refdata.hpp"
 #include "../mwworld/class.hpp"
 #include <set>
+#include <map>
 
 namespace mwmp
 {
@@ -18,7 +19,9 @@ namespace mwmp
         complete = false;
         std::vector<NpcState> actors;
         if (player.isEmpty() || !player.isInCell() || !store) return actors;
-        std::set<std::pair<std::int32_t, std::uint32_t>> ids;
+        using Key = std::tuple<bool, std::int32_t, std::uint32_t>;
+        std::map<Key, MWWorld::Ptr> candidates;
+        std::set<Key> ambiguous;
         bool truncated = false;
         const bool interior = !store->isExterior();
         const auto cell = captureCell(*store->getCell());
@@ -29,18 +32,35 @@ namespace mwmp
             const auto id = ptr.getCellRef().getRefId();
             if (!ref.mIndex || !id.is<ESM::StringRefId>()) { truncated = true; return true; }
             if (!ref.hasContentFile() && (!interior || ref.mContentFile != -1
-                || !ptr.getClass().getScript(ptr).empty()))
+                || !ptr.getClass().getScript(ptr).empty() || ptr.getRefData().getLuaScripts()))
             {
                 // Unsupported generated actors still belong to this cell. Do not
                 // advertise a complete roster or allow an idle-cell handoff over them.
                 truncated = true;
                 return true;
             }
-            // Once the bounded payload is full, avoid expensive animation/statistics capture.
-            if (actors.size() >= maxNpcStates) { truncated = true; return true; }
             const auto base = id.getRefIdString();
-            if (base.empty() || base.size() > 128 || ref.mContentFile >= 1000
-                || !ids.emplace(ref.mContentFile, ref.mIndex).second) { truncated = true; return true; }
+            if (base.empty() || base.size() > 128 || ref.mContentFile < -1 || ref.mContentFile >= 1000)
+            { truncated = true; return true; }
+            const Key key{!ref.hasContentFile(), ref.mContentFile, ref.mIndex};
+            if (ambiguous.contains(key)) { truncated = true; return true; }
+            if (candidates.contains(key))
+            {
+                candidates.erase(key); ambiguous.insert(key); truncated = true; return true;
+            }
+            candidates.emplace(key, ptr);
+            if (candidates.size() > maxNpcStates)
+            {
+                candidates.erase(std::prev(candidates.end()));
+                truncated = true;
+            }
+            return true;
+        });
+        // Only capture expensive native state for the bounded deterministic selection.
+        for (const auto& [key, ptr] : candidates)
+        {
+            const auto ref = ptr.getCellRef().getRefNum();
+            const auto base = ptr.getCellRef().getRefId().getRefIdString();
             const auto& pos = ptr.getRefData().getPosition();
             const auto* animation = world.getAnimation(ptr);
             const auto motion = captureMotion(animation);
@@ -62,11 +82,10 @@ namespace mwmp
             if (!validNpcState(actor) || !npcPositionInCell(cell, actor.position))
             {
                 truncated = true;
-                return true;
+                continue;
             }
             actors.push_back(std::move(actor));
-            return true;
-        });
+        }
         std::sort(actors.begin(), actors.end(), [](const auto& a, const auto& b) {
             return std::tie(a.contentFile, a.reference) < std::tie(b.contentFile, b.reference);
         });

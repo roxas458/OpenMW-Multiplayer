@@ -17,7 +17,8 @@ namespace mwmp
             if (!claims || !claims->ambiguous(actor)) requested.add(actor.contentFile, actor.reference);
         NpcBindingIndex<MWWorld::Ptr> index;
         if (!requested.empty()) store->forEach([&](const MWWorld::Ptr& ptr) {
-            if (ptr == player || (ptr.getType() != ESM::REC_NPC_ && ptr.getType() != ESM::REC_CREA)
+            if (ptr == player || ptr.getRefData().getMtRemotePlayer() || ptr.getRefData().isMtObjectReplica()
+                || ptr.getRefData().isDeletedByContentFile() || (ptr.getType() != ESM::REC_NPC_ && ptr.getType() != ESM::REC_CREA)
                 || !ptr.getRefData().isEnabled() || ptr.getCellRef().getCount() <= 0) return true;
             const auto ref = ptr.getCellRef().getRefNum();
             if (!requested.contains(ref.mContentFile, ref.mIndex)) return true;

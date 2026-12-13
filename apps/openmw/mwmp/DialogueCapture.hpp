@@ -12,6 +12,8 @@ namespace mwmp
     inline DialogueValues captureDialogue(const MWWorld::Ptr& actor, const PlayerCell& playerCell, std::string_view topic = {}, const DialogueChoiceState& choices = {})
     {
         if (actor.isEmpty() || !actor.isInCell() || !actor.getClass().isActor()
+            || actor.getRefData().getMtRemotePlayer() || actor.getRefData().isMtObjectReplica()
+            || actor.getRefData().isDeletedByContentFile()
             || actor.getCellRef().getCount() <= 0 || !actor.getRefData().isEnabled()
             || actor.getClass().getCreatureStats(actor).isDead()) return {};
         const auto ref = actor.getCellRef().getRefNum();

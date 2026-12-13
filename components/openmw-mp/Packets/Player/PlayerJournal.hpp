@@ -34,7 +34,7 @@ namespace mwmp
             out.Write(static_cast<std::uint8_t>(reward.gains.size()));
             for (const auto& [id, amount] : reward.gains) { writeAppearanceId(out, id); out.Write(amount); }
         }
-        return true;
+        return out.GetNumberOfBytesUsed() <= maxJournalPacketBytes;
     }
     inline bool readJournal(RakNet::BitStream& in, PlayerJournal& result)
     {

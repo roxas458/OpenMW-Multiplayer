@@ -24,6 +24,7 @@ namespace mwmp
             auto ptr = MWBase::Environment::get().getWorldModel()->getPtr(replica.local);
             if (ptr.isEmpty() || ptr.mRef != replica.identity || !ptr.isInCell()
                 || ptr.getCellRef().getCount() <= 0 || ptr.getCellRef().hasContentFile()
+                || !ptr.getRefData().isMtObjectReplica()
                 || !ptr.getCellRef().getRefId().is<ESM::StringRefId>()
                 || canonicalCellId(ptr.getCellRef().getRefId().getRefIdString()) != canonicalCellId(replica.base))
                 return {};
@@ -96,10 +97,11 @@ namespace mwmp
                     if (conflict) continue;
                     const auto id = ESM::RefId::stringRefId(actor.baseId);
                     if (id == ESM::RefId::stringRefId("player")) continue;
-                    const auto type = world.getStore().find(id);
+                    const auto type = world.getStore().findStatic(id);
                     if (type != ESM::REC_NPC_ && type != ESM::REC_CREA) continue;
                     MWWorld::ManualRef source(world.getStore(), id, 1);
-                    if (!source.getPtr().getClass().getScript(source.getPtr()).empty()) continue;
+                    if (!source.getPtr().getClass().getScript(source.getPtr()).empty()
+                        || source.getPtr().getRefData().getLuaScripts()) continue;
                     ESM::Position pos{};
                     for (unsigned i = 0; i < 3; ++i)
                     {

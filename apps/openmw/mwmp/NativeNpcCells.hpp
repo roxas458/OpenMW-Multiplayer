@@ -54,7 +54,8 @@ namespace mwmp
         // Do not scan up to nine cells for every batch on every correction pass.
         std::set<StaticNpcKey> present;
         dst->second->forEach([&](const MWWorld::Ptr& ptr) {
-            if (ptr == player || (ptr.getType() != ESM::REC_NPC_ && ptr.getType() != ESM::REC_CREA)
+            if (ptr == player || ptr.getRefData().getMtRemotePlayer() || ptr.getRefData().isMtObjectReplica()
+                || ptr.getRefData().isDeletedByContentFile() || (ptr.getType() != ESM::REC_NPC_ && ptr.getType() != ESM::REC_CREA)
                 || !ptr.getRefData().isEnabled() || ptr.getCellRef().getCount() <= 0) return true;
             const auto ref = ptr.getCellRef().getRefNum();
             if (ref.hasContentFile() && requested.contains(ref.mContentFile, ref.mIndex))
@@ -73,7 +74,8 @@ namespace mwmp
         std::map<StaticNpcKey, Candidate> index;
         for (const auto& [cell, store] : cells)
             store->forEach([&](const MWWorld::Ptr& ptr) {
-                if (ptr == player || (ptr.getType() != ESM::REC_NPC_ && ptr.getType() != ESM::REC_CREA)
+                if (ptr == player || ptr.getRefData().getMtRemotePlayer() || ptr.getRefData().isMtObjectReplica()
+                || ptr.getRefData().isDeletedByContentFile() || (ptr.getType() != ESM::REC_NPC_ && ptr.getType() != ESM::REC_CREA)
                     || !ptr.getRefData().isEnabled() || ptr.getCellRef().getCount() <= 0) return true;
                 const auto ref = ptr.getCellRef().getRefNum();
                 if (ref.hasContentFile() && requested.contains(ref.mContentFile, ref.mIndex))

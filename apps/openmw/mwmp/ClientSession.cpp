@@ -2349,8 +2349,16 @@ namespace
             batch.actors.push_back(actor);
         }
         RakNet::BitStream full;
-        return writeNpcBatch(full, RakNet::RakNetGUID{}, batch)
-            && full.GetNumberOfBytesUsed() <= maxNpcPacketBytes;
+        NpcBatch crowded;
+        if (!writeNpcBatch(full, RakNet::RakNetGUID{}, batch) || full.GetNumberOfBytesUsed() > maxNpcPacketBytes
+            || !full.Read(type) || type != ID_MT_NPC_SNAPSHOT || !full.Read(guid)
+            || !readNpcBatch(full, crowded) || crowded.actors != batch.actors || !crowded.complete) return false;
+        batch.actors.push_back({1, 999, "overflow"});
+        RakNet::BitStream rejected;
+        const NpcState generated{-1, 1, "mod_generated"};
+        const NpcState modded{900, 2, "mod_static"};
+        return !writeNpcBatch(rejected, RakNet::RakNetGUID{}, batch)
+            && npcCapturePriority(modded, generated) && !npcCapturePriority(generated, modded);
     }
 
     bool npcTargetCodecTest()
