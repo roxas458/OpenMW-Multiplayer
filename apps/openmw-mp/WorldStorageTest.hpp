@@ -391,6 +391,15 @@ namespace mwmp
         bytes.resize(bytes.size() - 4);
         storageU32(bytes, worldStorageChecksum(bytes, bytes.size()));
         requireWorldStorageTest(decodePersistentWorld(bytes, identity, loaded) == Status::Invalid);
+        // A v14 archive without dynamic records can use the existing v13
+        // layout. Verify the upgrade reader rather than accepting a new
+        // dynamic record disguised as an old version.
+        requireWorldStorageTest(encodePersistentWorld(state, identity, bytes));
+        bytes[worldStorageMagic.size()] = 13;
+        bytes.resize(bytes.size() - 4);
+        storageU32(bytes, worldStorageChecksum(bytes, bytes.size()));
+        requireWorldStorageTest(decodePersistentWorld(bytes, identity, loaded) == Status::Valid
+            && loaded.dynamicNpcs.empty());
         auto crowdedWorld = state;
         auto crowdedBatch = seed;
         crowdedBatch.actors.clear();

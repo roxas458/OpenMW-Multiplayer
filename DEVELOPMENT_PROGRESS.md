@@ -2,6 +2,10 @@
 
 Formerly Morrowind Together. The following entries are historical checkpoints. Current status is tracked in the root README.
 
+## RC4.8.1 — Persistent dynamic entity foundation
+
+Server-side disk-only generated NPC IDs, bounded archive, presence tracking and same-session interior movement. MTW v14 reads previous supported versions. Native NPC and item replica markers are propagated before scene insertion to avoid local script auto-start; exact-cell validation added. No automatic native restore or client ID handshake yet. Regression tests added; build pending.
+
 ## RC4.8 — Multiplayer gameplay and world stability
 
 RC4.7.2 Windows validation completed successfully (run 49134529432). RC4.8 improves bounded NPC and world checkpoint handling, preserves previously recorded quest reward evidence across authority handoffs, normalizes NPC snapshot ordering, and improves mod-order diagnostics. Regression tests added; RC4.8 not yet compiled.
