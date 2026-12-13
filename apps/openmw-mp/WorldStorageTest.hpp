@@ -353,6 +353,40 @@ namespace mwmp
         requireWorldStorageTest(!recoveryInventoryTarget(invalidStartup, TransferStatus::Accepted));
         invalidStartup = startup; invalidStartup.before.clear(); invalidStartup.delta = {{"gold_001", -1}};
         requireWorldStorageTest(!recoveryInventoryTarget(invalidStartup, TransferStatus::Accepted));
+        // RC4.8.1: stable disk-only generated identity, same-session movement,
+        // absence vs partial observation and fail-closed restart binding.
+        DynamicNpcRegistry dynamic;
+        auto generated = seed.actors.front();
+        generated.contentFile = -1; generated.reference = 77;
+        NpcBatch generatedBatch{1, cell, {generated}, true};
+        requireWorldStorageTest(dynamic.observe(17, generatedBatch) && dynamic.records.size() == 1);
+        const auto dynamicId = dynamic.records.begin()->first;
+        requireWorldStorageTest(dynamicId >= 2 && !dynamic.observe(17, generatedBatch));
+        requireWorldStorageTest(!dynamic.observe(17, NpcBatch{2, cell, {}, false}));
+        requireWorldStorageTest(dynamic.observe(17, NpcBatch{3, cell, {}, true})
+            && !dynamic.records.at(dynamicId).complete);
+        generatedBatch.cell = PlayerCell::interior("dynamic-other-room");
+        requireWorldStorageTest(dynamic.observe(17, generatedBatch) && dynamic.records.size() == 1
+            && dynamic.records.at(dynamicId).cell == generatedBatch.cell && dynamic.records.at(dynamicId).complete);
+        dynamic.release(17);
+        requireWorldStorageTest(!dynamic.observe(18, generatedBatch) && dynamic.records.size() == 1);
+        auto dynamicWorld = state;
+        dynamicWorld.dynamicNpcs = dynamic.records;
+        requireWorldStorageTest(encodePersistentWorld(dynamicWorld, identity, bytes));
+        requireWorldStorageTest(decodePersistentWorld(bytes, identity, loaded) == Status::Valid
+            && loaded.dynamicNpcs.size() == 1
+            && loaded.dynamicNpcs.at(dynamicId).actors == dynamic.records.at(dynamicId).actors);
+        DynamicNpcRegistry restarted;
+        restarted.records = loaded.dynamicNpcs;
+        requireWorldStorageTest(!restarted.observe(17, generatedBatch));
+        auto otherGenerated = generatedBatch;
+        otherGenerated.actors.front().baseId = "different-dynamic-base";
+        requireWorldStorageTest(restarted.observe(18, otherGenerated)
+            && restarted.records.rbegin()->first > dynamicId);
+        bytes[worldStorageMagic.size()] = 13;
+        bytes.resize(bytes.size() - 4);
+        storageU32(bytes, worldStorageChecksum(bytes, bytes.size()));
+        requireWorldStorageTest(decodePersistentWorld(bytes, identity, loaded) == Status::Invalid);
         auto crowdedWorld = state;
         auto crowdedBatch = seed;
         crowdedBatch.actors.clear();

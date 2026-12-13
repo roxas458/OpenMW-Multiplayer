@@ -7,6 +7,7 @@
 #include <components/openmw-mp/Packets/Object/ContainerTransfer.hpp>
 #include <components/openmw-mp/Packets/Player/PlayerJournal.hpp>
 #include <components/openmw-mp/PersistentNpcs.hpp>
+#include <components/openmw-mp/PersistentDynamicNpcs.hpp>
 #include <components/openmw-mp/PersistentNpcInventory.hpp>
 #include <algorithm>
 #include <filesystem>
@@ -43,10 +44,11 @@ namespace mwmp
         TransferReceiptHistory receipts;
         PersistentNpcCells npcs;
         PersistentNpcInventories npcInventories;
+        PersistentDynamicNpcs dynamicNpcs;
     };
     using WorldStorageBytes = std::vector<unsigned char>;
     inline constexpr std::string_view worldStorageMagic = "MTWORLD1";
-    inline constexpr std::uint32_t worldStorageVersion = 13;
+    inline constexpr std::uint32_t worldStorageVersion = 14;
     inline constexpr unsigned maxTransferReceipts = 16384;
     inline constexpr unsigned legacyMaxTransferReceipts = 4096;
     inline constexpr std::size_t maxWorldStorageBytes = 24u * 1024u * 1024u;
@@ -89,13 +91,14 @@ namespace mwmp
     {
         if (!validWorldStorageId(identity) || state.weather.size() > maxWeatherRegions || state.cells.size() > maxProgressCells
             || state.quests.size() > maxAuthorityQuests || state.receipts.size() > maxTransferReceipts
-            || state.npcs.size() > maxPersistentNpcCells || state.npcInventories.size() > maxNpcInventoryRecords) return false;
+            || state.npcs.size() > maxPersistentNpcCells || state.npcInventories.size() > maxNpcInventoryRecords
+            || state.dynamicNpcs.size() > maxDynamicNpcRecords) return false;
         WorldStorageBytes out(worldStorageMagic.begin(), worldStorageMagic.end());
         storageU32(out, worldStorageVersion);
         storageU32(out, static_cast<std::uint32_t>(identity.size()));
         out.insert(out.end(), identity.begin(), identity.end());
         storageU32(out, static_cast<std::uint32_t>(state.weather.size() + state.cells.size() + state.quests.size() + state.receipts.size()
-            + state.npcs.size() + state.npcInventories.size() + (state.world.revision ? 1 : 0) + (state.globals.revision ? 1 : 0)));
+            + state.npcs.size() + state.npcInventories.size() + state.dynamicNpcs.size() + (state.world.revision ? 1 : 0) + (state.globals.revision ? 1 : 0)));
         const RakNet::RakNetGUID diskGuid{};
         if (state.world.revision)
         {
@@ -147,6 +150,12 @@ namespace mwmp
             if (key != npcInventoryKey(evidence) || !writeNpcInventoryEvidence(packet, diskGuid, evidence)
                 || !appendStoragePacket(out, packet)) return false;
         }
+        for (const auto& [id, record] : state.dynamicNpcs)
+        {
+            RakNet::BitStream packet;
+            if (id != record.sequence || !validDynamicNpcRecord(record)
+                || !writeNpcBatch(packet, diskGuid, record) || !appendStoragePacket(out, packet)) return false;
+        }
         storageU32(out, worldStorageChecksum(out, out.size()));
         result = std::move(out); return true;
     }
@@ -173,7 +182,8 @@ namespace mwmp
         pos += idLength;
         const auto limit = maxWeatherRegions + maxProgressCells + 2 + (version >= 2 ? maxAuthorityQuests : 0)
             + (version >= 8 ? maxTransferReceipts : version >= 3 ? legacyMaxTransferReceipts : 0)
-            + (version >= 9 ? maxPersistentNpcCells : 0) + (version >= 10 ? maxNpcInventoryRecords : 0);
+            + (version >= 9 ? maxPersistentNpcCells : 0) + (version >= 10 ? maxNpcInventoryRecords : 0)
+            + (version >= 14 ? maxDynamicNpcRecords : 0);
         if (!storageReadU32(bytes, pos, count) || count > limit || pos > end) return Status::Invalid;
         PersistentWorld state;
         const RakNet::RakNetGUID diskGuid{};
@@ -239,11 +249,21 @@ namespace mwmp
             else if (type == ID_MT_NPC_SNAPSHOT && version >= 9)
             {
                 NpcBatch batch;
-                if (state.npcs.size() >= maxPersistentNpcCells || length > maxNpcPacketBytes
-                    || !readNpcBatch(in, batch) || !validPersistentNpcBatch(batch)
-                    || (version < 13 && batch.actors.size() > 32)) return Status::Invalid;
-                const auto cell = batch.cell;
-                if (!state.npcs.emplace(cell, std::move(batch)).second) return Status::Invalid;
+                if (length > maxNpcPacketBytes || !readNpcBatch(in, batch)) return Status::Invalid;
+                if (batch.sequence != 1)
+                {
+                    if (version < 14 || state.dynamicNpcs.size() >= maxDynamicNpcRecords
+                        || !validDynamicNpcRecord(batch)) return Status::Invalid;
+                    const auto id = batch.sequence;
+                    if (!state.dynamicNpcs.emplace(id, std::move(batch)).second) return Status::Invalid;
+                }
+                else
+                {
+                    if (state.npcs.size() >= maxPersistentNpcCells || !validPersistentNpcBatch(batch)
+                        || (version < 13 && batch.actors.size() > 32)) return Status::Invalid;
+                    const auto cell = batch.cell;
+                    if (!state.npcs.emplace(cell, std::move(batch)).second) return Status::Invalid;
+                }
             }
             else if (type == ID_MT_PLAYER_INVENTORY && version >= 10)
             {

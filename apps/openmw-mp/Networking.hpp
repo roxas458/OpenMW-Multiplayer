@@ -110,6 +110,7 @@ namespace  mwmp
         GlobalRegistry sharedGlobals;
         CellProgressRegistry cellProgress;
         PersistentNpcCells persistentNpcs;
+        DynamicNpcRegistry dynamicNpcRegistry;
         PersistentNpcInventories npcInventoryEvidence;
         NpcInventoryRecoveryFence npcInventoryRecoveryFence;
         std::set<NpcInventoryKey> lootedNpcInventories;
