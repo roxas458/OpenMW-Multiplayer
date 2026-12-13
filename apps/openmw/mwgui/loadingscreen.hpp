@@ -77,6 +77,9 @@ namespace MWGui
         MyGUI::Widget* mLoadingBox;
 
         MyGUI::TextBox* mLoadingText;
+#ifdef MT_CLIENT_INTEGRATION
+        MyGUI::TextBox* mBrandText = nullptr;
+#endif
         MyGUI::ScrollBar* mProgressBar;
         BackgroundImage* mSplashImage;
         BackgroundImage* mSceneImage;

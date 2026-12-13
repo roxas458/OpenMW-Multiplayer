@@ -1,5 +1,9 @@
 #include "mainmenu.hpp"
+#ifdef MT_CLIENT_INTEGRATION
+#include <components/openmw-mp/Version.hpp>
+#endif
 
+#include <algorithm>
 #include <MyGUI_Gui.h>
 #include <MyGUI_InputManager.h>
 #include <MyGUI_RenderManager.h>
@@ -102,6 +106,21 @@ namespace MWGui
     {
         getWidget(mVersionText, "VersionText");
         mVersionText->setCaption(versionDescription);
+#ifdef MT_CLIENT_INTEGRATION
+        mBrandTitle = mMainWidget->createWidget<MyGUI::TextBox>(
+            "SandText", MyGUI::IntCoord(0, 0, 280, 28), MyGUI::Align::Default);
+        mBrandTitle->setCaption("OPENMW MULTIPLAYER");
+        mBrandTitle->setProperty("TextAlign", "Center");
+        mBrandTitle->setProperty("FontHeight", "22");
+        mBrandTitle->setProperty("TextShadow", "true");
+        mBrandTitle->setNeedMouseFocus(false);
+        mBrandSubtitle = mMainWidget->createWidget<MyGUI::TextBox>(
+            "SandText", MyGUI::IntCoord(0, 0, 280, 20), MyGUI::Align::Default);
+        mBrandSubtitle->setCaption("OMWMP  |  " OMWMP_VERSION);
+        mBrandSubtitle->setProperty("TextAlign", "Center");
+        mBrandSubtitle->setProperty("TextShadow", "true");
+        mBrandSubtitle->setNeedMouseFocus(false);
+#endif
 
         constexpr VFS::Path::NormalizedView menuBackgroundVideo("video/menu_background.bik");
 
@@ -297,6 +316,14 @@ namespace MWGui
         MWBase::StateManager::State state = MWBase::Environment::get().getStateManager()->getState();
 
         mVersionText->setVisible(state == MWBase::StateManager::State_NoGame);
+#ifdef MT_CLIENT_INTEGRATION
+        const int brandWidth = std::max(0, std::min(mWidth - 24, 420));
+        const bool showBrand = state == MWBase::StateManager::State_NoGame && mWidth >= 420 && mHeight >= 360;
+        mBrandTitle->setCoord((mWidth - brandWidth) / 2, 12, brandWidth, 30);
+        mBrandSubtitle->setCoord((mWidth - brandWidth) / 2, 44, brandWidth, 20);
+        mBrandTitle->setVisible(showBrand);
+        mBrandSubtitle->setVisible(showBrand);
+#endif
 
         std::vector<std::string> buttons;
 

@@ -67,11 +67,11 @@ namespace mwmp
             return true;
         };
         if (!shared || !authoritative || player.isEmpty() || session.pendingTransfer())
-            return refuse("Morrowind Together: waiting for shared container state.");
+            return refuse("OpenMW Multiplayer: waiting for shared container state.");
         const auto box = captureObjectState(ptr, cell);
         const auto inventory = captureInventory(player);
         if (!box || !inventory || box->container != authoritative->container)
-            return refuse("Morrowind Together: inventory changed or unsupported. Check the contents again.");
+            return refuse("OpenMW Multiplayer: inventory changed or unsupported. Check the contents again.");
         const auto op = action == Action::TakeAll ? ContainerOp::TakeAll
             : action == Action::Put ? ContainerOp::Put : ContainerOp::Take;
         std::string id;
@@ -79,16 +79,16 @@ namespace mwmp
         {
             const auto key = nativeStackKey(item);
             if (count < 1 || !key || item.getCellRef().getCount(false) < count)
-                return refuse("Morrowind Together: this stack cannot be transferred.");
+                return refuse("OpenMW Multiplayer: this stack cannot be transferred.");
             id = *key;
             if (op == ContainerOp::Put)
             {
                 auto& store = player.getClass().getInventoryStore(player);
                 if (item.getContainerStore() != &store || store.isEquipped(item))
-                    return refuse("Morrowind Together: unequip this item first.");
+                    return refuse("OpenMW Multiplayer: unequip this item first.");
             }
             else if (item.getContainerStore() != &ptr.getClass().getContainerStore(ptr))
-                return refuse("Morrowind Together: the selected stack changed.");
+                return refuse("OpenMW Multiplayer: the selected stack changed.");
         }
         // Reserve only after both revisions, stack limits and the outgoing
         // packet have passed validation. A failed send restores the same ID.
@@ -111,7 +111,7 @@ namespace mwmp
             MWBase::Environment::get().getWindowManager()->inventoryUpdated(player);
         }
         if (!sent)
-            return refuse("Morrowind Together: transfer unavailable. Check stack limits and try again after sync.");
+            return refuse("OpenMW Multiplayer: transfer unavailable. Check stack limits and try again after sync.");
         return true;
     }
 
@@ -142,14 +142,14 @@ namespace mwmp
         };
         if (player.isEmpty() || !player.isInCell() || !session.isConnected() || session.pendingTransfer()
             || captureCell(*player.getCell()->getCell()) != cell)
-            return refuse("Morrowind Together: wait for the pending pickup or world synchronization.");
+            return refuse("OpenMW Multiplayer: wait for the pending pickup or world synchronization.");
         const auto* live = session.sharedGroundStack(cell, objectKey(*object), object->baseId);
         const auto inventory = captureInventory(player);
         if (!object->count || !live || live->count != object->count || !inventory)
-            return refuse("Morrowind Together: item unavailable or waiting for the shared world state.");
+            return refuse("OpenMW Multiplayer: item unavailable or waiting for the shared world state.");
         if (!session.requestContainerTransfer(cell, *object, ContainerOp::GroundTake,
                 *key, object->count, *inventory))
-            return refuse("Morrowind Together: pickup waiting for inventory synchronization. Try again.");
+            return refuse("OpenMW Multiplayer: pickup waiting for inventory synchronization. Try again.");
         return true;
     }
 

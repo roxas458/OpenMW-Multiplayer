@@ -91,22 +91,7 @@ Launcher::MainDialog::MainDialog(const Files::ConfigurationManager& configuratio
 #ifdef MT_LAUNCHER
     setWindowTitle(tr("OpenMW Multiplayer Launcher"));
     setWindowIcon(Multiplayer::omwmpIcon());
-    // Match the existing 48px TextUnderIcon toolbar actions, rather than
-    // inserting a text-only action centered in the icon row.
-    QPixmap multiplayerPixmap(48, 48);
-    multiplayerPixmap.fill(Qt::transparent);
-    {
-        QPainter painter(&multiplayerPixmap);
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(QPen(QColor("#382d1e"), 1.5));
-        painter.setBrush(QColor("#bba47b"));
-        painter.drawEllipse(QRectF(27, 5, 13, 13));
-        painter.drawRoundedRect(QRectF(23, 20, 21, 21), 6, 6);
-        painter.setBrush(QColor("#e7d7b8"));
-        painter.drawEllipse(QRectF(8, 4, 15, 15));
-        painter.drawRoundedRect(QRectF(4, 21, 24, 23), 7, 7);
-    }
-    auto* multiplayer = toolBar->addAction(QIcon(multiplayerPixmap), Multiplayer::mtTr("Multiplayer"));
+    auto* multiplayer = toolBar->addAction(Multiplayer::omwmpIcon(), Multiplayer::mtTr("Multiplayer"));
     if (auto* button = qobject_cast<QToolButton*>(toolBar->widgetForAction(multiplayer)))
     {
         button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
@@ -145,7 +130,13 @@ Launcher::MainDialog::MainDialog(const Files::ConfigurationManager& configuratio
     toolBar->addWidget(spacer);
 
     QLabel* logo = new QLabel(this);
+#ifdef MT_LAUNCHER
+    logo->setText(QStringLiteral("OMWMP"));
+    logo->setStyleSheet(QStringLiteral("color: #dcb477; font-size: 24px; font-weight: bold; padding: 8px;"));
+    logo->setToolTip(QStringLiteral("OpenMW Multiplayer"));
+#else
     logo->setPixmap(QIcon(":/images/openmw-header.png").pixmap(QSize(294, 64)));
+#endif
     toolBar->addWidget(logo);
     toolBar->setStyleSheet(QString::fromLatin1(toolBarStyle));
 }

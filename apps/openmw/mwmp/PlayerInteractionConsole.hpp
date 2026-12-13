@@ -20,7 +20,7 @@ namespace mwmp
         };
         if (command == "/mt" || command == "/mt status")
         {
-            print("Morrowind Together | " + std::string(sessionUiText(session.uiState())));
+            print("OpenMW Multiplayer | " + std::string(sessionUiText(session.uiState())));
             print("Players: " + std::to_string(session.roster().size())
                 + " | session: " + std::to_string(session.sessionGeneration()));
             if (session.serverPort()) print("Server: " + session.serverAddress() + ":" + std::to_string(session.serverPort()));
@@ -460,7 +460,7 @@ namespace mwmp
         // Coalesce bursts into one notification. Remote chat stays in the escaped console.
         if (notify && (joined || left))
         {
-            std::string message = "Morrowind Together:";
+            std::string message = "OpenMW Multiplayer:";
             if (joined) message += " joined " + std::to_string(joined);
             if (left) message += " left " + std::to_string(left);
             ui.messageBox(message, MWGui::ShowInDialogueMode_Never);

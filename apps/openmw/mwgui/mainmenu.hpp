@@ -60,6 +60,10 @@ namespace MWGui
 
         MyGUI::Widget* mButtonBox;
         MyGUI::TextBox* mVersionText;
+#ifdef MT_CLIENT_INTEGRATION
+        MyGUI::TextBox* mBrandTitle = nullptr;
+        MyGUI::TextBox* mBrandSubtitle = nullptr;
+#endif
 
         BackgroundImage* mBackground;
 

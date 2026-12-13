@@ -3,8 +3,12 @@ set(OPENMW_SOURCES
     options.cpp
 )
 
+set(OPENMW_ICON_RESOURCE "${CMAKE_SOURCE_DIR}/files/windows/openmw.rc")
+if(WIN32 AND BUILD_MORROWIND_TOGETHER_CLIENT)
+    set(OPENMW_ICON_RESOURCE "${CMAKE_SOURCE_DIR}/files/windows/omwmp-client.rc")
+endif()
 set(OPENMW_RESOURCES
-    ${CMAKE_SOURCE_DIR}/files/windows/openmw.rc
+    ${OPENMW_ICON_RESOURCE}
     ${CMAKE_SOURCE_DIR}/files/windows/openmw.exe.manifest
 )
 

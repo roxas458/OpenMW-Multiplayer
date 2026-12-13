@@ -1,4 +1,7 @@
 #include "loadingscreen.hpp"
+#ifdef MT_CLIENT_INTEGRATION
+#include <components/openmw-mp/Version.hpp>
+#endif
 
 #include <array>
 
@@ -50,6 +53,15 @@ namespace MWGui
         getWidget(mSplashImage, "Splash");
 
         mProgressBar->setScrollViewPage(1);
+#ifdef MT_CLIENT_INTEGRATION
+        mBrandText = mMainWidget->createWidget<MyGUI::TextBox>(
+            "SandText", MyGUI::IntCoord(12, 12, 276, 24), MyGUI::Align::Default);
+        mBrandText->setCaption("OMWMP  |  " OMWMP_VERSION);
+        mBrandText->setProperty("TextAlign", "Left");
+        mBrandText->setProperty("TextShadow", "true");
+        mBrandText->setNeedMouseFocus(false);
+        mBrandText->setVisible(false);
+#endif
 
         findSplashScreens();
     }
@@ -98,6 +110,9 @@ namespace MWGui
         WindowBase::setVisible(visible);
         mSplashImage->setVisible(visible);
         mSceneImage->setVisible(visible);
+#ifdef MT_CLIENT_INTEGRATION
+        mBrandText->setVisible(visible && mMainWidget->getWidth() >= 320);
+#endif
     }
 
     double LoadingScreen::getTargetFrameRate() const

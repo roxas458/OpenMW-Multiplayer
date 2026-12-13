@@ -1,5 +1,6 @@
 #pragma once
 #include "omwmpbrand.hpp"
+#include <components/openmw-mp/Version.hpp>
 #include <memory>
 
 #include <QCoreApplication>
@@ -201,7 +202,7 @@ namespace Launcher::Multiplayer
         layout.setSpacing(10);
         QHBoxLayout heading;
         QVBoxLayout brand;
-        QLabel eyebrow(QStringLiteral("OMWMP   •   OpenMW 0.51.0"));
+        QLabel eyebrow(QStringLiteral("OMWMP   |   " OMWMP_VERSION "   |   OpenMW 0.51.0"));
         eyebrow.setObjectName("mtEyebrow");
         QLabel title(QStringLiteral("OpenMW Multiplayer"));
         title.setObjectName("mtTitle");
