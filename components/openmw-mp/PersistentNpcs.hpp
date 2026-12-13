@@ -1,5 +1,6 @@
 #pragma once
 #include <components/openmw-mp/Packets/Actor/NpcSnapshot.hpp>
+#include <components/openmw-mp/NpcTransform.hpp>
 #include <map>
 #include <utility>
 #include <algorithm>

@@ -209,6 +209,31 @@ namespace mwmp
         requireWorldStorageTest(decodePersistentWorld(bytes, identity, loaded) == Status::Invalid);
         requireWorldStorageTest(observePersistentNpcs(npcWorld.npcs, NpcBatch{44, cell, {}, true})
             && npcWorld.npcs.empty());
+        // RC4.5: disk-only inventory/equipment evidence, distinct from a grant.
+        auto inventoryWorld = state;
+        NpcInventoryEvidence evidence{cell, 0, 100, "fixture-npc", {true, {{"gold_001", 7}, {"fixture-item", 1}}}, true};
+        evidence.equipment[0] = "fixture-item";
+        requireWorldStorageTest(validNpcInventoryEvidence(evidence));
+        auto badEquipment = evidence; badEquipment.equipment[1] = "fixture-item";
+        requireWorldStorageTest(!validNpcInventoryEvidence(badEquipment));
+        badEquipment = evidence; badEquipment.equipmentKnown = false;
+        requireWorldStorageTest(!validNpcInventoryEvidence(badEquipment));
+        inventoryWorld.npcInventories.emplace(npcInventoryKey(evidence), evidence);
+        const auto inventoryPath = directory / "npc-inventory.mtw";
+        savePersistentWorld(inventoryPath, identity, inventoryWorld);
+        requireWorldStorageTest(readPersistentWorld(inventoryPath, identity, loaded) == Status::Valid
+            && loaded.npcInventories == inventoryWorld.npcInventories);
+        requireWorldStorageTest(encodePersistentWorld(inventoryWorld, identity, bytes));
+        bytes[worldStorageMagic.size()] = 9;
+        bytes.resize(bytes.size() - 4);
+        storageU32(bytes, worldStorageChecksum(bytes, bytes.size()));
+        requireWorldStorageTest(decodePersistentWorld(bytes, identity, loaded) == Status::Invalid);
+        auto dropProgress = state.cells.at(cell);
+        ObjectState serverDrop{sharedDropFile, 3, "gold_001", ObjectKind::GroundItem, true, 1};
+        dropProgress.archive->objects.push_back(serverDrop);
+        requireWorldStorageTest(!validCellProgress(dropProgress));
+        dropProgress.revision = 3;
+        requireWorldStorageTest(validCellProgress(dropProgress));
         // Keep the valid primary intact even if a different world occupies its backup path.
         const auto other = directory / "other.mtw";
         savePersistentWorld(other, "different-profile", state);

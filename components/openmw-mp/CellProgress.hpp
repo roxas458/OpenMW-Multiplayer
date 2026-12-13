@@ -24,8 +24,11 @@ namespace mwmp
         const auto& batch = *v.archive;
         if (batch.sequence != 1 || batch.cell != v.cell || batch.interaction != WorldInteraction::None
             || !validObjectBatch(batch)) return false;
-        return std::all_of(batch.objects.begin(), batch.objects.end(), [](const auto& object) {
-            return (object.contentFile >= 0 || object.contentFile == sharedDropFile) && !object.activationRevision;
+        return std::all_of(batch.objects.begin(), batch.objects.end(), [&](const auto& object) {
+            // Server drop IDs are assigned from the next committed cell revision.
+            // Reject impossible future IDs before they can collide with a later drop.
+            return (object.contentFile >= 0 || (object.contentFile == sharedDropFile
+                && object.reference <= v.revision)) && !object.activationRevision;
         });
     }
 

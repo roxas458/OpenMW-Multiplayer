@@ -1234,7 +1234,8 @@ void OMW::Engine::go()
                     output, command.substr(prefix.size()));
                 print("Seed written: " + Files::pathToUnicodeString(output) + " | cells="
                     + std::to_string(result.cells) + " objects=" + std::to_string(result.objects)
-                    + " NPC records=" + std::to_string(result.actors) + " partial cells=" + std::to_string(result.partial)
+                    + " NPC records=" + std::to_string(result.actors)
+                    + " NPC inventory evidence=" + std::to_string(result.inventories) + " partial cells=" + std::to_string(result.partial)
                     + ". Supported records only; NPC archive is not live replay.");
             }
             catch (const std::exception& e) { print(std::string("World seed failed: ") + e.what()); }

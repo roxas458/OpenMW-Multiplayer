@@ -1,6 +1,7 @@
 #pragma once
 #include "ObjectCapture.hpp"
 #include "NativeNpcStatistics.hpp"
+#include "NativeNpcInventoryEvidence.hpp"
 #include "WorldCapture.hpp"
 #include "GlobalCapture.hpp"
 #include <components/openmw-mp/WorldStorage.hpp>
@@ -11,7 +12,7 @@ namespace mwmp
 {
     struct NativeWorldSeedResult
     {
-        unsigned cells = 0, npcCells = 0, partial = 0, objects = 0, actors = 0;
+        unsigned cells = 0, npcCells = 0, partial = 0, objects = 0, actors = 0, inventories = 0;
     };
 
     // Explicit offline export of the current native state to a fresh server
@@ -33,6 +34,7 @@ namespace mwmp
             state.globals = {1, 0, *globals};
 
         NativeWorldSeedResult result;
+        std::set<NpcInventoryKey> ambiguousInventories;
         // The native CSTA reader has already populated these cell stores.
         // Never load an unvisited cell or execute a script to resolve loot.
         model.forEachLoadedCellStore([&](MWWorld::CellStore& store) {
@@ -79,6 +81,21 @@ namespace mwmp
                 actor.statistics = captureNpcStatistics(ptr);
                 if (!actor.statistics.present || !validNpcState(actor) || !npcPositionInCell(cell, actor.position))
                 { actors.complete = false; return true; }
+                if (auto evidence = captureNpcInventoryEvidence(ptr, cell, actor))
+                {
+                    const auto key = npcInventoryKey(*evidence);
+                    if (!ambiguousInventories.contains(key))
+                    {
+                        if (state.npcInventories.contains(key))
+                        {
+                            state.npcInventories.erase(key);
+                            ambiguousInventories.insert(key);
+                        }
+                        else if (state.npcInventories.size() < maxNpcInventoryRecords)
+                            state.npcInventories.emplace(key, std::move(*evidence));
+                        else ++result.partial;
+                    }
+                }
                 actors.actors.push_back(std::move(actor));
                 return true;
             });
@@ -93,6 +110,7 @@ namespace mwmp
             }
         });
         if (!result.cells) throw std::runtime_error("No loaded native cells with state");
+        result.inventories = static_cast<unsigned>(state.npcInventories.size());
         savePersistentWorld(output, identity, state);
         return result;
     }

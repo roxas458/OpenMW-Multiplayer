@@ -7,6 +7,7 @@
 #include <components/openmw-mp/Packets/Object/ContainerTransfer.hpp>
 #include <components/openmw-mp/Packets/Player/PlayerJournal.hpp>
 #include <components/openmw-mp/PersistentNpcs.hpp>
+#include <components/openmw-mp/PersistentNpcInventory.hpp>
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -41,10 +42,11 @@ namespace mwmp
         // sessions, inventory grants, timestamps or leases are restored.
         TransferReceiptHistory receipts;
         PersistentNpcCells npcs;
+        PersistentNpcInventories npcInventories;
     };
     using WorldStorageBytes = std::vector<unsigned char>;
     inline constexpr std::string_view worldStorageMagic = "MTWORLD1";
-    inline constexpr std::uint32_t worldStorageVersion = 9;
+    inline constexpr std::uint32_t worldStorageVersion = 10;
     inline constexpr unsigned maxTransferReceipts = 16384;
     inline constexpr unsigned legacyMaxTransferReceipts = 4096;
     inline constexpr std::size_t maxWorldStorageBytes = 24u * 1024u * 1024u;
@@ -87,13 +89,13 @@ namespace mwmp
     {
         if (!validWorldStorageId(identity) || state.weather.size() > maxWeatherRegions || state.cells.size() > maxProgressCells
             || state.quests.size() > maxAuthorityQuests || state.receipts.size() > maxTransferReceipts
-            || state.npcs.size() > maxPersistentNpcCells) return false;
+            || state.npcs.size() > maxPersistentNpcCells || state.npcInventories.size() > maxNpcInventoryRecords) return false;
         WorldStorageBytes out(worldStorageMagic.begin(), worldStorageMagic.end());
         storageU32(out, worldStorageVersion);
         storageU32(out, static_cast<std::uint32_t>(identity.size()));
         out.insert(out.end(), identity.begin(), identity.end());
         storageU32(out, static_cast<std::uint32_t>(state.weather.size() + state.cells.size() + state.quests.size() + state.receipts.size()
-            + state.npcs.size() + (state.world.revision ? 1 : 0) + (state.globals.revision ? 1 : 0)));
+            + state.npcs.size() + state.npcInventories.size() + (state.world.revision ? 1 : 0) + (state.globals.revision ? 1 : 0)));
         const RakNet::RakNetGUID diskGuid{};
         if (state.world.revision)
         {
@@ -139,6 +141,12 @@ namespace mwmp
             if (cell != batch.cell || !validPersistentNpcBatch(batch)
                 || !writeNpcBatch(packet, diskGuid, batch) || !appendStoragePacket(out, packet)) return false;
         }
+        for (const auto& [key, evidence] : state.npcInventories)
+        {
+            RakNet::BitStream packet;
+            if (key != npcInventoryKey(evidence) || !writeNpcInventoryEvidence(packet, diskGuid, evidence)
+                || !appendStoragePacket(out, packet)) return false;
+        }
         storageU32(out, worldStorageChecksum(out, out.size()));
         result = std::move(out); return true;
     }
@@ -165,7 +173,7 @@ namespace mwmp
         pos += idLength;
         const auto limit = maxWeatherRegions + maxProgressCells + 2 + (version >= 2 ? maxAuthorityQuests : 0)
             + (version >= 8 ? maxTransferReceipts : version >= 3 ? legacyMaxTransferReceipts : 0)
-            + (version >= 9 ? maxPersistentNpcCells : 0);
+            + (version >= 9 ? maxPersistentNpcCells : 0) + (version >= 10 ? maxNpcInventoryRecords : 0);
         if (!storageReadU32(bytes, pos, count) || count > limit || pos > end) return Status::Invalid;
         PersistentWorld state;
         const RakNet::RakNetGUID diskGuid{};
@@ -232,6 +240,14 @@ namespace mwmp
                     || !readNpcBatch(in, batch) || !validPersistentNpcBatch(batch)) return Status::Invalid;
                 const auto cell = batch.cell;
                 if (!state.npcs.emplace(cell, std::move(batch)).second) return Status::Invalid;
+            }
+            else if (type == ID_MT_PLAYER_INVENTORY && version >= 10)
+            {
+                NpcInventoryEvidence evidence;
+                if (state.npcInventories.size() >= maxNpcInventoryRecords || length > maxNpcInventoryRecordBytes
+                    || !readNpcInventoryEvidence(in, evidence)) return Status::Invalid;
+                const auto key = npcInventoryKey(evidence);
+                if (!state.npcInventories.emplace(key, std::move(evidence)).second) return Status::Invalid;
             }
             else return Status::Invalid;
         }

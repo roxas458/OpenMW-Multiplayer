@@ -90,6 +90,12 @@ Compared the RC3 base fac2e7e270a7d709a8545db04091f32e9c27616c with main (9 comm
 - Client separates server-origin seed from live player snapshots, attempts native correction once per seed/cell/session, preflights every reference, refuses changes to scripted/replica actors and refuses resurrection. No spawning, cross-cell movement, inventory or AI replay. A failed correction requires review; saves are blocked while an outstanding seed is tracked on the connected client. Disconnect clears that session cache; this is not durable recovery escrow.
 - Wire layout/protocol 58 and archive v9 unchanged; use matching RC4.4 client/server because older clients do not understand server-origin NPC seeds. Source regression fixtures added; no full build or two-peer validation. NPC inventory, dynamic entities, durable character IDs, coordinated checkpoints and offline export remain outstanding.
 
+## RC4.5 development — native inventory evidence and server drop validation (partial)
+
+- Archive v10 adds bounded disk-only native NPC inventory and equipment evidence (up to 2048 static identities, 32 stack keys per actor, 19 native equipment slots). Offline /mt worldseed captures already-resolved supported NPC/creature stores including supported corpse contents. Unknown/unsupported stores are skipped; equipment is validated against stack counts. Evidence survives server load/flush but is not refreshed by live NPC snapshots and never authorizes loot, grants or equipment replay.
+- Server-owned shared drop references cannot exceed the committed cell revision, rejecting impossible future identifiers. Existing persistent shared drops retain their cell/reference keys. Arbitrary owner-scoped generated objects remain transient; no new spawn persistence or persistent character IDs.
+- Wire protocol 58 and native .omwsave unchanged; older servers cannot read archive v10. Regression fixtures added. Full runtime validation remains necessary before release.
+
 ## Outstanding release blockers
 
 1. Durable client-side transfer escrow across process termination and backup rollback; atomic native settlement and a recovery UX. Current quarantine is deliberately conservative, not recovery. Unsupported inventories, scripted/restocking containers, corpses and ground transactions still need real synchronization.

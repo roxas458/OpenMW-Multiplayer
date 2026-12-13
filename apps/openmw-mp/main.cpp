@@ -261,7 +261,8 @@ int main(int argc, char *argv[])
             std::size_t actors = 0;
             for (const auto& [cell, batch] : state.npcs) actors += batch.actors.size();
             std::cout << " rewards=" << rewards << " receipts=" << state.receipts.size()
-                << " npc_cells=" << state.npcs.size() << " npc_records=" << actors << '\n';
+                << " npc_cells=" << state.npcs.size() << " npc_records=" << actors
+                << " npc_inventory_evidence=" << state.npcInventories.size() << '\n';
             return 0;
         }
         catch (const std::exception& e)

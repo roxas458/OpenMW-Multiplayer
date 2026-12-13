@@ -1606,6 +1606,7 @@ void Networking::configureWorldStorage(const std::filesystem::path& path, const 
     cellProgress.cells = std::move(loaded.cells);
     transferReceipts = std::move(loaded.receipts);
     persistentNpcs = std::move(loaded.npcs);
+    npcInventoryEvidence = std::move(loaded.npcInventories);
     recoveredNpcCells = recoverableNpcCells(persistentNpcs);
     LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "MT_NPC_ARCHIVE_RESTORED cells=%u", static_cast<unsigned>(persistentNpcs.size()));
     const auto now = std::chrono::steady_clock::now();
@@ -1633,7 +1634,7 @@ bool Networking::flushWorldStorage()
     try
     {
         const PersistentWorld state{sharedWorld.checkpoint, regionalWeather.states, sharedGlobals.checkpoint,
-            cellProgress.cells, questAuthority.persistentQuests(), transferReceipts, persistentNpcs};
+            cellProgress.cells, questAuthority.persistentQuests(), transferReceipts, persistentNpcs, npcInventoryEvidence};
         savePersistentWorld(worldStoragePath, worldStorageIdentity, state);
         worldStorageDirty = false;
         LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "MT_WORLD_STORAGE_SAVED");
