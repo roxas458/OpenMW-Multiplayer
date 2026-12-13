@@ -75,29 +75,40 @@ namespace Launcher::Multiplayer
     struct ModDifference { QString name; int localIndex, remoteIndex; QString status; bool matches; };
     inline QList<ModDifference> compareMods(const ModList& local, const ModList& remote)
     {
-        QMap<QString,int> localIndex, remoteIndex;
-        for (int i=0;i<local.size();++i) localIndex.insert(local[i].name.toCaseFolded(),i);
-        for (int i=0;i<remote.size();++i) remoteIndex.insert(remote[i].name.toCaseFolded(),i);
+        const auto convert = [](const ModList& entries) {
+            mwmp::ModManifest result;
+            for (const auto& entry : entries)
+                result.emplace_back(entry.name.toStdString(),
+                    std::vector<std::uint32_t>(entry.hashes.begin(), entry.hashes.end()));
+            return result;
+        };
+        const auto issues = mwmp::compareModManifests(convert(local), convert(remote));
         QList<ModDifference> result;
+        QMap<QString,int> localIndex;
+        for (int i=0;i<local.size();++i) localIndex.insert(local[i].name.toCaseFolded(),i);
         for (int i=0;i<remote.size();++i)
         {
             const auto& wanted=remote[i];
             const int j=localIndex.value(wanted.name.toCaseFolded(),-1);
             QStringList reasons;
-            if (j<0) reasons << mtTr("Missing / not enabled");
-            else
+            for (const auto& issue : issues)
             {
-                if (j!=i) reasons << mtTr("Wrong load order");
-                if (!wanted.hashes.isEmpty() && !wanted.hashes.contains(local[j].hashes.value(0)))
-                    reasons << mtTr("CRC32 mismatch");
+                if (issue.requiredIndex != i) continue;
+                switch (issue.reason)
+                {
+                    case mwmp::ModMismatch::Missing: reasons << mtTr("Missing / not enabled"); break;
+                    case mwmp::ModMismatch::Order: reasons << mtTr("Wrong load order"); break;
+                    case mwmp::ModMismatch::Checksum: reasons << mtTr("CRC32 mismatch"); break;
+                    case mwmp::ModMismatch::Extra: break;
+                }
             }
             result.append(ModDifference{wanted.name,j,i,reasons.isEmpty()
                 ? (wanted.hashes.isEmpty() ? mtTr("Checksum not required") : mtTr("Match"))
                 : reasons.join("; "),reasons.isEmpty()});
         }
-        for (int i=0;i<local.size();++i)
-            if (!remoteIndex.contains(local[i].name.toCaseFolded()))
-                result.append(ModDifference{local[i].name,i,-1,mtTr("Extra enabled file"),false});
+        for (const auto& issue : issues)
+            if (issue.reason == mwmp::ModMismatch::Extra)
+                result.append(ModDifference{local[issue.localIndex].name,issue.localIndex,-1,mtTr("Extra enabled file"),false});
         return result;
     }
     inline bool modsMatch(const ModList& local,const ModList& remote)

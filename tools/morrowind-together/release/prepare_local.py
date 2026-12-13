@@ -34,7 +34,7 @@ def main():
         name = path.name
         if not path.is_file() or path.suffix.lower() not in (".esm", ".esp", ".omwgame", ".omwaddon", ".omwscripts"):
             parser.error(f"Missing or unsupported content file: {path}")
-        if not name or len(name) > 256 or any(ord(c) < 32 or ord(c) > 126 for c in name) or name.lower() == "builtin.omwscripts":
+        if not name or len(name) > 256 or any(ord(c) < 32 or ord(c) > 126 or c in ('/', '\\', '"') for c in name) or name.lower() == "builtin.omwscripts":
             parser.error(f"Unsupported filename: {name}")
         if name.casefold() in seen:
             parser.error(f"Duplicate content filename: {name}")

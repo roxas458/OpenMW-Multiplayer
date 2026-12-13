@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "maindialog.hpp"
 
 #include <QCloseEvent>
@@ -123,7 +124,10 @@ Launcher::MainDialog::MainDialog(const Files::ConfigurationManager& configuratio
             if (QFileInfo(path).fileName().compare("builtin.omwscripts", Qt::CaseInsensitive) != 0) selected.append(QFileInfo(path).fileName());
         for (const auto& entry : mGameSettings.getContentList())
             if (entry.value.compare("builtin.omwscripts", Qt::CaseInsensitive) != 0) configured.append(entry.value);
-        if (selected.isEmpty() || selected != configured)
+        if (selected.isEmpty() || selected.size() != configured.size()
+            || !std::equal(selected.begin(), selected.end(), configured.begin(), [](const QString& a, const QString& b) {
+                return a.compare(b, Qt::CaseInsensitive) == 0;
+            }))
         {
             QMessageBox::warning(this, Multiplayer::mtTr("Content profile mismatch"),
                 Multiplayer::mtTr("Some configured files are missing or differ from the selected load order. Check Data Files before hosting or joining."));
