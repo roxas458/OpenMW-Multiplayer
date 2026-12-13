@@ -346,6 +346,25 @@ namespace mwmp
         requireWorldStorageTest(!recoveryInventoryTarget(startup, TransferStatus::Accepted));
         startup.baseFingerprint = std::pair<std::uint64_t, std::uint64_t>{1, 2};
         requireWorldStorageTest(recoveryInventoryTarget(startup, TransferStatus::Accepted)->at("gold_001") == 89);
+        auto crowdedWorld = state;
+        auto crowdedBatch = seed;
+        crowdedBatch.actors.clear();
+        for (unsigned i = 1; i <= maxNpcStates; ++i)
+        {
+            auto actor = seed.actors.front();
+            actor.reference = i;
+            crowdedBatch.actors.push_back(actor);
+        }
+        crowdedWorld.npcs.insert_or_assign(cell, crowdedBatch);
+        const auto crowdedPath = directory / "crowded-mod-cell.mtw";
+        savePersistentWorld(crowdedPath, identity, crowdedWorld);
+        requireWorldStorageTest(readPersistentWorld(crowdedPath, identity, loaded) == Status::Valid
+            && loaded.npcs.at(cell).actors == crowdedBatch.actors);
+        requireWorldStorageTest(encodePersistentWorld(crowdedWorld, identity, bytes));
+        bytes[worldStorageMagic.size()] = 12;
+        bytes.resize(bytes.size() - 4);
+        storageU32(bytes, worldStorageChecksum(bytes, bytes.size()));
+        requireWorldStorageTest(decodePersistentWorld(bytes, identity, loaded) == Status::Invalid);
         auto scriptWorld = state;
         scriptWorld.globals.values.emplace("mt_shared_mod_fixture_stage", SharedGlobalValue{'l', 20});
         scriptWorld.globals.values.emplace("mt_shared_event_fixture", SharedGlobalValue{'l', 1});

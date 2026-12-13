@@ -240,7 +240,8 @@ namespace mwmp
             {
                 NpcBatch batch;
                 if (state.npcs.size() >= maxPersistentNpcCells || length > maxNpcPacketBytes
-                    || !readNpcBatch(in, batch) || !validPersistentNpcBatch(batch)) return Status::Invalid;
+                    || !readNpcBatch(in, batch) || !validPersistentNpcBatch(batch)
+                    || (version < 13 && batch.actors.size() > 32)) return Status::Invalid;
                 const auto cell = batch.cell;
                 if (!state.npcs.emplace(cell, std::move(batch)).second) return Status::Invalid;
             }

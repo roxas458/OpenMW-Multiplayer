@@ -22,11 +22,15 @@ namespace mwmp
         using Key = std::tuple<bool, std::int32_t, std::uint32_t>;
         std::map<Key, MWWorld::Ptr> candidates;
         std::set<Key> ambiguous;
+        // A cell with more than this many distinct duplicates is already
+        // unsupported; fail closed rather than grow the quarantine without bound.
+        bool invalidRoster = false;
         bool truncated = false;
         const bool interior = !store->isExterior();
         const auto cell = captureCell(*store->getCell());
         const bool visited = store->forEach([&](const MWWorld::Ptr& ptr) {
             if (ptr == player || ptr.getRefData().getMtRemotePlayer() || ptr.getRefData().isMtObjectReplica() || (ptr.getType() != ESM::REC_NPC_ && ptr.getType() != ESM::REC_CREA)
+                || ptr.getRefData().isDeletedByContentFile()
                 || !ptr.getRefData().isEnabled() || ptr.getCellRef().getCount() <= 0) return true;
             const auto ref = ptr.getCellRef().getRefNum();
             const auto id = ptr.getCellRef().getRefId();
@@ -46,7 +50,9 @@ namespace mwmp
             if (ambiguous.contains(key)) { truncated = true; return true; }
             if (candidates.contains(key))
             {
-                candidates.erase(key); ambiguous.insert(key); truncated = true; return true;
+                candidates.erase(key); ambiguous.insert(key); truncated = true;
+                if (ambiguous.size() > maxNpcStates) { invalidRoster = true; return false; }
+                return true;
             }
             candidates.emplace(key, ptr);
             if (candidates.size() > maxNpcStates)
@@ -56,11 +62,13 @@ namespace mwmp
             }
             return true;
         });
+        if (invalidRoster) return actors;
         // Only capture expensive native state for the bounded deterministic selection.
         for (const auto& [key, ptr] : candidates)
         {
             const auto ref = ptr.getCellRef().getRefNum();
-            const auto base = ptr.getCellRef().getRefId().getRefIdString();
+            const auto id = ptr.getCellRef().getRefId();
+            const auto base = id.getRefIdString();
             const auto& pos = ptr.getRefData().getPosition();
             const auto* animation = world.getAnimation(ptr);
             const auto motion = captureMotion(animation);
