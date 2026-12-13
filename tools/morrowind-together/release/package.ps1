@@ -84,7 +84,7 @@ $docs = New-Item -ItemType Directory (Join-Path $stage 'docs')
 Move-Item (Join-Path $stage 'README.txt') (Join-Path $docs.FullName 'OpenMW-README.txt')
 Move-Item (Join-Path $stage 'CHANGELOG.txt') (Join-Path $docs.FullName 'OpenMW-CHANGELOG.txt')
 Copy-Item docs/morrowind-together/OMWMP-REBRANDING.md (Join-Path $stage 'MT-README.md')
-Copy-Item docs/morrowind-together/omwmp-logo.svg (Join-Path $docs.FullName 'omwmp-logo.svg')
+Copy-Item files/launcher/images/openmw.png (Join-Path $docs.FullName 'openmw.png')
 Copy-Item docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.7.1.md (Join-Path $docs.FullName 'MT-RELEASE-NOTES.md')
 Copy-Item docs/morrowind-together/RELEASE-PREPARATION-1.0.0-rc4.md (Join-Path $docs.FullName 'RC4-TEST-PREPARATION.md')
 # Remove remaining empty build directory skeletons, but never touch resource,

@@ -1,7 +1,3 @@
-set(LAUNCHER_ICON_RESOURCE "${CMAKE_SOURCE_DIR}/files/windows/launcher.rc")
-if(WIN32 AND BUILD_MORROWIND_TOGETHER_CLIENT)
-    set(LAUNCHER_ICON_RESOURCE "${CMAKE_SOURCE_DIR}/files/windows/omwmp-app.rc")
-endif()
 set(LAUNCHER
     datafilespage.cpp
     graphicspage.cpp
@@ -18,7 +14,7 @@ set(LAUNCHER
     utils/lineedit.cpp
     utils/openalutil.cpp
 
-    ${LAUNCHER_ICON_RESOURCE}
+    ${CMAKE_SOURCE_DIR}/files/windows/launcher.rc
 )
 
 set(LAUNCHER_HEADER

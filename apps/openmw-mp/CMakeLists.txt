@@ -223,7 +223,7 @@ add_custom_command(TARGET tes3mp-server POST_BUILD
     VERBATIM)
 
 if(WIN32)
-    target_sources(tes3mp-server PRIVATE "${CMAKE_SOURCE_DIR}/files/windows/omwmp-app.rc")
+    target_sources(tes3mp-server PRIVATE "${CMAKE_SOURCE_DIR}/files/windows/omwmp-server.rc")
     target_compile_definitions(tes3mp-server PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_link_libraries(tes3mp-server ws2_32 mswsock)
 endif()

@@ -35,9 +35,9 @@ namespace
 {
 #ifdef MT_LAUNCHER
     constexpr const char* toolBarStyle =
-        "QToolBar { background: #161d27; border: 0; border-bottom: 1px solid #4b5666; padding: 5px; spacing: 4px; }"
-        "QToolButton { min-width: 70px; color: #e7e0d1; background: transparent; padding: 5px; border: 1px solid transparent; }"
-        "QToolButton:checked, QToolButton:hover { background: #303b49; border: 1px solid #dcb477; }";
+        "QToolBar { background: #211e18; border: 0; border-bottom: 1px solid #8e7446; padding: 5px; spacing: 4px; }"
+        "QToolButton { min-width: 70px; color: #ebd5a5; background: transparent; padding: 5px; border: 1px solid transparent; }"
+        "QToolButton:checked, QToolButton:hover { background: #403422; border: 1px solid #9b7c45; }";
 #else
     constexpr const char* toolBarStyle = "QToolBar { border: 0px; } QToolButton { min-width: 70px }";
 #endif
@@ -130,12 +130,9 @@ Launcher::MainDialog::MainDialog(const Files::ConfigurationManager& configuratio
     toolBar->addWidget(spacer);
 
     QLabel* logo = new QLabel(this);
-#ifdef MT_LAUNCHER
-    logo->setText(QStringLiteral("OMWMP"));
-    logo->setStyleSheet(QStringLiteral("color: #dcb477; font-size: 24px; font-weight: bold; padding: 8px;"));
-    logo->setToolTip(QStringLiteral("OpenMW Multiplayer"));
-#else
     logo->setPixmap(QIcon(":/images/openmw-header.png").pixmap(QSize(294, 64)));
+#ifdef MT_LAUNCHER
+    logo->setToolTip(QStringLiteral("OpenMW Multiplayer (OMWMP)"));
 #endif
     toolBar->addWidget(logo);
     toolBar->setStyleSheet(QString::fromLatin1(toolBarStyle));

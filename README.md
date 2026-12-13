@@ -1,6 +1,6 @@
 # OpenMW Multiplayer (OMWMP)
 
-<img src="docs/morrowind-together/omwmp-logo.svg" width="96" alt="OMWMP emblem">
+<img src="files/launcher/images/openmw.png" width="96" alt="Original OpenMW emblem">
 
 **One world. Many adventures.**
 

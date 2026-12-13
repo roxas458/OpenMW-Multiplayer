@@ -2,9 +2,9 @@
 
 Development candidate; Windows validation pending.
 
-- Native 32-bit Windows icon resource with 16, 24, 32, 48, 64, 128 and 256 pixel images for the multiplayer client, dedicated server and launcher.
+- Original OpenMW Windows and Qt icons for the multiplayer client and launcher. Dedicated server icon derived from the original 32-bit OpenMW icon with a small network badge (16, 32 and 48 px).
 - OMWMP main menu title and version subtitle; original background, buttons, localization and controller handling retained. Loading screen adds a noninteractive brand label without modifying progress or important status messages.
-- Graphite and gold launcher palette, OMWMP toolbar icon and public version label.
+- Restored the pre-modernization Morrowind-style launcher palette and original OpenMW header; retained OMWMP window title and public version label.
 - Updated remaining inventory and interaction console display names.
 - Synchronized public version, discovery test, package name and workflow artifact name.
 - No changes to protocol 61, MTW v13, legacy wire identity, config names, or game data paths.
