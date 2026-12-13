@@ -46,7 +46,7 @@ namespace mwmp
     };
     using WorldStorageBytes = std::vector<unsigned char>;
     inline constexpr std::string_view worldStorageMagic = "MTWORLD1";
-    inline constexpr std::uint32_t worldStorageVersion = 10;
+    inline constexpr std::uint32_t worldStorageVersion = 11;
     inline constexpr unsigned maxTransferReceipts = 16384;
     inline constexpr unsigned legacyMaxTransferReceipts = 4096;
     inline constexpr std::size_t maxWorldStorageBytes = 24u * 1024u * 1024u;
@@ -223,6 +223,7 @@ namespace mwmp
                 TransferReceipt receipt{};
                 if (state.receipts.size() >= (version >= 8 ? maxTransferReceipts : legacyMaxTransferReceipts) || length > maxTransferPacketBytes
                     || !readTransfer(in, receipt.status, receipt.request)
+                    || (version < 11 && npcLootOp(receipt.request.op))
                     || (receipt.status != TransferStatus::Accepted && receipt.status != TransferStatus::Conflict))
                     return Status::Invalid;
                 const auto key = receiptKey(receipt.request);

@@ -297,6 +297,8 @@ namespace MWGui
 
     void ContainerWindow::onDisposeCorpseButtonClicked(MyGUI::Widget* /*sender*/)
     {
+        if (!mPtr.isEmpty() && MWBase::Environment::get().getWorld()->mtContainerAction(
+            mPtr, MWBase::MtContainerAction::Inspect, {}, 0)) return;
         if (mDragAndDrop == nullptr || !mDragAndDrop->mIsOnDragAndDrop)
         {
             MWBase::Environment::get().getWindowManager()->setKeyFocusWidget(mCloseButton);

@@ -2,14 +2,55 @@
 #include "ClientSession.hpp"
 #include "NativeContainerSync.hpp"
 #include "PlayerInventoryCapture.hpp"
+#include "NativeNpcInventoryEvidence.hpp"
+#include "../mwmechanics/creaturestats.hpp"
 #include "../mwbase/windowmanager.hpp"
 
 namespace mwmp
 {
+    inline bool handleNpcLoot(ClientSession& session, const MWWorld::Ptr& player,
+        const MWWorld::Ptr& ptr, MWBase::MtContainerAction action, const MWWorld::Ptr& item, int count)
+    {
+        using Action = MWBase::MtContainerAction;
+        if (action == Action::Inspect) return true; // also marks corpse disposal as managed
+        const auto refuse = [](const char* reason) {
+            MWBase::Environment::get().getWindowManager()->messageBox(reason);
+            return true;
+        };
+        if (action == Action::Put || player.isEmpty() || !ptr.isInCell() || session.pendingTransfer()
+            || !ptr.getCellRef().hasContentFile() || !ptr.getClass().getScript(ptr).empty()
+            || ptr.getRefData().getLuaScripts())
+            return refuse("[MT] NPC inventory action unavailable.");
+        const auto cell = captureCell(*ptr.getCell()->getCell());
+        const auto ref = ptr.getCellRef().getRefNum();
+        NpcState actor{ref.mContentFile, ref.mIndex, ptr.getCellRef().getRefId().toString()};
+        const auto local = captureNpcInventoryEvidence(ptr, cell, actor);
+        const auto* saved = session.sharedCorpseInventory(cell, {ref.mContentFile, ref.mIndex});
+        const auto inventory = captureInventory(player);
+        if (!local || !saved || *local != *saved || !inventory)
+            return refuse("[MT] Wait for the shared NPC inventory to synchronize.");
+        const auto op = action == Action::TakeAll ? ContainerOp::NpcTakeAll : ContainerOp::NpcTake;
+        std::string key;
+        if (op == ContainerOp::NpcTake)
+        {
+            if (count <= 0 || item.isEmpty() || item.getContainerStore() != &ptr.getClass().getContainerStore(ptr)
+                || item.getCellRef().getCount(false) < count)
+                return refuse("[MT] The selected NPC stack changed.");
+            const auto native = nativeStackKey(item);
+            if (!native) return refuse("[MT] Unsupported NPC item.");
+            key = *native;
+        }
+        if (!session.requestNpcLoot(*local, op, key, op == ContainerOp::NpcTakeAll ? 0u : static_cast<unsigned>(count), *inventory))
+            return refuse("[MT] NPC loot transaction unavailable. Try again after synchronization.");
+        return true;
+    }
+
     inline bool handleContainerAction(ClientSession& session, const MWWorld::Ptr& player,
         const MWWorld::Ptr& ptr, MWBase::MtContainerAction action, const MWWorld::Ptr& item, int count)
     {
         using Action = MWBase::MtContainerAction;
+        if (ptr.getClass().isActor() && ptr.getClass().getCreatureStats(ptr).isDead())
+            return handleNpcLoot(session, player, ptr, action, item, count);
         const auto cell = captureCell(*ptr.getCell()->getCell());
         const auto ref = ptr.getCellRef().getRefNum();
         const auto* authoritative = session.sharedContainer(cell, {ref.mContentFile, ref.mIndex},

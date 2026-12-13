@@ -112,6 +112,11 @@ namespace  mwmp
         PersistentNpcCells persistentNpcs;
         PersistentNpcInventories npcInventoryEvidence;
         NpcInventoryRecoveryFence npcInventoryRecoveryFence;
+        std::set<NpcInventoryKey> lootedNpcInventories;
+        std::map<NpcInventoryKey, RakNet::RakNetGUID> npcCorpseObservedBy;
+        void publishCorpseInventory(const NpcInventoryEvidence& evidence);
+        bool commitNpcLoot(const ContainerTransfer& request, RakNet::RakNetGUID sender,
+            std::chrono::steady_clock::time_point now);
         std::map<NpcInventoryKey, std::chrono::steady_clock::time_point> npcInventoryObservedAt;
         std::set<PlayerCell> recoveredNpcCells;
         std::filesystem::path worldStoragePath;

@@ -1,3 +1,4 @@
+#include <components/openmw-mp/NpcLoot.hpp>
 #include "ClientSession.hpp"
 #include <components/openmw-mp/Packets/Object/ContainerTransfer.hpp>
 #include <components/openmw-mp/GameplayCompatibility.hpp>
@@ -148,6 +149,7 @@ struct mwmp::ClientSession::Impl
     std::map<PlayerCell, NpcBatch> npcRecoverySeeds;
     std::set<PlayerCell> attemptedNpcRecovery;
     PersistentNpcInventories sentNpcInventories;
+    PersistentNpcInventories sharedCorpseInventories;
     std::map<NpcInventoryKey, NpcInventoryRecoveryOffer> npcInventoryOffers;
     std::set<NpcInventoryKey> attemptedNpcInventories;
     NpcBindingSummary npcBinding;
@@ -235,7 +237,7 @@ void mwmp::ClientSession::disconnect()
     mImpl->publishedCell = {};
     mImpl->npcs.clear();
     mImpl->npcRecoverySeeds.clear(); mImpl->attemptedNpcRecovery.clear();
-    mImpl->sentNpcInventories.clear(); mImpl->npcInventoryOffers.clear(); mImpl->attemptedNpcInventories.clear();
+    mImpl->sentNpcInventories.clear(); mImpl->sharedCorpseInventories.clear(); mImpl->npcInventoryOffers.clear(); mImpl->attemptedNpcInventories.clear();
     mImpl->npcBinding = {};
     mImpl->npcApplied = 0;
     mImpl->npcExpired = mImpl->npcSuppressed = 0;
@@ -459,6 +461,7 @@ bool mwmp::ClientSession::publishSnapshot(const PlayerCell& cell, const std::arr
         std::erase_if(mImpl->npcSent, [&](const auto& entry) { return !npcCellInScope(cell, entry.first); });
         if (mImpl->publishedCell.kind == CellKind::Unavailable || cell.kind == CellKind::Unavailable)
             mImpl->lastJournalSend = {};
+        mImpl->sharedCorpseInventories.clear();
         mImpl->publishedCell = cell;
     }
     return true;
@@ -1100,6 +1103,44 @@ const mwmp::ObjectState* mwmp::ClientSession::sharedGroundStack(const PlayerCell
     return nullptr;
 }
 
+const mwmp::NpcInventoryEvidence* mwmp::ClientSession::sharedCorpseInventory(
+    const PlayerCell& cell, NpcInventoryKey key) const
+{
+    if (!worldReplayReady() || cell != mImpl->publishedCell) return nullptr;
+    const auto found = mImpl->sharedCorpseInventories.find(key);
+    if (found == mImpl->sharedCorpseInventories.end() || found->second.cell != cell) return nullptr;
+    return &found->second;
+}
+
+bool mwmp::ClientSession::requestNpcLoot(const NpcInventoryEvidence& corpse, ContainerOp op,
+    const std::string& item, std::uint32_t count, const InventoryItems& current)
+{
+    if (!worldReplayReady() || mImpl->transfer || !npcLootOp(op)
+        || mImpl->transferSequence == std::numeric_limits<std::uint32_t>::max()) return false;
+    const auto* canonical = sharedCorpseInventory(corpse.cell, npcInventoryKey(corpse));
+    const auto saved = mImpl->progress.find(corpse.cell);
+    if (!canonical || *canonical != corpse || saved == mImpl->progress.end()) return false;
+    const auto& inv = mImpl->acceptedInventory;
+    if (!inv.revision || inv.items != current || mImpl->sentInventory.revision != inv.revision)
+    {
+        publishInventory(current);
+        return false;
+    }
+    ContainerTransfer request{localPlayerId(), mImpl->transferSequence + 1, corpse.cell, npcInventoryKey(corpse),
+        corpse.base, saved->second.revision, inv.revision, op, item, count};
+    auto plan = planNpcLoot(request, saved->second, corpse, inv);
+    if (!plan) return false;
+    RakNet::BitStream out;
+    if (!writeTransfer(out, mImpl->peer->GetMyGUID(), TransferStatus::Request, request)) return false;
+    PendingTransfer pending{std::move(request), std::move(plan->settlement), current};
+    if (mTransferCheckpointHook && !mTransferCheckpointHook(pending)) return false;
+    if (!mImpl->peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, mImpl->server, false)) return false;
+    ++mImpl->transferSequence;
+    mImpl->transfer.emplace(std::move(pending));
+    mImpl->lastTransferQuery = std::chrono::steady_clock::now();
+    return true;
+}
+
 bool mwmp::ClientSession::requestContainerTransfer(const PlayerCell& cell, const ObjectState& box,
     ContainerOp op, const std::string& item, std::uint32_t count, const InventoryItems& current,
     const std::function<bool()>& reserveDeposit)
@@ -1448,8 +1489,23 @@ bool mwmp::ClientSession::poll()
             if (!input.Read(marker)) continue;
             if (marker == npcInventoryEvidenceMarker)
             {
+                if (guid != packet->guid || !worldReplayReady()) continue;
+                const auto inventoryPayload = input.GetReadOffset();
+                NpcInventoryEvidence corpse;
+                if (packet->length <= maxNpcInventoryRecordBytes && readNpcInventoryEvidence(input, corpse))
+                {
+                    if (corpse.cell == mImpl->publishedCell)
+                    {
+                        const auto key = npcInventoryKey(corpse);
+                        if (mImpl->sharedCorpseInventories.contains(key)
+                            || mImpl->sharedCorpseInventories.size() < maxNpcInventoryRecords)
+                            mImpl->sharedCorpseInventories.insert_or_assign(key, std::move(corpse));
+                    }
+                    continue;
+                }
+                input.SetReadOffset(inventoryPayload);
                 NpcInventoryRecoveryOffer offer;
-                if (guid != packet->guid || !worldWasRecovered() || packet->length > maxNpcInventoryOfferBytes
+                if (!worldWasRecovered() || packet->length > maxNpcInventoryOfferBytes
                     || !readNpcInventoryRecoveryOffer(input, offer)
                     || offer.expected.cell != mImpl->publishedCell || !hasLocalNpcAuthority(offer.expected.cell)) continue;
                 const auto key = npcInventoryKey(offer.expected);

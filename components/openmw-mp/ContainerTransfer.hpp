@@ -4,7 +4,8 @@
 
 namespace mwmp
 {
-    enum class ContainerOp : std::uint8_t { Take, Put, TakeAll, GroundTake, GroundDrop };
+    enum class ContainerOp : std::uint8_t { Take, Put, TakeAll, GroundTake, GroundDrop, NpcTake, NpcTakeAll };
+    inline constexpr bool npcLootOp(ContainerOp op) { return op == ContainerOp::NpcTake || op == ContainerOp::NpcTakeAll; }
     enum class TransferStatus : std::uint8_t { Request, Query, Accepted, Conflict, Unknown };
 
     // An unknown receipt is not a rejection: the server may already have
@@ -63,11 +64,11 @@ namespace mwmp
                 && t.key.second == t.cellRevision + 1 && t.item == canonicalInventoryId(t.base)
                 && t.count && t.count <= maxContainerItemCount && npcPositionInCell(t.cell, t.dropPosition);
         if (t.dropPosition != std::array<float, 3>{}) return false;
-        if (t.op == ContainerOp::TakeAll) return t.item.empty() && !t.count;
+        if (t.op == ContainerOp::TakeAll || t.op == ContainerOp::NpcTakeAll) return t.item.empty() && !t.count;
         if (t.op == ContainerOp::GroundTake)
             return decodeItemInstance(t.item).has_value() && (t.key.first == sharedDropFile || !t.item.starts_with(itemVariantPrefix))
                 && t.item == canonicalInventoryId(t.base) && t.count && t.count <= maxContainerItemCount;
-        return (t.op == ContainerOp::Take || t.op == ContainerOp::Put)
+        return (t.op == ContainerOp::Take || t.op == ContainerOp::Put || t.op == ContainerOp::NpcTake)
             && decodeItemInstance(t.item).has_value() && t.count && t.count <= maxContainerItemCount;
     }
 
@@ -151,7 +152,7 @@ namespace mwmp
             return ContainerDelta{};
         }
         if (status == TransferStatus::Conflict) return ContainerDelta{};
-        if (plan.playerDelta.empty() || ((request.op == ContainerOp::Take || request.op == ContainerOp::GroundTake)
+        if (plan.playerDelta.empty() || ((request.op == ContainerOp::Take || request.op == ContainerOp::GroundTake || request.op == ContainerOp::NpcTake)
             && plan.playerDelta != ContainerDelta{{request.item, static_cast<int>(request.count)}})
             || (request.op == ContainerOp::GroundTake) != plan.groundCount.has_value()) return std::nullopt;
         for (const auto& [id, delta] : plan.playerDelta)
@@ -164,7 +165,7 @@ namespace mwmp
     inline std::optional<ContainerPlan> planTransfer(const ContainerTransfer& t, const CellProgress& progress,
         const ObjectBatch& live, const PlayerInventory& inventory)
     {
-        if (!validTransfer(t) || !validCellProgress(progress) || !progress.archive || !validInventory(inventory)
+        if (!validTransfer(t) || npcLootOp(t.op) || !validCellProgress(progress) || !progress.archive || !validInventory(inventory)
             || !validObjectBatch(live) || progress.cell != t.cell || live.cell != t.cell
             || t.cellRevision != progress.revision || t.inventoryRevision != inventory.revision
             || inventory.revision == std::numeric_limits<std::uint32_t>::max()
@@ -224,7 +225,7 @@ namespace mwmp
     inline bool stageTransfer(const ContainerTransfer& t, const ContainerPlan& plan,
         CellProgress& progress, ObjectBatch& live)
     {
-        if (!validTransfer(t) || !progress.archive || t.cellRevision != progress.revision || progress.cell != t.cell
+        if (!validTransfer(t) || npcLootOp(t.op) || !progress.archive || t.cellRevision != progress.revision || progress.cell != t.cell
             || live.cell != t.cell || progress.revision == std::numeric_limits<std::uint64_t>::max()) return false;
         auto replace = [&](ObjectBatch& batch) {
             for (auto& object : batch.objects)

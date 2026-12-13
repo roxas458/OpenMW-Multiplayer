@@ -223,7 +223,8 @@ namespace MWGui
         if (!MWBase::Environment::get().getWorld()->mtContainerAccessAllowed(target)) return false;
 
         if (target.getType() != ESM::Container::sRecordId)
-            return true;
+            return mTrading || !MWBase::Environment::get().getWorld()->mtContainerAction(
+                target, MWBase::MtContainerAction::Put, item, count);
 
         // Check container organic flag
         MWWorld::LiveCellRef<ESM::Container>* ref = target.get<ESM::Container>();

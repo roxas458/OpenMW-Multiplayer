@@ -1,3 +1,4 @@
+#include <components/openmw-mp/NpcLoot.hpp>
 #include <limits>
 #include <algorithm>
 #include "Player.hpp"
@@ -963,6 +964,15 @@ void Networking::processNpcSnapshot(RakNet::Packet* packet)
         peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, guid, false);
 }
 
+void Networking::publishCorpseInventory(const NpcInventoryEvidence& evidence)
+{
+    RakNet::BitStream out;
+    if (!writeNpcInventoryEvidence(out, peer->GetMyGUID(), evidence, true)) return;
+    for (const auto& [guid, entry] : previewPlayers)
+        if (entry.value.cell == evidence.cell && authorityParticipant(guid, std::chrono::steady_clock::now()))
+            peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, guid, false);
+}
+
 void Networking::processNpcInventoryEvidence(RakNet::Packet* packet)
 {
     if (worldStoragePath.empty() || packet->length > maxNpcInventoryRecordBytes) return;
@@ -998,6 +1008,22 @@ void Networking::processNpcInventoryEvidence(RakNet::Packet* packet)
     const auto stamp = npcInventoryObservedAt.find(key);
     if (stamp != npcInventoryObservedAt.end() && now - stamp->second < std::chrono::seconds(2)) return;
     npcInventoryObservedAt.insert_or_assign(key, now);
+    const bool dead = npcLootActorMatches(evidence, *actor);
+    if (!dead) npcCorpseObservedBy.erase(key);
+    // Once a receipt exists, delayed observations (including a new owner or
+    // a restarted client) cannot replenish the corpse. Keep the durable state.
+    if (lootedNpcInventories.contains(key))
+    {
+        if (previous == npcInventoryEvidence.end() || !dead || previous->second.cell != evidence.cell) return;
+        const auto comparison = planNpcInventoryRecovery(evidence, previous->second);
+        if (comparison && comparison->delta.empty() && !comparison->equipmentChanged)
+        {
+            npcCorpseObservedBy.insert_or_assign(key, packet->guid);
+            npcInventoryRecoveryFence.confirm(npcInventoryEvidence, evidence);
+        }
+        publishCorpseInventory(previous->second);
+        return;
+    }
     const bool recovering = npcInventoryRecoveryFence.pending.contains(key);
     const auto sendRecovery = [&](const NpcInventoryEvidence& target) {
         RakNet::BitStream out;
@@ -1017,8 +1043,13 @@ void Networking::processNpcInventoryEvidence(RakNet::Packet* packet)
     }
     if (previous == npcInventoryEvidence.end() || previous->second != evidence)
     {
-        npcInventoryEvidence.insert_or_assign(key, std::move(evidence));
+        npcInventoryEvidence.insert_or_assign(key, evidence);
         worldStorageDirty = true;
+    }
+    if (dead)
+    {
+        npcCorpseObservedBy.insert_or_assign(key, packet->guid);
+        publishCorpseInventory(npcInventoryEvidence.at(key));
     }
 }
 
@@ -1199,9 +1230,82 @@ void Networking::processObjectSnapshot(RakNet::Packet* packet)
     if (changed) LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "MT_OBJECT_SNAPSHOT_ACCEPTED");
 }
 
+bool Networking::commitNpcLoot(const ContainerTransfer& request, RakNet::RakNetGUID sender,
+    std::chrono::steady_clock::time_point now)
+{
+    if (worldStoragePath.empty()) return false;
+    const auto participant = previewPlayers.find(sender);
+    const auto inventory = previewInventories.find(sender);
+    const auto cell = cellProgress.cells.find(request.cell);
+    const auto saved = npcInventoryEvidence.find(request.key);
+    if (participant == previewPlayers.end() || participant->second.value.cell != request.cell
+        || inventory == previewInventories.end() || cell == cellProgress.cells.end()
+        || saved == npcInventoryEvidence.end()) return false;
+    const auto stats = previewStatistics.find(sender);
+    if (stats == previewStatistics.end() || stats->second.value.values.dead) return false;
+    expireNpcAuthority(now);
+    const auto owner = std::find_if(previewNpcs.begin(), previewNpcs.end(),
+        [&](const auto& entry) { return entry.first.second == request.cell && npcLeaseFresh(entry.second.received, now); });
+    if (owner == previewNpcs.end()) return false;
+    const auto observer = npcCorpseObservedBy.find(request.key);
+    const auto stamp = npcInventoryObservedAt.find(request.key);
+    if (observer == npcCorpseObservedBy.end() || observer->second != owner->first.first
+        || stamp == npcInventoryObservedAt.end() || now - stamp->second > std::chrono::seconds(12)
+        || npcInventoryRecoveryFence.pending.contains(request.key)) return false;
+    const auto actor = std::find_if(owner->second.value.actors.begin(), owner->second.value.actors.end(),
+        [&](const NpcState& v) { return npcLootActorMatches(saved->second, v); });
+    if (actor == owner->second.value.actors.end()) return false;
+    for (const auto& [otherKey, entry] : previewNpcs)
+        if (otherKey != owner->first && npcLeaseFresh(entry.received, now)
+            && std::any_of(entry.value.actors.begin(), entry.value.actors.end(), [&](const NpcState& v) {
+                return NpcInventoryKey{v.contentFile, v.reference} == request.key; })) return false;
+    float distanceSquared = 0.f;
+    for (unsigned i = 0; i < 3; ++i)
+    {
+        const float delta = participant->second.value.position[i] - actor->position[i];
+        distanceSquared += delta * delta;
+    }
+    if (!std::isfinite(distanceSquared) || distanceSquared > 512.f * 512.f) return false;
+    auto plan = planNpcLoot(request, cell->second, saved->second, inventory->second.value);
+    if (!plan) return false;
+    auto stagedCell = cell->second;
+    ++stagedCell.revision;
+    RakNet::BitStream progressPacket, inventoryPacket, corpsePacket;
+    if (!writeCellProgress(progressPacket, peer->GetMyGUID(), stagedCell)
+        || !writeInventory(inventoryPacket, sender, plan->settlement.inventory)
+        || !writeNpcInventoryEvidence(corpsePacket, peer->GetMyGUID(), plan->target, true)) return false;
+    const auto key = receiptKey(request);
+    if (!transferReceipts.emplace(key, TransferReceipt{request, TransferStatus::Accepted, now}).second) return false;
+    const bool dirty = worldStorageDirty;
+    std::swap(saved->second, plan->target);
+    std::swap(cell->second, stagedCell);
+    worldStorageDirty = true;
+    if (!flushWorldStorage())
+    {
+        std::swap(saved->second, plan->target);
+        std::swap(cell->second, stagedCell);
+        transferReceipts.erase(key);
+        worldStorageDirty = dirty;
+        return false;
+    }
+    lootedNpcInventories.insert(request.key);
+    inventory->second = InventoryEntry{std::move(plan->settlement.inventory), now};
+    // Require a fresh matching owner observation before another debit.
+    npcCorpseObservedBy.erase(request.key);
+    publishCorpseInventory(saved->second);
+    for (const auto& [guid, entry] : previewPlayers)
+    {
+        peer->Send(&progressPacket, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, guid, false);
+        peer->Send(&inventoryPacket, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, guid, false);
+    }
+    LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "MT_NPC_LOOT_COMMITTED sequence=%u", request.sequence);
+    return true;
+}
+
 bool Networking::commitContainerTransfer(const ContainerTransfer& request, RakNet::RakNetGUID sender,
     std::chrono::steady_clock::time_point now)
 {
+    if (npcLootOp(request.op)) return commitNpcLoot(request, sender, now);
     const auto participant = previewPlayers.find(sender);
     const auto inventory = previewInventories.find(sender);
     const auto cell = cellProgress.cells.find(request.cell);
@@ -1684,8 +1788,11 @@ void Networking::configureWorldStorage(const std::filesystem::path& path, const 
     {
         receipt.received = now;
         if (receipt.status == TransferStatus::Accepted)
-            if (receipt.request.op != ContainerOp::GroundTake && receipt.request.op != ContainerOp::GroundDrop)
+        {
+            if (npcLootOp(receipt.request.op)) lootedNpcInventories.insert(receipt.request.key);
+            else if (receipt.request.op != ContainerOp::GroundTake && receipt.request.op != ContainerOp::GroundDrop)
                 transferredContainers[receipt.request.cell].insert(receipt.request.key);
+        }
     }
     if (!transferReceipts.empty())
         LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "MT_TRANSFER_RECEIPTS_RESTORED count=%u",

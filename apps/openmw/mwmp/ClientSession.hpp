@@ -139,6 +139,9 @@ namespace mwmp
         bool authorizesQuestStage(RemotePlayerId owner, const PlayerJournal& journal, const JournalRecord& next, bool finished) const;
         const ObjectState* sharedContainer(const PlayerCell& cell, ObjectKey key, std::string_view base) const;
         const ObjectState* sharedGroundStack(const PlayerCell& cell, ObjectKey key, std::string_view base) const;
+        const NpcInventoryEvidence* sharedCorpseInventory(const PlayerCell& cell, NpcInventoryKey key) const;
+        bool requestNpcLoot(const NpcInventoryEvidence& corpse, ContainerOp op, const std::string& item,
+            std::uint32_t count, const InventoryItems& current);
         bool requestContainerTransfer(const PlayerCell& cell, const ObjectState& box, ContainerOp op,
             const std::string& item, std::uint32_t count, const InventoryItems& current,
             const std::function<bool()>& reserveDeposit = {});

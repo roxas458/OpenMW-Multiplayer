@@ -1,3 +1,4 @@
+#include <components/openmw-mp/NpcLoot.hpp>
 #pragma once
 #include <components/openmw-mp/WorldStorage.hpp>
 #include <source_location>
@@ -269,6 +270,24 @@ namespace mwmp
         requireWorldStorageTest(removeExcess && npcInventoryRecoveryWithoutGrants(*removeExcess));
         RakNet::BitStream rejectedOffer;
         requireWorldStorageTest(!writeNpcInventoryRecoveryOffer(rejectedOffer, RakNet::RakNetGUID{}, {wrongActor, evidence}));
+        CellProgress corpseProgress{7, cell, 1, std::nullopt};
+        PlayerInventory looter{4, {{"gold_001", 2}}};
+        ContainerTransfer loot{44, 9, cell, npcInventoryKey(evidence), evidence.base, 7, 4,
+            ContainerOp::NpcTake, "fixture-item", 1};
+        const auto lootPlan = planNpcLoot(loot, corpseProgress, evidence, looter);
+        requireWorldStorageTest(lootPlan && !lootPlan->target.contents.items.contains("fixture-item")
+            && lootPlan->target.equipment[0].empty()
+            && lootPlan->settlement.inventory.items.at("fixture-item") == 1
+            && settlementCredits(loot, lootPlan->settlement, TransferStatus::Accepted)
+                == std::optional<ContainerDelta>(ContainerDelta{{"fixture-item", 1}}));
+        auto nextProgress = corpseProgress; ++nextProgress.revision;
+        requireWorldStorageTest(!planNpcLoot(loot, nextProgress, lootPlan->target, looter));
+        auto secondLoot = loot; ++secondLoot.cellRevision;
+        requireWorldStorageTest(!planNpcLoot(secondLoot, nextProgress, lootPlan->target, looter));
+        auto takeAllNpc = loot; takeAllNpc.op = ContainerOp::NpcTakeAll; takeAllNpc.item.clear(); takeAllNpc.count = 0;
+        const auto allLoot = planNpcLoot(takeAllNpc, corpseProgress, evidence, looter);
+        requireWorldStorageTest(allLoot && allLoot->target.contents.items.empty()
+            && allLoot->settlement.inventory.items.at("gold_001") == 9);
         auto badEquipment = evidence; badEquipment.equipment[1] = "fixture-item";
         requireWorldStorageTest(!validNpcInventoryEvidence(badEquipment));
         badEquipment = evidence; badEquipment.equipmentKnown = false;

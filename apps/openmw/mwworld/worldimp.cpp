@@ -2491,8 +2491,9 @@ namespace MWWorld
 
     bool World::mtContainerAction(const Ptr& ptr, MWBase::MtContainerAction action, const Ptr& item, int count) const
     {
-        return mMtContainerAuthorityActive && mMtContainerHandler && !ptr.isEmpty() && ptr.isInCell()
-            && ptr.getType() == ESM::REC_CONT && ptr.getCellRef().hasContentFile()
+        if (!mMtContainerAuthorityActive || !mMtContainerHandler || ptr.isEmpty() || !ptr.isInCell()) return false;
+        const bool corpse = ptr.getClass().isActor() && ptr.getClass().getCreatureStats(ptr).isDead();
+        return (corpse || (ptr.getType() == ESM::REC_CONT && ptr.getCellRef().hasContentFile()))
             && mMtContainerHandler(ptr, action, item, count);
     }
 

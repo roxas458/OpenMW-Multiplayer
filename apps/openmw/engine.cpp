@@ -2025,6 +2025,27 @@ void OMW::Engine::go()
                                     { Log(Debug::Warning) << "MT_NPC_INVENTORY_EVIDENCE_SKIPPED " << e.what(); }
                                 });
                     }
+                    // Reconcile supported corpse states on host and guests, without
+                    // granting items. GUI listeners may defer application until close.
+                    if (!player.isEmpty() && player.isInCell())
+                        for (const auto& [owner, batch] : mMtSession->npcSnapshots())
+                        {
+                            if (batch.cell != cell || !mMtSession->isNpcSnapshotFresh(owner)) continue;
+                            mwmp::bindNativeNpcs(player, player.getCell(), batch,
+                                [&](const MWWorld::Ptr& ptr, const mwmp::NpcState& actor) {
+                                    if (!actor.statistics.present || !actor.statistics.dead
+                                        || !ptr.getClass().getCreatureStats(ptr).isDead()) return;
+                                    try
+                                    {
+                                        const auto* target = mMtSession->sharedCorpseInventory(cell, {actor.contentFile, actor.reference});
+                                        const auto before = mwmp::captureNpcInventoryEvidence(ptr, cell, actor);
+                                        if (target && before && *before != *target)
+                                            mwmp::applyNativeNpcInventoryRecovery(ptr, cell, actor, {*before, *target});
+                                    }
+                                    catch (const std::exception& e)
+                                    { Log(Debug::Error) << "MT_NPC_LOOT_SYNC_FAILED " << e.what(); }
+                                });
+                        }
                     mtNextNpcInventory = now + std::chrono::seconds(5);
                 }
                 if (haveLocal && !mMtRemoteValidation && mMtSession->worldReplayReady() && now >= mtNextObject)
