@@ -120,9 +120,9 @@ Launcher::MainDialog::MainDialog(const Files::ConfigurationManager& configuratio
         auto paths = mDataFilesPage->selectedFilePaths();
         QStringList selected, configured;
         for (const auto& path : paths)
-            if (QFileInfo(path).fileName() != "builtin.omwscripts") selected.append(QFileInfo(path).fileName());
+            if (QFileInfo(path).fileName().compare("builtin.omwscripts", Qt::CaseInsensitive) != 0) selected.append(QFileInfo(path).fileName());
         for (const auto& entry : mGameSettings.getContentList())
-            if (entry.value != "builtin.omwscripts") configured.append(entry.value);
+            if (entry.value.compare("builtin.omwscripts", Qt::CaseInsensitive) != 0) configured.append(entry.value);
         if (selected.isEmpty() || selected != configured)
         {
             QMessageBox::warning(this, Multiplayer::mtTr("Content profile mismatch"),

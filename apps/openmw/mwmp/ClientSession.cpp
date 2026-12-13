@@ -1,3 +1,4 @@
+#include <components/openmw-mp/ModCompatibility.hpp>
 #include <components/openmw-mp/NpcLoot.hpp>
 #include "ClientSession.hpp"
 #include <components/openmw-mp/Packets/Object/ContainerTransfer.hpp>
@@ -347,8 +348,12 @@ int mwmp::ClientSession::connectImpl(unsigned short port, const ClientManifest& 
     PacketPreInit::PluginContainer files;
     for (const auto& [file, crc] : manifest)
     {
-        if (file.empty() || file.size() > 256) return 1;
         files.emplace_back(file, PacketPreInit::HashList{crc});
+    }
+    if (!validModManifest(files, true))
+    {
+        std::cerr << "MT_CLIENT_INVALID_MOD_MANIFEST (duplicate, invalid filename or built-in script)\n";
+        return 1;
     }
     auto& peer = mImpl->peer;
     peer.reset(RakNet::RakPeerInterface::GetInstance());
@@ -362,7 +367,7 @@ int mwmp::ClientSession::connectImpl(unsigned short port, const ClientManifest& 
             != RakNet::CONNECTION_ATTEMPT_STARTED) return 3;
     enum class Stage { Connecting, PreInit, Handshake };
     Stage stage = Stage::Connecting;
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(manifest.size() > 100 ? 20 : 8);
     while (std::chrono::steady_clock::now() < deadline)
     {
         while (auto* raw = peer->Receive())
@@ -401,6 +406,11 @@ int mwmp::ClientSession::connectImpl(unsigned short port, const ClientManifest& 
                 if (!pre.isPacketValid() || !response.empty())
                 {
                     std::cerr << "MT_CLIENT_DATA_REJECTED" << std::endl;
+                    if (pre.isPacketValid() && validModManifest(response, false))
+                        for (const auto& issue : compareModManifests(files, response))
+                            std::cerr << "MT_MOD_MISMATCH " << modMismatchName(issue.reason)
+                                << " local=" << issue.localIndex + 1 << " required=" << issue.requiredIndex + 1
+                                << " file=" << issue.name << '\n';
                     return 6;
                 }
                 std::cout << "MT_CLIENT_DATA_ACCEPTED" << std::endl;

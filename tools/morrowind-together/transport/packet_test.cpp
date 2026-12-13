@@ -1,3 +1,4 @@
+#include <components/openmw-mp/ModCompatibility.hpp>
 #include <components/openmw-mp/NetworkMessages.hpp>
 #include <components/openmw-mp/Packets/BasePacket.hpp>
 #include <iostream>
@@ -10,6 +11,22 @@ public:
 
 int main()
 {
+    using namespace mwmp;
+    const ModManifest required{{"Morrowind.esm", {1}}, {"New Lands.omwaddon", {2, 3}}, {"Gameplay.omwscripts", {4}}};
+    const ModManifest matching{{"morrowind.ESM", {1}}, {"New Lands.omwaddon", {3}}, {"Gameplay.omwscripts", {4}}};
+    if (!validModManifest(required, false) || !validModManifest(matching, true)
+        || !compareModManifests(matching, required).empty()) return 6;
+    auto wrong = matching;
+    std::swap(wrong[0], wrong[1]);
+    wrong[2].second[0] = 9;
+    const auto issues = compareModManifests(wrong, required);
+    if (issues.size() != 3 || issues.back().reason != ModMismatch::Checksum) return 7;
+    wrong = matching; wrong.pop_back(); wrong.push_back({"Other.esp", {4}});
+    if (compareModManifests(wrong, required).size() != 2) return 8;
+    wrong = matching; wrong.push_back({"MORROWIND.ESM", {1}});
+    if (validModManifest(wrong, true) || validModFileName("../bad.esp")
+        || !builtinModFile("BUILTIN.OMWSCRIPTS") || modFileKind("Gameplay.OMWSCRIPTS") != ModFileKind::Lua) return 9;
+    std::cout << "MT_MOD_COMPATIBILITY_OK\n";
     ProbePacket packet;
     if (packet.isPacketValid() || packet.Send() != 0)
     {

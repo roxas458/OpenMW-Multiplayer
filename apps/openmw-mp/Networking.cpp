@@ -1,3 +1,4 @@
+#include <components/openmw-mp/ModCompatibility.hpp>
 #include <components/openmw-mp/NpcLoot.hpp>
 #include <limits>
 #include <algorithm>
@@ -255,42 +256,23 @@ bool Networking::preInit(RakNet::Packet *packet, RakNet::BitStream &bsIn)
     packetPreInit.setChecksums(&dataFiles);
     packetPreInit.Read();
 
-    if (!packetPreInit.isPacketValid() || dataFiles.empty()
-        || std::any_of(dataFiles.begin(), dataFiles.end(), [](const auto& file) { return file.second.empty(); }))
+    if (!packetPreInit.isPacketValid() || !validModManifest(dataFiles, true))
     {
         LOG_APPEND(TimedLog::LOG_ERROR, "- Packet was invalid");
         peer->CloseConnection(packet->systemAddress, false); // close connection without notification
         return false;
     }
 
-    auto dataFile = dataFiles.begin();
-    if (samples.size() == dataFiles.size())
-    {
-        for (int i = 0; dataFile != dataFiles.end(); dataFile++, i++)
-        {
-            LOG_APPEND(TimedLog::LOG_INFO, "- idx: %i\tchecksum: %X\tfile: %s", i, dataFile->second[0], dataFile->first.c_str());
-            // Check if the filenames match, ignoring case
-            if (Misc::StringUtils::ciEqual(samples[i].first, dataFile->first))
-            {
-                auto &hashList = samples[i].second;
-                // Proceed if no checksums have been listed for this dataFile on the server
-                if (hashList.empty())
-                    continue;
-                auto it = find(hashList.begin(), hashList.end(), dataFile->second[0]);
-                // Break the loop if the client's checksum isn't among those accepted by
-                // the server
-                if (it == hashList.end())
-                    break;
-            }
-            else // name is incorrect
-                break;
-        }
-    }
+    const auto issues = compareModManifests(dataFiles, samples);
+    const bool compatible = validModManifest(samples, false) && issues.empty();
+    for (const auto& issue : issues)
+        LOG_APPEND(TimedLog::LOG_INFO, "MT_MOD_MISMATCH %s local=%d required=%d file=%s",
+            modMismatchName(issue.reason), issue.localIndex + 1, issue.requiredIndex + 1, issue.name.c_str());
     RakNet::BitStream bs;
     packetPreInit.SetSendStream(&bs);
 
-    // If the loop above was broken, then the client's data files do not match the server's
-    if (dataFileEnforcementState && dataFile != dataFiles.end())
+    // Ordered requirements are exact; diagnostic differences do not relax enforcement.
+    if (dataFileEnforcementState && !compatible)
     {
         LOG_APPEND(TimedLog::LOG_INFO, "- Client was not allowed to connect due to incompatible data files");
         packetPreInit.setChecksums(&samples);

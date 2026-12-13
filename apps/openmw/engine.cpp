@@ -1,6 +1,7 @@
 #include <cstdlib>
 #ifdef MT_CLIENT_INTEGRATION
 #include "mwmp/ClientSession.hpp"
+#include <components/openmw-mp/ModCompatibility.hpp>
 #include "mwmp/RemotePlayerView.hpp"
 #include <components/openmw-mp/NetworkInterpolation.hpp>
 #include <components/openmw-mp/RuntimeBudget.hpp>
@@ -1069,7 +1070,7 @@ void OMW::Engine::go()
         mwmp::ClientManifest manifest;
         for (const auto& name : mContentFiles)
         {
-            if (name == "builtin.omwscripts") continue;
+            if (mwmp::builtinModFile(name)) continue;
             manifest.emplace_back(name, mwmp::clientFileChecksum(mFileCollections.getPath(name)));
         }
         mMtSession = std::make_unique<mwmp::ClientSession>();

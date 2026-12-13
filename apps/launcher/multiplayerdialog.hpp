@@ -98,8 +98,8 @@ namespace Launcher::Multiplayer
         for (const auto& path : paths)
         {
             const QString name = QFileInfo(path).fileName();
-            if (name == QStringLiteral("builtin.omwscripts")) continue;
-            if (name.isEmpty() || name.size() > 256 || seen.contains(name.toCaseFolded()))
+            if (mwmp::builtinModFile(name.toStdString())) continue;
+            if (!validModName(name) || seen.contains(name.toCaseFolded()))
                 throw std::runtime_error("Missing or duplicate content file");
             for (auto ch : name)
                 if (ch.unicode() < 32 || ch.unicode() > 126 || ch == QLatin1Char('"') || ch == QLatin1Char('\\'))
@@ -266,7 +266,7 @@ namespace Launcher::Multiplayer
         for (const auto& path:paths)
         {
             const auto filename=QFileInfo(path).fileName();
-            if (filename=="builtin.omwscripts") continue;
+            if (mwmp::builtinModFile(filename.toStdString())) continue;
             localFiles.insertRow(fileOrder);
             localFiles.setItem(fileOrder,0,new QTableWidgetItem(QString::number(fileOrder+1)));
             localFiles.setItem(fileOrder,1,new QTableWidgetItem(filename));

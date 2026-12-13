@@ -26,6 +26,7 @@
 #include <string>
 #include <stdexcept>
 #include <components/openmw-mp/ServerAddress.hpp>
+#include <components/openmw-mp/ModCompatibility.hpp>
 #include <components/openmw-mp/Version.hpp>
 #include <components/version/version.hpp>
 
@@ -35,10 +36,7 @@ namespace Launcher::Multiplayer
     using ModList = QList<ModEntry>;
     inline bool validModName(const QString& name)
     {
-        if (name.isEmpty() || name.size() > 256 || name == "." || name == "..") return false;
-        for (auto c : name)
-            if (c.unicode() < 32 || c.unicode() > 126 || c == '/' || c == '\\' || c == '"') return false;
-        return true;
+        return mwmp::validModFileName(name.toStdString()) && !mwmp::builtinModFile(name.toStdString());
     }
     inline ModList parseManifest(const QByteArray& bytes)
     {
@@ -63,6 +61,16 @@ namespace Launcher::Multiplayer
             result.append(ModEntry{name,{static_cast<quint32>(hash)}});
         }
         return result;
+    }
+    inline QString modCompatibilityKind(const QString& name)
+    {
+        switch (mwmp::modFileKind(name.toStdString()))
+        {
+            case mwmp::ModFileKind::Game: return mtTr("Game / master");
+            case mwmp::ModFileKind::Plugin: return mtTr("Gameplay plugin");
+            case mwmp::ModFileKind::Lua: return mtTr("Lua - gameplay sync unverified");
+            default: return mtTr("Other content");
+        }
     }
     struct ModDifference { QString name; int localIndex, remoteIndex; QString status; bool matches; };
     inline QList<ModDifference> compareMods(const ModList& local, const ModList& remote)
@@ -228,15 +236,17 @@ namespace Launcher::Multiplayer
         QDialog dialog(parent);
         dialog.setWindowTitle(mtTr("Morrowind Together - Multiplayer Mod Manager"));
         applyMorrowindStyle(dialog);
-        dialog.resize(990,540);
+        dialog.resize(1120,600);
         QVBoxLayout layout(&dialog);
         QLabel info(mtTr("OpenMW profile: %1 | %2 enabled files. Edit and clone profiles in Data Files.").arg(profileName).arg(local.size()));
         info.setWordWrap(true); layout.addWidget(&info);
         QLabel status(mtTr("Local manifest. Compare with a live server or import a host manifest."));
         status.setWordWrap(true); layout.addWidget(&status);
-        QTableWidget table(0,6);
+        QLabel note(mtTr("Matching files does not certify multiplayer gameplay. Lua scripts and custom quests may remain local. Texture and shader files outside the content list are not checked."));
+        note.setWordWrap(true); layout.addWidget(&note);
+        QTableWidget table(0,7);
         table.setHorizontalHeaderLabels({mtTr("Content file"),mtTr("Local order"),mtTr("Server order"),
-            mtTr("Local CRC32"),mtTr("Server CRC32"),mtTr("Status")});
+            mtTr("Local CRC32"),mtTr("Server CRC32"),mtTr("Status"),mtTr("Compatibility scope")});
         table.setAlternatingRowColors(true);
         table.setEditTriggers(QAbstractItemView::NoEditTriggers);
         table.horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
@@ -247,7 +257,7 @@ namespace Launcher::Multiplayer
             for (int i=0;i<values.size();++i) table.setItem(row,i,new QTableWidgetItem(values[i]));
         };
         for (int i=0;i<local.size();++i)
-            add({local[i].name,QString::number(i+1),"-",hashesText(local[i].hashes),"-",mtTr("Enabled")});
+            add({local[i].name,QString::number(i+1),"-",hashesText(local[i].hashes),"-",mtTr("Enabled"),modCompatibilityKind(local[i].name)});
         auto display=[&](const ModList& remote,const QString& prefix) {
             table.setRowCount(0);
             for (const auto& d:compareMods(local,remote))
@@ -255,7 +265,7 @@ namespace Launcher::Multiplayer
                 add({d.name,d.localIndex<0?"-":QString::number(d.localIndex+1),
                     d.remoteIndex<0?"-":QString::number(d.remoteIndex+1),
                     d.localIndex<0?"-":hashesText(local[d.localIndex].hashes),
-                    d.remoteIndex<0?"-":hashesText(remote[d.remoteIndex].hashes),d.status});
+                    d.remoteIndex<0?"-":hashesText(remote[d.remoteIndex].hashes),d.status,modCompatibilityKind(d.name)});
                 table.item(table.rowCount()-1,5)->setForeground(QBrush(QColor(d.matches?"#b9cf9a":"#efbd87")));
             }
             status.setText(prefix+" "+(modsMatch(local,remote)?mtTr("Ordered requirements match."):
