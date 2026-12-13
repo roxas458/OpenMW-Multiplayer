@@ -46,8 +46,8 @@ def main():
 
     def exe(name):
         matches = list(build.rglob(name))
-        if not matches:
-            raise RuntimeError(f"Missing executable: {name}")
+        if len(matches) != 1:
+            raise RuntimeError(f"Expected exactly one executable: {name}; found {matches}")
         return matches[0]
     client, server = exe("openmw-mp.exe"), exe("openmw-mp-server.exe")
     for required in ("defaults.bin", "openmw.cfg", "resources/version"):

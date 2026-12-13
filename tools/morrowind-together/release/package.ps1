@@ -10,7 +10,7 @@ $build = (Resolve-Path $BuildDir).Path
 $deps = (Resolve-Path $DependencyDir).Path
 if (Test-Path $OutputDir) { throw 'Output directory must not exist' }
 $out = (New-Item -ItemType Directory $OutputDir).FullName
-$name = 'OMWMP-1.0.0-rc4.7.1-Windows-x64'
+$name = 'OMWMP-1.0.0-rc4.7.2-Windows-x64'
 $stage = Join-Path $out $name
 New-Item -ItemType Directory $stage | Out-Null
 & cmake --install $build --config Release --prefix $stage
@@ -28,8 +28,9 @@ foreach ($nameToClean in @('tools','try-compile')) {
         Write-Host "Removed build directory skeleton: $nameToClean"
     }
 }
-$server = Get-ChildItem $build -Recurse -Filter openmw-mp-server.exe | Select-Object -First 1
-if (-not $server) { throw 'Missing server executable' }
+$servers = @(Get-ChildItem $build -Recurse -File -Filter openmw-mp-server.exe)
+if ($servers.Count -ne 1) { throw "Expected exactly one server executable, got $($servers.Count)" }
+$server = $servers[0]
 Copy-Item $server.FullName $stage
 Copy-Item (Join-Path $root 'files/tes3mp/tes3mp-server-default.cfg') $stage
 # Use the same release DLL search directories as the verified CI build, never debug DLLs.
@@ -81,11 +82,12 @@ foreach ($utility in @('prepare_local.py','verify_profile.py','mt_master.py','st
     Copy-Item (Join-Path $root "tools/morrowind-together/release/$utility") $optionalTools.FullName
 }
 $docs = New-Item -ItemType Directory (Join-Path $stage 'docs')
-Move-Item (Join-Path $stage 'README.txt') (Join-Path $docs.FullName 'OpenMW-README.txt')
+Move-Item (Join-Path $stage 'README.txt') (Join-Path $docs.FullName 'OMWMP-README.txt')
+Copy-Item docs/morrowind-together/UPSTREAM-README.md (Join-Path $docs.FullName 'OpenMW-README.txt')
 Move-Item (Join-Path $stage 'CHANGELOG.txt') (Join-Path $docs.FullName 'OpenMW-CHANGELOG.txt')
 Copy-Item docs/morrowind-together/OMWMP-REBRANDING.md (Join-Path $stage 'MT-README.md')
 Copy-Item files/launcher/images/openmw.png (Join-Path $docs.FullName 'openmw.png')
-Copy-Item docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.7.1.md (Join-Path $docs.FullName 'MT-RELEASE-NOTES.md')
+Copy-Item docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.7.2.md (Join-Path $docs.FullName 'MT-RELEASE-NOTES.md')
 Copy-Item docs/morrowind-together/RELEASE-PREPARATION-1.0.0-rc4.md (Join-Path $docs.FullName 'RC4-TEST-PREPARATION.md')
 # Remove remaining empty build directory skeletons, but never touch resource,
 # plugin or notice trees (some upstream empty directories may be intentional).
@@ -99,14 +101,14 @@ Get-ChildItem -LiteralPath $stage -Directory -Force -Recurse |
     }
 $commit = (& git rev-parse HEAD).Trim()
 if ($LASTEXITCODE -ne 0 -or $commit -notmatch '^[0-9a-f]{40}$') { throw 'Missing source commit' }
-@{version='1.0.0-rc4.7.1';project='OpenMW Multiplayer';protocol=61;platform='Windows-x64';sourceCommit=$commit;channel='release-candidate'} |
+@{version='1.0.0-rc4.7.2';project='OpenMW Multiplayer';protocol=61;platform='Windows-x64';sourceCommit=$commit;channel='release-candidate'} |
     ConvertTo-Json | Set-Content (Join-Path $stage 'MT-BUILD.json') -Encoding ascii
 foreach ($required in @('openmw-mp.exe','openmw-mp-server.exe','openmw-launcher.exe','openmw-wizard.exe','openmw-iniimporter.exe','platforms/qwindows.dll','Qt6Core.dll','Qt6Widgets.dll','Qt6Network.dll','openmw.cfg','defaults.bin','gamecontrollerdb.txt','resources/version','LICENSE.txt','AUTHORS.txt','tools/prepare_local.py','tools/verify_profile.py','tools/mt_master.py','tools/start-client.cmd','MT-README.md','docs/MT-RELEASE-NOTES.md')) {
     if (-not (Test-Path (Join-Path $stage $required) -PathType Leaf)) { throw "Missing package file: $required" }
 }
 $forbidden = Get-ChildItem $stage -Recurse -File | Where-Object {
     $_.Extension -in @('.esm','.esp','.bsa','.omwgame','.omwaddon','.mtw','.pdb') -or
-    $_.Name -in @('opengl32.dll','opengl32sw.dll','libgallium_wgl.dll','libglapi.dll','mt-client-check.exe','mt-runtime-probe.exe')
+    $_.Name -in @('opengl32.dll','opengl32sw.dll','libgallium_wgl.dll','libglapi.dll','mt-client-check.exe','mt-runtime-probe.exe','tes3mp.exe','tes3mp-server.exe')
 }
 if ($forbidden) { throw "Unexpected game data, test binary or debug/graphics fixture: $($forbidden.FullName)" }
 $unexpected = Get-ChildItem -LiteralPath $stage -Recurse -File -Force | Where-Object {
@@ -146,12 +148,14 @@ Push-Location $testDir
 try {
     $env:PATH = "$testDir;$env:SystemRoot/System32;$env:SystemRoot"
     $version = & .\openmw-mp-server.exe --version
-    if ($LASTEXITCODE -ne 0 -or ($version -join ' ') -notmatch 'OpenMW Multiplayer 1\.0\.0-rc4\.7\.1.*Protocol 61') { throw "Packaged server version failed: $version" }
+    if ($LASTEXITCODE -ne 0 -or ($version -join ' ') -notmatch 'OpenMW Multiplayer 1\.0\.0-rc4\.7\.2.*Protocol 61') { throw "Packaged server version failed: $version" }
     & .\openmw-mp-server.exe --check-config tes3mp-server-default.cfg
     if ($LASTEXITCODE -ne 0) { throw 'Packaged server config failed' }
-    $client = Start-Process -FilePath (Join-Path $testDir 'openmw-mp.exe') -ArgumentList '--version' -PassThru
+    $clientVersion = Join-Path $extracted 'client-version.txt'
+    $client = Start-Process -FilePath (Join-Path $testDir 'openmw-mp.exe') -ArgumentList '--version' -RedirectStandardOutput $clientVersion -PassThru
     if (-not $client.WaitForExit(30000)) { $client.Kill(); throw 'Packaged client version timed out' }
     if ($client.ExitCode -ne 0) { throw "Packaged client failed: $($client.ExitCode)" }
+    if ((Get-Content $clientVersion -Raw) -notmatch 'OpenMW Multiplayer 1\.0\.0-rc4\.7\.2.*Protocol 61') { throw 'Packaged client version mismatch' }
     $launcher = Start-Process -FilePath (Join-Path $testDir "openmw-launcher.exe") -ArgumentList "--mt-launcher-self-test" -PassThru
     if (-not $launcher.WaitForExit(30000)) { $launcher.Kill(); throw "Packaged launcher self-test timed out" }
     if ($launcher.ExitCode -ne 0) { throw "Packaged launcher self-test failed: $($launcher.ExitCode)" }

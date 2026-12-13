@@ -13,6 +13,7 @@
 #include "options.hpp"
 #ifdef MT_CLIENT_INTEGRATION
 #include "mwmp/ClientSession.hpp"
+#include <components/openmw-mp/Version.hpp>
 #endif
 
 #include <boost/program_options/variables_map.hpp>
@@ -60,6 +61,9 @@ bool parseOptions(int argc, char** argv, OMW::Engine& engine, Files::Configurati
 
     if (variables.count("version"))
     {
+#ifdef MT_CLIENT_INTEGRATION
+        Debug::getRawStdout() << OMWMP_NAME " " OMWMP_VERSION " | Protocol " << TES3MP_PROTO_VERSION << '\n';
+#endif
         Debug::getRawStdout() << Version::getOpenmwVersionDescription() << std::endl;
         return false;
     }

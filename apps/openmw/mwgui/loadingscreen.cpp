@@ -4,6 +4,7 @@
 #endif
 
 #include <array>
+#include <limits>
 
 #include <osgViewer/Viewer>
 
@@ -238,7 +239,7 @@ namespace MWGui
 
     void LoadingScreen::setProgressRange(size_t range)
     {
-        mProgressBar->setScrollRange(range + 1);
+        mProgressBar->setScrollRange(range == std::numeric_limits<size_t>::max() ? range : range + 1);
         mProgressBar->setScrollPosition(0);
         mProgressBar->setTrackSize(0);
         mProgress = 0;
@@ -246,11 +247,14 @@ namespace MWGui
 
     void LoadingScreen::setProgress(size_t value)
     {
-        // skip expensive update if there isn't enough visible progress
-        if (mProgressBar->getWidth() <= 0
-            || value - mProgress < mProgressBar->getScrollRange() / mProgressBar->getWidth())
+        const auto range = mProgressBar->getScrollRange();
+        if (range == 0 || mProgressBar->getWidth() <= 0)
             return;
-        value = std::min(value, mProgressBar->getScrollRange() - 1);
+        value = std::min(value, range - 1);
+        // A reset or backward update must not underflow an unsigned delta.
+        if (value >= mProgress && value != range - 1
+            && value - mProgress < range / static_cast<size_t>(mProgressBar->getWidth()))
+            return;
         mProgress = value;
         mProgressBar->setScrollPosition(0);
         mProgressBar->setTrackSize(
@@ -261,8 +265,11 @@ namespace MWGui
     void LoadingScreen::increaseProgress(size_t increase)
     {
         mProgressBar->setScrollPosition(0);
-        size_t value = mProgress + increase;
-        value = std::min(value, mProgressBar->getScrollRange() - 1);
+        const auto range = mProgressBar->getScrollRange();
+        if (range == 0)
+            return;
+        const size_t current = std::min(mProgress, range - 1);
+        const size_t value = current + std::min(increase, range - 1 - current);
         mProgress = value;
         mProgressBar->setTrackSize(
             static_cast<int>(value / (float)(mProgressBar->getScrollRange()) * mProgressBar->getLineSize()));

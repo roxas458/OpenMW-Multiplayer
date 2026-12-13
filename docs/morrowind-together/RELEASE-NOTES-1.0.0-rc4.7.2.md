@@ -1,0 +1,5 @@
+# OpenMW Multiplayer 1.0.0 RC4.7.2 — Comprehensive Stability & First OMWMP Build
+
+Validation requested; build result pending. Client and server now expose the same public version and protocol. Package verification rejects ambiguous server binary paths and stale legacy executable names. The launcher smoke test checks the original OpenMW Qt icon. Windows validation additionally inspects the native executable icon groups against their checked-in ICO files. Loading progress handles backward and saturating updates without unsigned underflow or overflow; menu video stop flag is atomic. Original OpenMW client and launcher branding remains in place. Dedicated server uses the network-badged original icon.
+
+Protocol 61 and MTW v13 unchanged. Existing configuration and journal filenames retained. Use a clean package, matching client and server, and back up existing saves. Automated testing uses the upstream example suite rather than proprietary Morrowind game data. Real two-player campaign, mod compatibility, visual inspection and migration of a player's existing world still require manual testing. No stable release publication.

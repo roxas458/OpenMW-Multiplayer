@@ -1,6 +1,7 @@
 #ifndef OPENMW_GAME_MWGUI_MAINMENU_H
 #define OPENMW_GAME_MWGUI_MAINMENU_H
 
+#include <atomic>
 #include <memory>
 #include <optional>
 #include <thread>
@@ -28,7 +29,7 @@ namespace MWGui
         MyGUI::ImageBox* mVideoBackground;
         VideoWidget* mVideo;
         std::thread mThread;
-        bool mRunning;
+        std::atomic_bool mRunning;
 
         void run();
 

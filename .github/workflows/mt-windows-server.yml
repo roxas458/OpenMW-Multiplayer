@@ -1,4 +1,4 @@
-name: OpenMW Multiplayer - 1.0.0-rc4.7.1 Windows multiplayer validation
+name: OpenMW Multiplayer - 1.0.0-rc4.7.2 Windows multiplayer validation
 on:
   workflow_dispatch:
   push:
@@ -185,6 +185,12 @@ jobs:
         $deps = "$pwd/deps/vcpkg-x64-windows-2022-${{ env.VCPKG_TAG }}/installed/x64-windows"
         ./tools/morrowind-together/release/package.ps1 -BuildDir build-server -DependencyDir $deps -OutputDir release-output -QtDir "$pwd/deps/Qt/${{ env.QT_VER }}/msvc2019_64"
 
+    - name: Verify original OpenMW and network-badged server icon resources
+      shell: pwsh
+      run: |
+        python tools/morrowind-together/runtime/verify_icons.py --package "$env:MT_PACKAGE_TEST_DIR"
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
     - name: Validate packaged local profile utility
       shell: pwsh
       run: |
@@ -309,8 +315,8 @@ jobs:
       if: success()
       uses: actions/upload-artifact@v4
       with:
-        name: OMWMP-1.0.0-rc4.7.1-Windows-x64
-        path: release-output/OMWMP-1.0.0-rc4.7.1-Windows-x64/
+        name: OMWMP-1.0.0-rc4.7.2-Windows-x64
+        path: release-output/OMWMP-1.0.0-rc4.7.2-Windows-x64/
         if-no-files-found: error
         include-hidden-files: true
 

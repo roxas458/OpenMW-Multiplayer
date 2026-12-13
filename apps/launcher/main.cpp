@@ -148,6 +148,10 @@ int main(int argc, char* argv[])
     if (argc == 2 && std::string_view(argv[1]) == "--mt-launcher-self-test")
     {
         QApplication app(argc, argv);
+        const auto icon = Launcher::Multiplayer::omwmpIcon();
+        if (icon.isNull() || icon.pixmap(32, 32).isNull())
+            return 15;
+        QApplication::setWindowIcon(icon);
         return Launcher::Multiplayer::selfTest();
     }
 #endif
