@@ -17,7 +17,6 @@ namespace mwmp
         std::set<std::pair<std::int32_t, std::uint32_t>> ids;
         for (const auto& actor : value.actors)
             if (!validNpcState(actor) || !npcPositionInCell(value.cell, actor.position)
-                || (actor.contentFile == -1 && value.cell.kind != CellKind::Interior)
                 || !ids.emplace(actor.contentFile, actor.reference).second) return false;
         return true;
     }
