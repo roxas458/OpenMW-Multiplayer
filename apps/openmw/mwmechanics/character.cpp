@@ -1965,6 +1965,11 @@ namespace MWMechanics
 
     bool CharacterController::isMtNpcRemote() const
     {
+        // A transient NPC must not fall through to ordinary AI merely
+        // because its animation lease expired. Only explicit restoration
+        // authority can activate the native controller.
+        if (!mPtr.isEmpty() && mPtr.getRefData().isMtObjectReplica())
+            return !mPtr.getRefData().hasMtDynamicNpcAuthority();
         return std::chrono::steady_clock::now() < mMtMotionExpires;
     }
 
