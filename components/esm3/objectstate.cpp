@@ -48,6 +48,14 @@ namespace ESM
         // FIXME: assuming "false" as default would make more sense, but also break compatibility with older save files
         mHasCustomState = true;
         esm.getHNOT(mHasCustomState, "HCUS");
+        mMtNpcIdentity = {};
+        if (mVersion > MaxOldMtNpcIdentityFormatVersion)
+        {
+            esm.getHNOT(mMtNpcIdentity.id, "MNID");
+            if (mMtNpcIdentity.id)
+                mMtNpcIdentity.world = esm.getHNOString("MNWS");
+            if (mRef.mRefNum.hasContentFile() || !mMtNpcIdentity.valid()) mMtNpcIdentity = {};
+        }
     }
 
     void ObjectState::save(ESMWriter& esm, bool inInventory) const
@@ -77,6 +85,11 @@ namespace ESM
 
         if (!mHasCustomState)
             esm.writeHNT("HCUS", false);
+        if (!inInventory && !mRef.mRefNum.hasContentFile() && mMtNpcIdentity.valid())
+        {
+            esm.writeHNT("MNID", mMtNpcIdentity.id);
+            esm.writeHNString("MNWS", mMtNpcIdentity.world);
+        }
     }
 
     void ObjectState::blank()
@@ -90,6 +103,7 @@ namespace ESM
             mPosition.rot[i] = 0;
         }
         mFlags = 0;
+        mMtNpcIdentity = {};
         mHasCustomState = true;
     }
 
