@@ -15,6 +15,7 @@ namespace mwmp
         std::uint32_t id = 0;
         NpcInventoryEvidence value;
         std::uint32_t visit = 0, sequence = 0; // live only; disk records retain the v16 format
+        std::uint32_t appliedOffer = 0; // exact recovery observation acknowledged by resulting evidence
     };
     struct DynamicNpcInventoryOffer
     {
@@ -47,20 +48,22 @@ namespace mwmp
     inline bool writeDynamicInventory(RakNet::BitStream& out, RakNet::RakNetGUID sender,
         const DynamicNpcInventory& v, bool disk = false)
     {
-        if (!validDynamicInventory(v) || (disk ? v.id != v.value.reference : !v.visit || !v.sequence)) return false;
+        if (!validDynamicInventory(v) || (disk ? v.id != v.value.reference : !v.visit || !v.sequence
+            || v.appliedOffer >= v.sequence)) return false;
         out.Write(static_cast<unsigned char>(disk ? ID_MT_PLAYER_INVENTORY : ID_MT_NPC_SNAPSHOT));
         out.Write(sender);
         if (!disk) out.Write(dynamicNpcRecoveryMarker);
         out.Write(dynamicNpcInventorySubtype);
         out.Write(v.id);
-        if (!disk) { out.Write(v.visit); out.Write(v.sequence); }
+        if (!disk) { out.Write(v.visit); out.Write(v.sequence); out.Write(v.appliedOffer); }
         return writeNpcInventoryPayload(out, v.value, true)
             && out.GetNumberOfBytesUsed() <= maxNpcInventoryRecordBytes;
     }
     inline bool readDynamicInventory(RakNet::BitStream& in, DynamicNpcInventory& result, bool disk = false)
     {
         DynamicNpcInventory v;
-        if (!in.Read(v.id) || (!disk && (!in.Read(v.visit) || !in.Read(v.sequence) || !v.visit || !v.sequence))
+        if (!in.Read(v.id) || (!disk && (!in.Read(v.visit) || !in.Read(v.sequence) || !in.Read(v.appliedOffer)
+            || !v.visit || !v.sequence || v.appliedOffer >= v.sequence))
             || !readNpcInventoryPayload(in, v.value, true)
             || in.GetNumberOfUnreadBits() || !validDynamicInventory(v)) return false;
         result = std::move(v);
@@ -79,6 +82,12 @@ namespace mwmp
     {
         return offer.id == sent.id && offer.visit && offer.visit == sent.visit
             && offer.sequence && offer.sequence == sent.sequence && offer.value.expected == sent.value;
+    }
+    inline bool dynamicInventoryCommitMatches(const DynamicNpcInventoryOffer& offer, const DynamicNpcInventory& actual)
+    {
+        return offer.id == actual.id && offer.visit && offer.visit == actual.visit
+            && offer.sequence && offer.sequence == actual.appliedOffer
+            && actual.sequence > offer.sequence && offer.value.target == actual.value;
     }
     inline bool writeDynamicInventoryOffer(RakNet::BitStream& out, RakNet::RakNetGUID server,
         const DynamicNpcInventoryOffer& v)
