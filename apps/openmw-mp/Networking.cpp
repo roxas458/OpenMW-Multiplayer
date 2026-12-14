@@ -443,6 +443,23 @@ void Networking::processPreviewSnapshot(RakNet::Packet* packet)
     }
     const bool newVisit = joined || value.cell != existing->second.value.cell;
     previewPlayers.insert_or_assign(packet->guid, SnapshotEntry{value, now});
+    if (newVisit) sentDynamicNpcRecovery.erase(packet->guid);
+    // Only authenticated, replay-ready participants may receive archived
+    // identities. Cache the last roster to avoid retransmitting unchanged data.
+    if (worldRecovered && !worldStoragePath.empty() && value.cell.kind == CellKind::Interior
+        && authorityParticipant(packet->guid, now))
+    {
+        auto recovery = dynamicNpcRegistry.recoveryBatch(value.cell);
+        const auto previous = sentDynamicNpcRecovery.find(packet->guid);
+        if (previous == sentDynamicNpcRecovery.end() || previous->second.cell != recovery.cell
+            || previous->second.actors != recovery.actors)
+        {
+            RakNet::BitStream archive;
+            if (writeDynamicNpcRecovery(archive, peer->GetMyGUID(), recovery)
+                && peer->Send(&archive, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, packet->guid, false))
+                sentDynamicNpcRecovery.insert_or_assign(packet->guid, std::move(recovery));
+        }
+    }
     if (newVisit)
         if (const auto* progress = cellProgress.visit(value.cell)) broadcastCellProgress(*progress);
     regionalWeather.releaseOwner(packet->guid.g, value.cell, [this](const auto& weather) { broadcastRegionWeather(weather); });
@@ -903,6 +920,7 @@ void Networking::processNpcSnapshot(RakNet::Packet* packet)
     const auto payloadOffset = input.GetReadOffset();
     std::uint32_t sequence{};
     if (!input.Read(sequence)) return;
+    if (sequence == dynamicNpcRecoveryMarker) return; // Server-only envelope.
     if (sequence == npcInventoryEvidenceMarker)
     {
         processNpcInventoryEvidence(packet);
@@ -1540,6 +1558,7 @@ void Networking::removePreviewSnapshot(RakNet::RakNetGUID guid)
     authorityConflictAt.erase(guid);
     previewNpcSequences.erase(guid);
     dynamicNpcRegistry.release(guid.g);
+    sentDynamicNpcRecovery.erase(guid);
     npcCombatRequests.erase(guid);
     std::erase_if(npcCombatHandoffs, [&](const auto& entry) {
         return entry.second.owner == guid || (!entry.second.confirmed && entry.second.claim.previousOwner == guid.g);
