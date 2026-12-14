@@ -2,6 +2,10 @@
 
 Formerly Morrowind Together. The following entries are historical checkpoints. Current status is tracked in the root README.
 
+## RC4.8.2 — Experimental native dynamic NPC reconstruction
+
+Permanent archived NPC IDs are now sent in a server-only recovery subtype scoped to a confirmed replay and cell visit. The client maintains separate transient native replicas, defers to existing native/live actors, and clears replicas at cell/session boundaries. Full authoritative restoration, generated exterior actors and mod runtime validation remain pending. MTW v14 and protocol 61 are unchanged; build not yet verified.
+
 ## RC4.8.1 — Persistent dynamic entity foundation
 
 Server-side disk-only generated NPC IDs, bounded archive, presence tracking and same-session interior movement. MTW v14 reads previous supported versions. Native NPC and item replica markers are propagated before scene insertion to avoid local script auto-start; exact-cell validation added. No automatic native restore or client ID handshake yet. Regression tests added; build pending.
