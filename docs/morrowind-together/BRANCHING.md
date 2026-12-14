@@ -1,7 +1,7 @@
 # OpenMW Multiplayer branch policy
 
 Active development: main only. All new RC changes are committed directly to main.
-Current development candidate: RC4.8.7 portable AI and inventory recovery (not built), protocol 66, archive v17.
+Current development candidate: RC4.8.8 targeted AI and migration foundation (not built), protocol 67, archive v18.
 Last verified candidate: RC4.7.2, commit dedcbf47c7a24ee9487317ac64832460899d1a7f.
 Windows validation: https://github.com/roxas458/OpenMW-Multiplayer/actions/runs/49134529432
 
