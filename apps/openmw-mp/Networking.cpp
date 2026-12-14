@@ -944,17 +944,22 @@ void Networking::processDynamicNpcAdoption(RakNet::Packet* packet, RakNet::BitSt
         || visit == dynamicNpcVisits.end() || request.visit != visit->second
         || offered == sentDynamicNpcRecovery.end() || lease == previewNpcs.end()
         || !npcLeaseFresh(lease->second.received, now) || npcCombatHandoffs.contains(request.cell)) return;
-    if (!dynamicNpcRegistry.reserveAdoption(packet->guid.g, request, offered->second, lease->second.value, now)) return;
     const auto savedAi = dynamicNpcAi.find(request.id);
-    if (savedAi != dynamicNpcAi.end())
+    // Do not activate a follower with an unresolved or differently owned target.
+    if (savedAi != dynamicNpcAi.end() && savedAi->second.cell == request.cell)
     {
-        auto checkpoint = savedAi->second;
-        if (checkpoint.cell == request.cell && dynamicAiTargetsMatch(checkpoint, dynamicNpcRegistry.records, true))
-        {
-            RakNet::BitStream ai;
-            if (!writeDynamicAi(ai, peer->GetMyGUID(), {checkpoint, request.visit, request.id, request.nativeRef}, true)
-                || !peer->Send(&ai, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, packet->guid, false)) return;
-        }
+        if (!dynamicAiTargetsMatch(savedAi->second, dynamicNpcRegistry.records, true)) return;
+        const auto bindings = dynamicNpcRegistry.bindingsFor(packet->guid.g, lease->second.value);
+        for (const auto& p : savedAi->second.packages)
+            if (targetedDynamicAi(p) && std::none_of(bindings.ids.begin(), bindings.ids.end(),
+                [&](const auto& entry) { return entry.second == p.targetId; })) return;
+    }
+    if (!dynamicNpcRegistry.reserveAdoption(packet->guid.g, request, offered->second, lease->second.value, now)) return;
+    if (savedAi != dynamicNpcAi.end() && savedAi->second.cell == request.cell)
+    {
+        RakNet::BitStream ai;
+        if (!writeDynamicAi(ai, peer->GetMyGUID(), {savedAi->second, request.visit, request.id, request.nativeRef}, true)
+            || !peer->Send(&ai, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, packet->guid, false)) return;
     }
     RakNet::BitStream grant;
     if (writeDynamicNpcAdoption(grant, peer->GetMyGUID(), request, true))
@@ -1071,6 +1076,16 @@ void Networking::processNpcSnapshot(RakNet::Packet* packet)
         worldStorageDirty |= observePersistentNpcs(persistentNpcs, value);
         worldStorageDirty |= dynamicNpcRegistry.observe(packet->guid.g, value, now, savedHints, worldStorageIdentity);
         auto bindings = dynamicNpcRegistry.bindingsFor(packet->guid.g, value, savedHints, worldStorageIdentity);
+        for (const auto& [ref, id] : bindings.ids)
+        {
+            const auto savedAi = dynamicNpcAi.find(id);
+            if (savedAi == dynamicNpcAi.end() || savedAi->second.cell == value.cell) continue;
+            const auto record = dynamicNpcRegistry.records.find(id);
+            if (record == dynamicNpcRegistry.records.end()
+                || !migrateDynamicAiCheckpoint(savedAi->second, record->second))
+                dynamicNpcAi.erase(savedAi);
+            worldStorageDirty = true;
+        }
         // Conflicting saved identities are not advertised as live generated
         // actors. Keep the static roster and mark this observation incomplete.
         if (std::erase_if(value.actors, [&](const auto& actor) {
