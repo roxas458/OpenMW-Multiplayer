@@ -1,7 +1,7 @@
 # OpenMW Multiplayer branch policy
 
 Active development: main only. All new RC changes are committed directly to main.
-Current development candidate: RC4.8.5 native identity and inventory checkpoints (not built), protocol 64, archive v16.
+Current development candidate: RC4.8.6 native save rebinding (not built), protocol 65, archive v16.
 Last verified candidate: RC4.7.2, commit dedcbf47c7a24ee9487317ac64832460899d1a7f.
 Windows validation: https://github.com/roxas458/OpenMW-Multiplayer/actions/runs/49134529432
 
