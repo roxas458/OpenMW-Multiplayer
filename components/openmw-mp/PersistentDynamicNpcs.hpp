@@ -4,10 +4,11 @@
 #include <limits>
 #include <algorithm>
 #include <set>
+#include <optional>
 
 namespace mwmp
 {
-    // Disk-only identity namespace, independent of the existing live wire
+    // Permanent identity namespace, independent of the existing live wire
     // reference. One record per ID, sequence == actor.reference == ID.
     // complete means last observed present; false means absent, NOT deleted.
     inline constexpr std::size_t maxDynamicNpcRecords = 2048;
@@ -15,7 +16,7 @@ namespace mwmp
 
     inline bool validDynamicNpcRecord(const NpcBatch& record)
     {
-        if (record.sequence < 2 || record.cell.kind != CellKind::Interior
+        if (record.sequence < 2 || record.cell.kind == CellKind::Unavailable
             || record.actors.size() != 1 || !validNpcBatch(record)) return false;
         const auto& actor = record.actors.front();
         return actor.contentFile == -1 && actor.reference == record.sequence
@@ -31,7 +32,7 @@ namespace mwmp
     static_assert(dynamicNpcRecoverySubtype > static_cast<unsigned>(CellKind::Exterior));
     inline bool validDynamicNpcRecovery(const NpcBatch& batch)
     {
-        if (batch.sequence != 1 || !batch.complete || batch.cell.kind != CellKind::Interior
+        if (batch.sequence != 1 || !batch.complete || batch.cell.kind == CellKind::Unavailable
             || !validNpcBatch(batch)) return false;
         for (const auto& actor : batch.actors)
             if (actor.statistics.dead || !validDynamicNpcRecord(NpcBatch{actor.reference, batch.cell, {actor}, true}))
@@ -85,7 +86,7 @@ namespace mwmp
         NpcBatch recoveryBatch(const PlayerCell& cell) const
         {
             NpcBatch batch{1, cell, {}, true};
-            if (cell.kind != CellKind::Interior || !validCell(cell)) return batch;
+            if (cell.kind == CellKind::Unavailable || !validCell(cell)) return batch;
             std::set<std::uint32_t> bound;
             for (const auto& [source, id] : mBindings) bound.insert(id);
             for (const auto& [id, record] : records)
@@ -102,9 +103,17 @@ namespace mwmp
             return batch;
         }
 
+        // Exact session-local bindings only; never infer identity from a base ID.
+        std::optional<std::uint32_t> boundId(RemotePlayerId owner, std::uint32_t localReference) const
+        {
+            const auto it = mBindings.find({owner, localReference});
+            if (it == mBindings.end()) return std::nullopt;
+            return it->second;
+        }
+
         bool observe(RemotePlayerId owner, const NpcBatch& batch)
         {
-            if (!owner || batch.cell.kind != CellKind::Interior || !validNpcBatch(batch)) return false;
+            if (!owner || !validNpcBatch(batch)) return false;
             bool changed = false;
             // Index once per observation rather than scanning every binding
             // for every actor. No base-ID matching is used to adopt old IDs.
