@@ -10,14 +10,14 @@ namespace mwmp
     // OpenMW registers item Ptrs in WorldModel and a shallow replacement would
     // invalidate references. Reconcile native quantities and equipment instead.
     inline bool applyNativeNpcInventoryRecovery(const MWWorld::Ptr& ptr, const PlayerCell& cell,
-        const NpcState& actor, const NpcInventoryRecoveryOffer& offer)
+        const NpcState& actor, const NpcInventoryRecoveryOffer& offer, bool generated = false)
     {
         if (ptr.isEmpty() || !ptr.isInCell() || captureCell(*ptr.getCell()->getCell()) != cell
             || !ptr.getRefData().isEnabled() || !ptr.getClass().getScript(ptr).empty()
             || ptr.getRefData().getLuaScripts()) return false;
-        const auto before = captureNpcInventoryEvidence(ptr, cell, actor);
+        const auto before = captureNpcInventoryEvidence(ptr, cell, actor, generated);
         if (!before || *before != offer.expected) return false;
-        const auto plan = planNpcInventoryRecovery(*before, offer.target);
+        const auto plan = planNpcInventoryRecovery(*before, offer.target, generated);
         if (!plan || !npcInventoryRecoveryWithoutGrants(*plan)) return false;
         if (plan->delta.empty() && !plan->equipmentChanged) return true;
         auto& store = ptr.getClass().getContainerStore(ptr);
@@ -47,9 +47,9 @@ namespace mwmp
         if (!preflight(*before) || !preflight(offer.target)) return false;
 
         const auto reconcile = [&](const NpcInventoryEvidence& desired) {
-            const auto observed = captureNpcInventoryEvidence(ptr, cell, actor);
+            const auto observed = captureNpcInventoryEvidence(ptr, cell, actor, generated);
             if (!observed) return false;
-            const auto delta = planNpcInventoryRecovery(*observed, desired);
+            const auto delta = planNpcInventoryRecovery(*observed, desired, generated);
             if (!delta) return false;
             if (delta->delta.empty() && !delta->equipmentChanged) return true;
             if (inv) inv->unequipAll();
@@ -73,9 +73,9 @@ namespace mwmp
                     inv->equip(slot, item);
                 }
             }
-            const auto after = captureNpcInventoryEvidence(ptr, cell, actor);
+            const auto after = captureNpcInventoryEvidence(ptr, cell, actor, generated);
             if (!after) return false;
-            const auto remaining = planNpcInventoryRecovery(*after, desired);
+            const auto remaining = planNpcInventoryRecovery(*after, desired, generated);
             return remaining && remaining->delta.empty() && !remaining->equipmentChanged;
         };
         try
