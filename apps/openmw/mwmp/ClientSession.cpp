@@ -154,6 +154,7 @@ struct mwmp::ClientSession::Impl
     std::map<PlayerCell, DynamicNpcBindings> dynamicNpcBindings;
     std::map<std::uint32_t, DynamicNpcInventoryOffer> dynamicInventoryOffers;
     std::map<std::uint32_t, DynamicNpcInventory> dynamicInventorySent;
+    std::map<std::uint32_t, DynamicNpcInventoryOffer> dynamicInventoryApplying;
     std::uint32_t dynamicNpcVisitSequence = 0;
     std::uint32_t dynamicInventorySequence = 0;
     std::uint32_t dynamicAiSequence = 0;
@@ -258,7 +259,7 @@ void mwmp::ClientSession::disconnect()
     mImpl->dynamicInventorySequence = 0;
     mImpl->dynamicAiSequence = 0;
     mImpl->dynamicAiRecovery.clear();
-    mImpl->dynamicNpcBindings.clear(); mImpl->dynamicNpcAdoptions.clear(); mImpl->dynamicInventoryOffers.clear(); mImpl->dynamicInventorySent.clear();
+    mImpl->dynamicNpcBindings.clear(); mImpl->dynamicNpcAdoptions.clear(); mImpl->dynamicInventoryOffers.clear(); mImpl->dynamicInventorySent.clear(); mImpl->dynamicInventoryApplying.clear();
     mImpl->sentNpcInventories.clear(); mImpl->sharedCorpseInventories.clear(); mImpl->npcInventoryOffers.clear(); mImpl->attemptedNpcInventories.clear();
     mImpl->npcBinding = {};
     mImpl->npcApplied = 0;
@@ -494,7 +495,7 @@ bool mwmp::ClientSession::publishSnapshot(const PlayerCell& cell, const std::arr
             mImpl->lastJournalSend = {};
         mImpl->sharedCorpseInventories.clear();
         mImpl->dynamicNpcRecovery.reset();
-        mImpl->dynamicNpcBindings.clear(); mImpl->dynamicNpcAdoptions.clear(); mImpl->dynamicInventoryOffers.clear(); mImpl->dynamicInventorySent.clear();
+        mImpl->dynamicNpcBindings.clear(); mImpl->dynamicNpcAdoptions.clear(); mImpl->dynamicInventoryOffers.clear(); mImpl->dynamicInventorySent.clear(); mImpl->dynamicInventoryApplying.clear();
         mImpl->dynamicAiRecovery.clear();
         mImpl->dynamicNpcVisitSequence = mImpl->sequence;
         mImpl->publishedCell = cell;
@@ -806,12 +807,17 @@ bool mwmp::ClientSession::publishDynamicNpcInventory(const NpcInventoryEvidence&
     RakNet::BitStream out;
     if (!mImpl->dynamicInventorySent.contains(*id) && mImpl->dynamicInventorySent.size() >= maxNpcStates) return false;
     const auto sequence = mImpl->dynamicInventorySequence + 1;
-    const DynamicNpcInventory sent{*id, evidence, mImpl->dynamicNpcVisitSequence, sequence};
+    DynamicNpcInventory sent{*id, evidence, mImpl->dynamicNpcVisitSequence, sequence};
+    const auto applying = mImpl->dynamicInventoryApplying.find(*id);
+    if (applying != mImpl->dynamicInventoryApplying.end()
+        && applying->second.visit == sent.visit && applying->second.value.target == evidence)
+        sent.appliedOffer = applying->second.sequence;
     if (!writeDynamicInventory(out, mImpl->peer->GetMyGUID(), sent)
         || !mImpl->peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, mImpl->server, false))
         return false;
     mImpl->dynamicInventorySequence = sequence;
     mImpl->dynamicInventorySent.insert_or_assign(*id, sent);
+    mImpl->dynamicInventoryApplying.erase(*id);
     mImpl->dynamicInventoryOffers.erase(*id);
     return true;
 }
@@ -829,11 +835,12 @@ std::optional<mwmp::NpcInventoryRecoveryOffer> mwmp::ClientSession::takeDynamicN
     if (sent == mImpl->dynamicInventorySent.end() || !dynamicInventoryOfferMatches(transaction, sent->second)
         || transaction.visit != mImpl->dynamicNpcVisitSequence || transaction.value.expected != observed)
         return std::nullopt;
-    auto offer = std::move(transaction.value);
+    auto offer = transaction.value;
     // Consume this exact observation even if native preflight later fails.
     mImpl->dynamicInventorySent.erase(sent);
     const auto plan = planNpcInventoryRecovery(observed, offer.target, true);
     if (!plan || !npcInventoryRecoveryWithoutGrants(*plan)) return std::nullopt;
+    mImpl->dynamicInventoryApplying.insert_or_assign(*id, std::move(transaction));
     return offer;
 }
 
