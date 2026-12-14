@@ -1,0 +1,99 @@
+#pragma once
+#include <components/openmw-mp/PersistentDynamicNpcs.hpp>
+#include <components/openmw-mp/PersistentNpcInventory.hpp>
+
+namespace mwmp
+{
+    // Generated IDs have a separate namespace and never enter static NPC
+    // inventory or loot receipts. On disk reference is the permanent ID;
+    // on the wire reference is the authenticated publisher's native RefNum.
+    inline constexpr std::uint8_t dynamicNpcInventorySubtype = 251;
+    inline constexpr std::uint8_t dynamicNpcInventoryOfferSubtype = 250;
+    using PersistentDynamicInventories = std::map<std::uint32_t, NpcInventoryEvidence>;
+    struct DynamicNpcInventory
+    {
+        std::uint32_t id = 0;
+        NpcInventoryEvidence value;
+    };
+    struct DynamicNpcInventoryOffer
+    {
+        std::uint32_t id = 0;
+        NpcInventoryRecoveryOffer value;
+    };
+
+    inline bool validDynamicInventory(const DynamicNpcInventory& v)
+    {
+        return v.id >= 2 && validNpcInventoryEvidence(v.value, true);
+    }
+    inline bool dynamicInventoryBelongs(const NpcInventoryEvidence& v, const NpcBatch& record)
+    {
+        return validNpcInventoryEvidence(v, true) && validDynamicNpcRecord(record)
+            && canonicalCellId(v.base) == canonicalCellId(record.actors.front().baseId);
+    }
+    inline bool validDynamicInventoryArchive(const PersistentDynamicInventories& inventories,
+        const PersistentDynamicNpcs& records)
+    {
+        if (inventories.size() > maxDynamicNpcRecords) return false;
+        for (const auto& [id, value] : inventories)
+        {
+            const auto record = records.find(id);
+            if (value.reference != id || record == records.end()
+                || !dynamicInventoryBelongs(value, record->second)) return false;
+        }
+        return true;
+    }
+    inline bool writeDynamicInventory(RakNet::BitStream& out, RakNet::RakNetGUID sender,
+        const DynamicNpcInventory& v, bool disk = false)
+    {
+        if (!validDynamicInventory(v) || (disk && v.id != v.value.reference)) return false;
+        out.Write(static_cast<unsigned char>(disk ? ID_MT_PLAYER_INVENTORY : ID_MT_NPC_SNAPSHOT));
+        out.Write(sender);
+        if (!disk) out.Write(dynamicNpcRecoveryMarker);
+        out.Write(dynamicNpcInventorySubtype);
+        out.Write(v.id);
+        return writeNpcInventoryPayload(out, v.value, true)
+            && out.GetNumberOfBytesUsed() <= maxNpcInventoryRecordBytes;
+    }
+    inline bool readDynamicInventory(RakNet::BitStream& in, DynamicNpcInventory& result)
+    {
+        DynamicNpcInventory v;
+        if (!in.Read(v.id) || !readNpcInventoryPayload(in, v.value, true)
+            || in.GetNumberOfUnreadBits() || !validDynamicInventory(v)) return false;
+        result = std::move(v);
+        return true;
+    }
+    inline bool writeDynamicInventoryOffer(RakNet::BitStream& out, RakNet::RakNetGUID server,
+        const DynamicNpcInventoryOffer& v)
+    {
+        if (v.id < 2 || !planNpcInventoryRecovery(v.value.expected, v.value.target, true)) return false;
+        out.Write(static_cast<unsigned char>(ID_MT_NPC_SNAPSHOT)); out.Write(server);
+        out.Write(dynamicNpcRecoveryMarker); out.Write(dynamicNpcInventoryOfferSubtype); out.Write(v.id);
+        return writeNpcInventoryPayload(out, v.value.expected, true)
+            && writeNpcInventoryPayload(out, v.value.target, true)
+            && out.GetNumberOfBytesUsed() <= maxNpcInventoryOfferBytes;
+    }
+    inline bool readDynamicInventoryOffer(RakNet::BitStream& in, DynamicNpcInventoryOffer& result)
+    {
+        DynamicNpcInventoryOffer v;
+        if (!in.Read(v.id) || v.id < 2 || !readNpcInventoryPayload(in, v.value.expected, true)
+            || !readNpcInventoryPayload(in, v.value.target, true) || in.GetNumberOfUnreadBits()
+            || !planNpcInventoryRecovery(v.value.expected, v.value.target, true)) return false;
+        result = std::move(v);
+        return true;
+    }
+
+    // Return a target in the *current* native namespace. Retain the checkpoint
+    // across cell changes; its location is historical evidence, not identity.
+    inline std::optional<NpcInventoryEvidence> dynamicInventoryTarget(const NpcInventoryEvidence& saved,
+        const NpcInventoryEvidence& observed, std::uint32_t id)
+    {
+        if (id < 2 || saved.reference != id || !validNpcInventoryEvidence(saved, true)
+            || !validNpcInventoryEvidence(observed, true)
+            || canonicalCellId(saved.base) != canonicalCellId(observed.base)) return std::nullopt;
+        auto target = saved;
+        target.reference = observed.reference;
+        target.cell = observed.cell;
+        if (!planNpcInventoryRecovery(observed, target, true)) return std::nullopt;
+        return target;
+    }
+}
