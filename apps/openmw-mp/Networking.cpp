@@ -917,6 +917,12 @@ void Networking::expireNpcAuthority(std::chrono::steady_clock::time_point now)
             && lease != previewNpcs.end() && npcLeaseFresh(lease->second.received, now)
             && authorityParticipant(guid, now);
     });
+    dynamicNpcRegistry.expireNativeBindings(now, [&](RemotePlayerId owner, const PlayerCell& cell) {
+        const RakNet::RakNetGUID guid(owner);
+        const auto lease = previewNpcs.find({guid, cell});
+        return lease != previewNpcs.end() && npcLeaseFresh(lease->second.received, now)
+            && authorityParticipant(guid, now);
+    });
     std::erase_if(dynamicInventoryConfirmed, [&](const auto& entry) {
         const auto& [owner, ref] = entry.second;
         return dynamicNpcRegistry.boundId(owner, ref) != entry.first;
@@ -949,11 +955,13 @@ void Networking::processNpcSnapshot(RakNet::Packet* packet)
     auto* player = Players::getPlayer(packet->guid);
     const auto participant = previewPlayers.find(packet->guid);
     if (!player || !player->isHandshaked() || participant == previewPlayers.end()
-        || packet->length > maxNpcPacketBytes) return;
+        || packet->length > maxDynamicNpcSavedRosterBytes) return;
     RakNet::BitStream input(packet->data, packet->length, false);
     unsigned char id{};
     RakNet::RakNetGUID claimed;
     NpcBatch value;
+    DynamicNpcSavedHints savedHints;
+    bool savedRoster = false;
     if (!input.Read(id) || id != ID_MT_NPC_SNAPSHOT || !input.Read(claimed)
         || claimed != packet->guid) return;
     const auto payloadOffset = input.GetReadOffset();
@@ -965,21 +973,27 @@ void Networking::processNpcSnapshot(RakNet::Packet* packet)
         if (!input.Read(subtype) || subtype == dynamicNpcRecoverySubtype
             || subtype == dynamicNpcBindingSubtype || subtype == dynamicNpcAdoptionGrantSubtype
             || subtype == dynamicNpcInventoryOfferSubtype) return;
-        if (subtype == dynamicNpcInventorySubtype)
+        if (subtype == dynamicNpcSavedRosterSubtype)
         {
-            processDynamicInventory(packet, input);
+            if (worldStoragePath.empty() || !readDynamicNpcSavedRoster(input, packet->guid, value, savedHints)) return;
+            savedRoster = true;
+        }
+        else
+        {
+            if (subtype == dynamicNpcInventorySubtype)
+                processDynamicInventory(packet, input);
+            else if (subtype == dynamicNpcAdoptionRequestSubtype)
+                processDynamicNpcAdoption(packet, input);
+            else processNpcInventoryEvidence(packet);
             return;
         }
-        if (subtype == dynamicNpcAdoptionRequestSubtype)
-        {
-            processDynamicNpcAdoption(packet, input);
-            return;
-        }
-        processNpcInventoryEvidence(packet);
-        return;
     }
-    input.SetReadOffset(payloadOffset);
-    if (!readNpcBatch(input, value) || !npcCellInScope(participant->second.value.cell, value.cell)) return;
+    if (!savedRoster)
+    {
+        input.SetReadOffset(payloadOffset);
+        if (packet->length > maxNpcPacketBytes || !readNpcBatch(input, value)) return;
+    }
+    if (!npcCellInScope(participant->second.value.cell, value.cell)) return;
     // First valid publisher owns the cell while renewing its lease.
     const auto now = std::chrono::steady_clock::now();
     if (!authorityParticipant(packet->guid, now)) return;
@@ -1042,7 +1056,7 @@ void Networking::processNpcSnapshot(RakNet::Packet* packet)
     if (!worldStoragePath.empty())
     {
         worldStorageDirty |= observePersistentNpcs(persistentNpcs, value);
-        worldStorageDirty |= dynamicNpcRegistry.observe(packet->guid.g, value, now);
+        worldStorageDirty |= dynamicNpcRegistry.observe(packet->guid.g, value, now, savedHints, worldStorageIdentity);
         auto bindings = dynamicNpcRegistry.bindingsFor(packet->guid.g, value);
         bindings.worldIdentity = worldStorageIdentity;
         sendBindings = writeDynamicNpcBindings(ids, peer->GetMyGUID(), bindings);
