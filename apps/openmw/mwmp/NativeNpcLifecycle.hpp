@@ -48,9 +48,37 @@ namespace mwmp
         {
             if (!mReplicas.empty() && mCell != cell) clear(world);
         }
+        // Only the archive registry calls this. Keep pending candidates
+        // frozen; enable native AI after the exact server binding is echoed.
+        template<class Session>
+        void reconcileAdoptions(MWBase::World& world, Session& session, const PlayerCell& cell, bool enabled)
+        {
+            if (mCell != cell) return;
+            using State = typename Session::DynamicNpcLocalState;
+            for (auto it = mReplicas.begin(); it != mReplicas.end();)
+            {
+                const auto ptr = resolve(it->second);
+                if (ptr.isEmpty()) { it = mReplicas.erase(it); continue; }
+                const auto state = enabled && captureCell(*ptr.getCell()->getCell()) == cell
+                    ? session.dynamicNpcAdoptionState(cell, it->first, it->second.local.mIndex)
+                    : State::None;
+                if (state != State::None)
+                {
+                    ptr.getRefData().renewMtDynamicNpc(it->first, state == State::Active);
+                    ++it;
+                }
+                else if (ptr.getRefData().getMtDynamicNpcId())
+                {
+                    remove(world, it->second);
+                    it = mReplicas.erase(it);
+                }
+                else ++it;
+            }
+        }
+
         template<class Visitor>
         void update(MWBase::World& world, const MWWorld::Ptr& player, RemotePlayerId owner,
-            const NpcBatch& batch, Visitor&& visitor, bool recheckConflicts = false)
+            const NpcBatch& batch, Visitor&& visitor, bool recheckConflicts = false, bool retainAdopted = false)
         {
             if (player.isEmpty() || !player.isInCell() || batch.cell.kind == CellKind::Unavailable
                 || captureCell(*player.getCell()->getCell()) != batch.cell)
@@ -81,7 +109,11 @@ namespace mwmp
             };
             for (auto it = mReplicas.begin(); it != mReplicas.end();)
             {
-                if (removeGeneratedReplica(batch, it->first, it->second.base)
+                const auto managed = resolve(it->second);
+                const bool keepAdopted = retainAdopted && !managed.isEmpty()
+                    && managed.getRefData().isMtDynamicNpcPublishing()
+                    && managed.getRefData().getMtDynamicNpcId() == it->first;
+                if ((!keepAdopted && removeGeneratedReplica(batch, it->first, it->second.base))
                     || (recheckConflicts && conflicts(it->second.base)))
                 {
                     remove(world, it->second);
