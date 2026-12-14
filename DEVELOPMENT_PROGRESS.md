@@ -2,6 +2,10 @@
 
 Formerly Morrowind Together. The following entries are historical checkpoints. Current status is tracked in the root README.
 
+## RC4.8.7 — Portable AI and inventory recovery transactions
+
+Native Wander/Travel sequences are serialized, persisted in MTW v17, and restored on frozen experimental adoption candidates. Unsupported observations invalidate old checkpoints. Inventory recovery offers are correlated with exact visits and sequences. Protocol 66, save format 38 unchanged. Full seamless migration and item exchange remain pending. No automatic builds or tests executed.
+
 ## RC4.8.6 — Native save rebinding and lease migration foundation
 
 Saved native IDs are carried with their NPC roster and reconciled against an unowned checkpoint in the same world. Conflicting claims are rejected; stale native bindings expire and inventory observations are visit/sequence fenced. Protocol 65; MTW v16 and save format 38 unchanged. Full AI migration and item transactions remain pending. No automatic builds or tests executed.
