@@ -2,6 +2,10 @@
 
 Formerly Morrowind Together. The following entries are historical checkpoints. Current status is tracked in the root README.
 
+## RC4.8.5 — Native identity and generated inventory checkpoints
+
+Save format 38 adds world-scoped ID metadata to generated native NPCs, without granting authority. MTW v16 persists separate dynamic inventory records; matching bindings can reconcile supported equipment and excess stacks. Protocol 64. RC4.8.4 Windows validation passed (run 49328298194). No automatic build requested; new tests not executed.
+
 ## RC4.8.4 — Experimental authoritative dynamic restoration
 
 Server-authenticated adoption reservations allow frozen native candidates to publish; exact accepted bindings activate short native AI leases. Grants are runtime-only; native saves and loot/dialogue remain guarded. MTW v15 unchanged, protocol 63. RC4.8.3 Windows validation passed (run 49319244170). RC4.8.4 validation requested.
