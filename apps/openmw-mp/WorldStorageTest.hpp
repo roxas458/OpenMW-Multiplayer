@@ -807,6 +807,52 @@ namespace mwmp
         wrongCommit = committedInventory;
         ++wrongCommit.visit;
         requireWorldStorageTest(!dynamicInventoryCommitMatches(inventoryTransaction, wrongCommit));
+        // RC4.8.9: session targets must never be written to a durable archive.
+        auto playerFollowAi = followAi;
+        playerFollowAi.kind = DynamicAiKind::FollowPlayer;
+        playerFollowAi.targetId = 0;
+        playerFollowAi.targetBase = "player";
+        playerFollowAi.playerTarget = 42;
+        auto playerAiCheckpoint = aiCheckpoint;
+        playerAiCheckpoint.packages = {playerFollowAi};
+        requireWorldStorageTest(validDynamicAiCheckpoint(playerAiCheckpoint)
+            && sessionOnlyDynamicAi(playerAiCheckpoint.packages));
+        RakNet::BitStream playerAiPacket;
+        requireWorldStorageTest(writeDynamicAi(playerAiPacket, server, {playerAiCheckpoint, 7, 11, 900}));
+        unsigned char playerAiType{};
+        RakNet::RakNetGUID playerAiSender;
+        std::uint32_t playerAiMarker{};
+        std::uint8_t playerAiTag{};
+        DynamicAiMessage decodedPlayerAi;
+        requireWorldStorageTest(playerAiPacket.Read(playerAiType) && playerAiType == ID_MT_NPC_SNAPSHOT
+            && playerAiPacket.Read(playerAiSender) && playerAiSender == server
+            && playerAiPacket.Read(playerAiMarker) && playerAiMarker == dynamicNpcRecoveryMarker
+            && playerAiPacket.Read(playerAiTag) && playerAiTag == dynamicNpcAiObservationSubtype
+            && readDynamicAi(playerAiPacket, decodedPlayerAi) && decodedPlayerAi.state == playerAiCheckpoint);
+        auto playerAiWorld = aiWorld;
+        playerAiWorld.dynamicAi.insert_or_assign(*exteriorId, playerAiCheckpoint);
+        requireWorldStorageTest(!encodePersistentWorld(playerAiWorld, identity, bytes));
+        auto receiptWorld = targetAiWorld;
+        auto receiptResult = committedInventory.value;
+        receiptResult.reference = *exteriorId;
+        const DynamicNpcRecoveryReceipt recoveryReceipt{1, receiptResult};
+        receiptWorld.dynamicRecoveryReceipts.emplace(*exteriorId, recoveryReceipt);
+        requireWorldStorageTest(encodePersistentWorld(receiptWorld, identity, bytes)
+            && decodePersistentWorld(bytes, identity, loaded) == Status::Valid
+            && loaded.dynamicRecoveryReceipts.at(*exteriorId) == recoveryReceipt);
+        bytes[worldStorageMagic.size()] = 18;
+        bytes.resize(bytes.size() - 4);
+        storageU32(bytes, worldStorageChecksum(bytes, bytes.size()));
+        requireWorldStorageTest(decodePersistentWorld(bytes, identity, loaded) == Status::Invalid);
+        requireWorldStorageTest(encodePersistentWorld(targetAiWorld, identity, bytes));
+        bytes[worldStorageMagic.size()] = 18;
+        bytes.resize(bytes.size() - 4);
+        storageU32(bytes, worldStorageChecksum(bytes, bytes.size()));
+        requireWorldStorageTest(decodePersistentWorld(bytes, identity, loaded) == Status::Valid
+            && loaded.dynamicRecoveryReceipts.empty());
+        auto orphanReceipt = receiptWorld;
+        orphanReceipt.dynamicInventories.erase(*exteriorId);
+        requireWorldStorageTest(!encodePersistentWorld(orphanReceipt, identity, bytes));
         auto crowdedWorld = state;
         auto crowdedBatch = seed;
         crowdedBatch.actors.clear();
