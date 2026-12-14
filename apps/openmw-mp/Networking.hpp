@@ -111,6 +111,7 @@ namespace  mwmp
         CellProgressRegistry cellProgress;
         PersistentNpcCells persistentNpcs;
         DynamicNpcRegistry dynamicNpcRegistry;
+        std::map<RakNet::RakNetGUID, NpcBatch> sentDynamicNpcRecovery;
         PersistentNpcInventories npcInventoryEvidence;
         NpcInventoryRecoveryFence npcInventoryRecoveryFence;
         std::set<NpcInventoryKey> lootedNpcInventories;
