@@ -875,7 +875,8 @@ namespace MWClass
 
     std::unique_ptr<MWWorld::Action> Npc::activate(const MWWorld::Ptr& ptr, const MWWorld::Ptr& actor) const
     {
-        if (ptr.getRefData().getMtRemotePlayer())
+        // Generated network replicas have no durable inventory/dialogue identity.
+        if (ptr.getRefData().getMtRemotePlayer() || ptr.getRefData().isMtObjectReplica())
             return std::make_unique<MWWorld::FailedAction>();
         // player got activated by another NPC
         if (ptr == MWMechanics::getPlayer())
