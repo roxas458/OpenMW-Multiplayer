@@ -798,6 +798,12 @@ std::optional<std::uint32_t> mwmp::ClientSession::persistentNpcId(const PlayerCe
     return id->second;
 }
 
+std::string mwmp::ClientSession::persistentNpcWorld(const PlayerCell& cell, std::uint32_t localReference) const
+{
+    if (!persistentNpcId(cell, localReference)) return {};
+    return mImpl->dynamicNpcBindings.at(cell).worldIdentity;
+}
+
 bool mwmp::ClientSession::requestDynamicNpcAdoption(const PlayerCell& cell, std::uint32_t id, std::uint32_t nativeRef)
 {
     const auto* archive = dynamicNpcRecovery(cell);
