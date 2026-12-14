@@ -493,6 +493,58 @@ namespace mwmp
         requireWorldStorageTest(validDynamicNpcRecovery(exteriorRecovery)
             && exteriorRecovery.actors.size() == 1
             && exteriorRecovery.actors.front().reference == *exteriorId);
+        // RC4.8.4: an offered persistent identity is not yet a binding.
+        // Exactly one fresh reservation may commit a matching local reference.
+        const auto adoptionNow = std::chrono::steady_clock::now();
+        DynamicNpcRegistry adoptionRegistry;
+        adoptionRegistry.records = exteriorRegistry.records;
+        const NpcBatch emptyLocal{9, east, {}, true};
+        const DynamicNpcAdoption claim{7, *exteriorId, 900, east};
+        requireWorldStorageTest(validDynamicNpcAdoption(claim)
+            && adoptionRegistry.reserveAdoption(21, claim, exteriorRecovery, emptyLocal, adoptionNow)
+            && !adoptionRegistry.boundId(21, claim.nativeRef));
+        requireWorldStorageTest(!adoptionRegistry.reserveAdoption(22, claim, exteriorRecovery, emptyLocal, adoptionNow));
+        auto wrongClaim = claim;
+        wrongClaim.nativeRef = 901;
+        requireWorldStorageTest(!adoptionRegistry.reserveAdoption(21, wrongClaim, exteriorRecovery, emptyLocal, adoptionNow));
+        RakNet::BitStream adoptionPacket;
+        requireWorldStorageTest(writeDynamicNpcAdoption(adoptionPacket, server, claim, true));
+        unsigned char adoptionType{};
+        RakNet::RakNetGUID adoptionSender;
+        std::uint32_t adoptionMarker{};
+        std::uint8_t adoptionSubtype{};
+        DynamicNpcAdoption decodedAdoption;
+        requireWorldStorageTest(adoptionPacket.Read(adoptionType) && adoptionType == ID_MT_NPC_SNAPSHOT
+            && adoptionPacket.Read(adoptionSender) && adoptionSender == server
+            && adoptionPacket.Read(adoptionMarker) && adoptionMarker == dynamicNpcRecoveryMarker
+            && adoptionPacket.Read(adoptionSubtype) && adoptionSubtype == dynamicNpcAdoptionGrantSubtype
+            && readDynamicNpcAdoption(adoptionPacket, decodedAdoption) && decodedAdoption == claim);
+        auto restoredActor = exteriorRecovery.actors.front();
+        restoredActor.reference = claim.nativeRef;
+        NpcBatch restoredBatch{10, east, {restoredActor}, true};
+        auto wrongRestore = restoredBatch;
+        wrongRestore.actors.front().position[0] += 10.f;
+        requireWorldStorageTest(!adoptionRegistry.observe(21, wrongRestore, adoptionNow)
+            && !adoptionRegistry.boundId(21, claim.nativeRef));
+        adoptionRegistry.observe(21, restoredBatch, adoptionNow);
+        requireWorldStorageTest(adoptionRegistry.boundId(21, claim.nativeRef) == claim.id
+            && adoptionRegistry.records.size() == 1
+            && adoptionRegistry.recoveryBatch(east).actors.empty()
+            && adoptionRegistry.bindingsFor(21, restoredBatch).ids.at(claim.nativeRef) == claim.id);
+        adoptionRegistry.expireAdoptions(adoptionNow + dynamicNpcAdoptionTimeout,
+            [](RemotePlayerId, const PlayerCell&) { return true; });
+        requireWorldStorageTest(!adoptionRegistry.boundId(21, claim.nativeRef)
+            && adoptionRegistry.recoveryBatch(east).actors.size() == 1);
+        requireWorldStorageTest(adoptionRegistry.reserveAdoption(22, wrongClaim, exteriorRecovery, emptyLocal,
+            adoptionNow + dynamicNpcAdoptionTimeout));
+        adoptionRegistry.releaseAdoptions(22);
+        requireWorldStorageTest(adoptionRegistry.reserveAdoption(23, claim, exteriorRecovery, emptyLocal,
+            adoptionNow + dynamicNpcAdoptionTimeout));
+        adoptionRegistry.expireAdoptions(adoptionNow + dynamicNpcAdoptionTimeout,
+            [](RemotePlayerId, const PlayerCell&) { return false; });
+        requireWorldStorageTest(adoptionRegistry.reserveAdoption(24, claim, exteriorRecovery, emptyLocal,
+            adoptionNow + dynamicNpcAdoptionTimeout));
+
         auto exteriorWorld = state;
         exteriorWorld.dynamicNpcs = exteriorRegistry.records;
         requireWorldStorageTest(encodePersistentWorld(exteriorWorld, identity, bytes));
