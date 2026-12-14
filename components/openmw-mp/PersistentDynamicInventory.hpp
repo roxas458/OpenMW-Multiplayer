@@ -20,6 +20,7 @@ namespace mwmp
     {
         std::uint32_t id = 0;
         NpcInventoryRecoveryOffer value;
+        std::uint32_t visit = 0, sequence = 0;
     };
 
     inline bool validDynamicInventory(const DynamicNpcInventory& v)
@@ -72,12 +73,20 @@ namespace mwmp
     {
         return v.visit && v.visit == currentVisit && v.sequence > previousSequence;
     }
+    // A recovery transaction may only consume the exact observation that
+    // produced its plan. Retrying after a new observation requires a new offer.
+    inline bool dynamicInventoryOfferMatches(const DynamicNpcInventoryOffer& offer, const DynamicNpcInventory& sent)
+    {
+        return offer.id == sent.id && offer.visit && offer.visit == sent.visit
+            && offer.sequence && offer.sequence == sent.sequence && offer.value.expected == sent.value;
+    }
     inline bool writeDynamicInventoryOffer(RakNet::BitStream& out, RakNet::RakNetGUID server,
         const DynamicNpcInventoryOffer& v)
     {
-        if (v.id < 2 || !planNpcInventoryRecovery(v.value.expected, v.value.target, true)) return false;
+        if (v.id < 2 || !v.visit || !v.sequence || !planNpcInventoryRecovery(v.value.expected, v.value.target, true)) return false;
         out.Write(static_cast<unsigned char>(ID_MT_NPC_SNAPSHOT)); out.Write(server);
         out.Write(dynamicNpcRecoveryMarker); out.Write(dynamicNpcInventoryOfferSubtype); out.Write(v.id);
+        out.Write(v.visit); out.Write(v.sequence);
         return writeNpcInventoryPayload(out, v.value.expected, true)
             && writeNpcInventoryPayload(out, v.value.target, true)
             && out.GetNumberOfBytesUsed() <= maxNpcInventoryOfferBytes;
@@ -85,7 +94,8 @@ namespace mwmp
     inline bool readDynamicInventoryOffer(RakNet::BitStream& in, DynamicNpcInventoryOffer& result)
     {
         DynamicNpcInventoryOffer v;
-        if (!in.Read(v.id) || v.id < 2 || !readNpcInventoryPayload(in, v.value.expected, true)
+        if (!in.Read(v.id) || v.id < 2 || !in.Read(v.visit) || !v.visit || !in.Read(v.sequence) || !v.sequence
+            || !readNpcInventoryPayload(in, v.value.expected, true)
             || !readNpcInventoryPayload(in, v.value.target, true) || in.GetNumberOfUnreadBits()
             || !planNpcInventoryRecovery(v.value.expected, v.value.target, true)) return false;
         result = std::move(v);
