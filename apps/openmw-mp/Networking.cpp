@@ -1174,7 +1174,7 @@ void Networking::processDynamicInventory(RakNet::Packet* packet, RakNet::BitStre
             {
                 RakNet::BitStream offer;
                 if (npcInventoryRecoveryWithoutGrants(*plan)
-                    && writeDynamicInventoryOffer(offer, peer->GetMyGUID(), {entry.id, {evidence, *target}}))
+                    && writeDynamicInventoryOffer(offer, peer->GetMyGUID(), {entry.id, {evidence, *target}, entry.visit, entry.sequence}))
                     peer->Send(&offer, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, packet->guid, false);
                 return;
             }
