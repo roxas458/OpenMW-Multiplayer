@@ -474,6 +474,8 @@ namespace MWClass
 
     std::unique_ptr<MWWorld::Action> Creature::activate(const MWWorld::Ptr& ptr, const MWWorld::Ptr& actor) const
     {
+        if (ptr.getRefData().isMtObjectReplica())
+            return std::make_unique<MWWorld::FailedAction>();
         if (actor.getClass().isNpc() && actor.getClass().getNpcStats(actor).isWerewolf())
         {
             const MWWorld::ESMStore& store = *MWBase::Environment::get().getESMStore();
