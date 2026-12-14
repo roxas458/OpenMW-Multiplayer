@@ -151,6 +151,7 @@ struct mwmp::ClientSession::Impl
     std::map<NpcOwnerCell, NpcBatch> npcs;
     std::map<PlayerCell, NpcBatch> npcRecoverySeeds;
     std::optional<NpcBatch> dynamicNpcRecovery;
+    std::map<PlayerCell, DynamicNpcBindings> dynamicNpcBindings;
     std::uint32_t dynamicNpcVisitSequence = 0;
     std::set<PlayerCell> attemptedNpcRecovery;
     PersistentNpcInventories sentNpcInventories;
@@ -243,6 +244,7 @@ void mwmp::ClientSession::disconnect()
     mImpl->npcs.clear();
     mImpl->npcRecoverySeeds.clear(); mImpl->attemptedNpcRecovery.clear();
     mImpl->dynamicNpcRecovery.reset(); mImpl->dynamicNpcVisitSequence = 0;
+    mImpl->dynamicNpcBindings.clear();
     mImpl->sentNpcInventories.clear(); mImpl->sharedCorpseInventories.clear(); mImpl->npcInventoryOffers.clear(); mImpl->attemptedNpcInventories.clear();
     mImpl->npcBinding = {};
     mImpl->npcApplied = 0;
@@ -478,6 +480,7 @@ bool mwmp::ClientSession::publishSnapshot(const PlayerCell& cell, const std::arr
             mImpl->lastJournalSend = {};
         mImpl->sharedCorpseInventories.clear();
         mImpl->dynamicNpcRecovery.reset();
+        mImpl->dynamicNpcBindings.clear();
         mImpl->dynamicNpcVisitSequence = mImpl->sequence;
         mImpl->publishedCell = cell;
     }
@@ -775,6 +778,18 @@ std::optional<mwmp::NpcInventoryRecoveryOffer> mwmp::ClientSession::takeNpcInven
 const std::map<mwmp::NpcOwnerCell, mwmp::NpcBatch>& mwmp::ClientSession::npcSnapshots() const
 {
     return mImpl->npcs;
+}
+
+std::optional<std::uint32_t> mwmp::ClientSession::persistentNpcId(const PlayerCell& cell, std::uint32_t localReference) const
+{
+    if (!worldReplayReady() || !hasLocalNpcAuthority(cell)) return std::nullopt;
+    const auto mapped = mImpl->dynamicNpcBindings.find(cell);
+    const auto echoed = mImpl->npcs.find({localPlayerId(), cell});
+    if (mapped == mImpl->dynamicNpcBindings.end() || echoed == mImpl->npcs.end()
+        || !dynamicNpcBindingsMatch(mapped->second, echoed->second)) return std::nullopt;
+    const auto id = mapped->second.ids.find(localReference);
+    if (id == mapped->second.ids.end()) return std::nullopt;
+    return id->second;
 }
 
 const mwmp::NpcBatch* mwmp::ClientSession::dynamicNpcRecovery(const PlayerCell& cell) const
@@ -1536,6 +1551,16 @@ bool mwmp::ClientSession::poll()
                 const auto inventoryPayload = input.GetReadOffset();
                 std::uint8_t subtype{};
                 if (!input.Read(subtype)) continue;
+                if (subtype == dynamicNpcBindingSubtype)
+                {
+                    DynamicNpcBindings bindings;
+                    if (!readDynamicNpcBindings(input, bindings)
+                        || !npcCellInScope(mImpl->publishedCell, bindings.cell)) continue;
+                    const auto sent = mImpl->npcSent.find(bindings.cell);
+                    if (sent != mImpl->npcSent.end() && dynamicNpcBindingsMatch(bindings, sent->second.value))
+                        mImpl->dynamicNpcBindings.insert_or_assign(bindings.cell, std::move(bindings));
+                    continue;
+                }
                 if (subtype == dynamicNpcRecoverySubtype)
                 {
                     NpcBatch archive;
