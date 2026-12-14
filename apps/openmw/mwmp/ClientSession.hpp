@@ -93,7 +93,8 @@ namespace mwmp
         bool isNpcHandoffPending(const PlayerCell& cell) const;
         void finishNpcCombatGrant(const CombatGrant& grant);
         bool hasLocalNpcAuthority(const PlayerCell& cell) const;
-        bool publishNpcs(const PlayerCell& cell, const std::vector<NpcState>& actors, bool complete = false);
+        bool publishNpcs(const PlayerCell& cell, const std::vector<NpcState>& actors, bool complete = false,
+            const DynamicNpcSavedHints& hints = {});
         bool publishNpcInventoryEvidence(const NpcInventoryEvidence& evidence);
         bool publishDynamicNpcInventory(const NpcInventoryEvidence& evidence);
         std::optional<NpcInventoryRecoveryOffer> takeDynamicNpcInventoryRecovery(const NpcInventoryEvidence& observed);
