@@ -2159,8 +2159,10 @@ void OMW::Engine::go()
                             }
                         }
                         bool complete = false;
-                        const auto actors = mwmp::captureNpcs(*mWorld, player, store, complete, mMtSession->localPlayerId());
-                        mMtSession->publishNpcs(npcCell, actors, complete);
+                        mwmp::DynamicNpcSavedHints savedHints;
+                        const auto actors = mwmp::captureNpcs(*mWorld, player, store, complete,
+                            mMtSession->localPlayerId(), &savedHints);
+                        mMtSession->publishNpcs(npcCell, actors, complete, savedHints);
                     }
                     mtNextNpc = now + mwmp::npcPublicationInterval;
                 }
@@ -2179,8 +2181,14 @@ void OMW::Engine::go()
                                         const auto id = mMtSession->persistentNpcId(cell, actor.reference);
                                         if (!id) return;
                                         if (!ptr.getRefData().isMtObjectReplica())
-                                            ptr.getRefData().setMtPersistentNpcIdentity(
-                                                {*id, mMtSession->persistentNpcWorld(cell, actor.reference)});
+                                        {
+                                            const ESM::MultiplayerNpcIdentity confirmed{
+                                                *id, mMtSession->persistentNpcWorld(cell, actor.reference)};
+                                            const auto& saved = ptr.getRefData().getMtPersistentNpcIdentity();
+                                            // A conflicting world/ID must never silently replace a saved claim.
+                                            if (saved.valid() && saved != confirmed) return;
+                                            ptr.getRefData().setMtPersistentNpcIdentity(confirmed);
+                                        }
                                         if (!ptr.getClass().getScript(ptr).empty() || ptr.getRefData().getLuaScripts()) return;
                                         if (const auto evidence = mwmp::captureNpcInventoryEvidence(ptr, cell, actor, true))
                                         {
