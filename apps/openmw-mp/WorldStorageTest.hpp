@@ -453,7 +453,8 @@ namespace mwmp
         const auto exteriorId = exteriorRegistry.boundId(17, exteriorActor.reference);
         requireWorldStorageTest(exteriorId.has_value() && !exteriorRegistry.boundId(18, exteriorActor.reference));
         requireWorldStorageTest(exteriorRegistry.recoveryBatch(west).actors.empty());
-        const auto mapping = exteriorRegistry.bindingsFor(17, westBatch);
+        auto mapping = exteriorRegistry.bindingsFor(17, westBatch);
+        mapping.worldIdentity = "fixture-world";
         requireWorldStorageTest(dynamicNpcBindingsMatch(mapping, westBatch)
             && mapping.ids.at(exteriorActor.reference) == *exteriorId
             && exteriorRegistry.bindingsFor(18, westBatch).ids.empty());
@@ -469,7 +470,11 @@ namespace mwmp
             && bindingPacket.Read(bindingMarker) && bindingMarker == dynamicNpcRecoveryMarker
             && bindingPacket.Read(bindingSubtype) && bindingSubtype == dynamicNpcBindingSubtype
             && readDynamicNpcBindings(bindingPacket, decodedBindings)
-            && decodedBindings.ids == mapping.ids && dynamicNpcBindingsMatch(decodedBindings, westBatch));
+            && decodedBindings.ids == mapping.ids && decodedBindings.worldIdentity == mapping.worldIdentity
+            && dynamicNpcBindingsMatch(decodedBindings, westBatch));
+        auto invalidScope = mapping;
+        invalidScope.worldIdentity = "bad world";
+        requireWorldStorageTest(!validDynamicNpcBindings(invalidScope));
         auto staleBinding = mapping;
         ++staleBinding.sequence;
         requireWorldStorageTest(!dynamicNpcBindingsMatch(staleBinding, westBatch));
@@ -560,6 +565,48 @@ namespace mwmp
         storageU32(bytes, worldStorageChecksum(bytes, bytes.size()));
         requireWorldStorageTest(decodePersistentWorld(bytes, identity, loaded) == Status::Valid
             && loaded.dynamicNpcs.contains(dynamicId));
+        // RC4.8.5: generated inventory is isolated from static loot.
+        NpcInventoryEvidence dynamicEvidence{east, -1, *exteriorId,
+            exteriorRecovery.actors.front().baseId, {true, {{"gold_001", 7}, {"fixture-item", 1}}}, true};
+        dynamicEvidence.equipment[0] = "fixture-item";
+        requireWorldStorageTest(validNpcInventoryEvidence(dynamicEvidence, true)
+            && !validNpcInventoryEvidence(dynamicEvidence));
+        exteriorWorld.dynamicInventories.emplace(*exteriorId, dynamicEvidence);
+        requireWorldStorageTest(encodePersistentWorld(exteriorWorld, identity, bytes));
+        requireWorldStorageTest(decodePersistentWorld(bytes, identity, loaded) == Status::Valid
+            && loaded.dynamicInventories.at(*exteriorId) == dynamicEvidence);
+        bytes[worldStorageMagic.size()] = 15;
+        bytes.resize(bytes.size() - 4);
+        storageU32(bytes, worldStorageChecksum(bytes, bytes.size()));
+        requireWorldStorageTest(decodePersistentWorld(bytes, identity, loaded) == Status::Invalid);
+        auto orphan = exteriorWorld;
+        orphan.dynamicNpcs.clear();
+        requireWorldStorageTest(!encodePersistentWorld(orphan, identity, bytes));
+        auto observedInventory = dynamicEvidence;
+        observedInventory.reference = 900;
+        observedInventory.cell = west;
+        observedInventory.contents.items["gold_001"] = 9;
+        const auto targetInventory = dynamicInventoryTarget(dynamicEvidence, observedInventory, *exteriorId);
+        requireWorldStorageTest(targetInventory.has_value() && targetInventory->cell == west
+            && targetInventory->reference == observedInventory.reference);
+        const auto inventoryPlan = planNpcInventoryRecovery(observedInventory, *targetInventory, true);
+        requireWorldStorageTest(inventoryPlan && npcInventoryRecoveryWithoutGrants(*inventoryPlan));
+        observedInventory.contents.items["gold_001"] = 1;
+        const auto grantPlan = planNpcInventoryRecovery(observedInventory, *targetInventory, true);
+        requireWorldStorageTest(grantPlan && !npcInventoryRecoveryWithoutGrants(*grantPlan));
+        RakNet::BitStream dynamicInventoryPacket;
+        requireWorldStorageTest(writeDynamicInventory(dynamicInventoryPacket, server, {*exteriorId, observedInventory}));
+        unsigned char dynamicInventoryType{};
+        RakNet::RakNetGUID dynamicInventorySender;
+        std::uint32_t dynamicInventoryMarker{};
+        std::uint8_t dynamicInventoryTag{};
+        DynamicNpcInventory decodedInventory;
+        requireWorldStorageTest(dynamicInventoryPacket.Read(dynamicInventoryType) && dynamicInventoryType == ID_MT_NPC_SNAPSHOT
+            && dynamicInventoryPacket.Read(dynamicInventorySender) && dynamicInventorySender == server
+            && dynamicInventoryPacket.Read(dynamicInventoryMarker) && dynamicInventoryMarker == dynamicNpcRecoveryMarker
+            && dynamicInventoryPacket.Read(dynamicInventoryTag) && dynamicInventoryTag == dynamicNpcInventorySubtype
+            && readDynamicInventory(dynamicInventoryPacket, decodedInventory)
+            && decodedInventory.id == *exteriorId && decodedInventory.value == observedInventory);
         auto crowdedWorld = state;
         auto crowdedBatch = seed;
         crowdedBatch.actors.clear();
