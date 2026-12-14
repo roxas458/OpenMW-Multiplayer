@@ -66,6 +66,62 @@ namespace mwmp
         return true;
     }
 
+    // A server-confirmed mapping for one accepted publisher snapshot. This
+    // is not a request to adopt an archived ID and does not grant AI authority.
+    inline constexpr std::uint8_t dynamicNpcBindingSubtype = 254;
+    static_assert(dynamicNpcBindingSubtype > static_cast<unsigned>(CellKind::Exterior));
+    struct DynamicNpcBindings
+    {
+        std::uint32_t sequence = 0;
+        PlayerCell cell;
+        std::map<std::uint32_t, std::uint32_t> ids; // native RefNum -> archive ID
+    };
+    inline bool validDynamicNpcBindings(const DynamicNpcBindings& value)
+    {
+        if (!value.sequence || !validCell(value.cell) || value.cell.kind == CellKind::Unavailable
+            || value.ids.size() > maxNpcStates) return false;
+        std::set<std::uint32_t> ids;
+        for (const auto& [ref, id] : value.ids)
+            if (!ref || id < 2 || !ids.insert(id).second) return false;
+        return true;
+    }
+    inline bool dynamicNpcBindingsMatch(const DynamicNpcBindings& value, const NpcBatch& sent)
+    {
+        if (!validDynamicNpcBindings(value) || !validNpcBatch(sent)
+            || value.sequence != sent.sequence || value.cell != sent.cell) return false;
+        for (const auto& [ref, id] : value.ids)
+            if (std::none_of(sent.actors.begin(), sent.actors.end(), [ref](const auto& actor) {
+                return actor.contentFile == -1 && actor.reference == ref && actor.statistics.present;
+            })) return false;
+        return true;
+    }
+    inline bool writeDynamicNpcBindings(RakNet::BitStream& out, RakNet::RakNetGUID server,
+        const DynamicNpcBindings& value)
+    {
+        if (!validDynamicNpcBindings(value)) return false;
+        out.Write(static_cast<unsigned char>(ID_MT_NPC_SNAPSHOT)); out.Write(server);
+        out.Write(dynamicNpcRecoveryMarker); out.Write(dynamicNpcBindingSubtype);
+        out.Write(value.sequence); writeCell(out, value.cell);
+        out.Write(static_cast<std::uint8_t>(value.ids.size()));
+        for (const auto& [ref, id] : value.ids) { out.Write(ref); out.Write(id); }
+        return true;
+    }
+    inline bool readDynamicNpcBindings(RakNet::BitStream& in, DynamicNpcBindings& result)
+    {
+        DynamicNpcBindings value;
+        std::uint8_t count{};
+        if (!in.Read(value.sequence) || !readCell(in, value.cell) || !in.Read(count)
+            || count > maxNpcStates) return false;
+        for (unsigned i = 0; i < count; ++i)
+        {
+            std::uint32_t ref{}, id{};
+            if (!in.Read(ref) || !in.Read(id) || !value.ids.emplace(ref, id).second) return false;
+        }
+        if (in.GetNumberOfUnreadBits() || !validDynamicNpcBindings(value)) return false;
+        result = std::move(value);
+        return true;
+    }
+
     class DynamicNpcRegistry
     {
         // Transport GUID and native RefNum are live bindings only. They are
@@ -109,6 +165,25 @@ namespace mwmp
             const auto it = mBindings.find({owner, localReference});
             if (it == mBindings.end()) return std::nullopt;
             return it->second;
+        }
+
+        DynamicNpcBindings bindingsFor(RemotePlayerId owner, const NpcBatch& batch) const
+        {
+            DynamicNpcBindings result{batch.sequence, batch.cell, {}};
+            if (!owner || !validNpcBatch(batch)) return result;
+            for (const auto& actor : batch.actors)
+            {
+                if (actor.contentFile != -1 || !actor.statistics.present) continue;
+                const auto id = boundId(owner, actor.reference);
+                if (!id) continue;
+                const auto record = records.find(*id);
+                if (record == records.end() || !record->second.complete || record->second.cell != batch.cell
+                    || !validDynamicNpcRecord(record->second)
+                    || canonicalCellId(record->second.actors.front().baseId) != canonicalCellId(actor.baseId))
+                    continue;
+                result.ids.emplace(actor.reference, *id);
+            }
+            return result;
         }
 
         bool observe(RemotePlayerId owner, const NpcBatch& batch)
