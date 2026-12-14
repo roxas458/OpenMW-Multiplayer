@@ -7,7 +7,7 @@
 #include <components/openmw-mp/Packets/Object/ContainerTransfer.hpp>
 #include <components/openmw-mp/Packets/Player/PlayerJournal.hpp>
 #include <components/openmw-mp/PersistentNpcs.hpp>
-#include <components/openmw-mp/PersistentDynamicNpcs.hpp>
+#include <components/openmw-mp/PersistentDynamicInventory.hpp>
 #include <components/openmw-mp/PersistentNpcInventory.hpp>
 #include <algorithm>
 #include <filesystem>
@@ -45,10 +45,11 @@ namespace mwmp
         PersistentNpcCells npcs;
         PersistentNpcInventories npcInventories;
         PersistentDynamicNpcs dynamicNpcs;
+        PersistentDynamicInventories dynamicInventories;
     };
     using WorldStorageBytes = std::vector<unsigned char>;
     inline constexpr std::string_view worldStorageMagic = "MTWORLD1";
-    inline constexpr std::uint32_t worldStorageVersion = 15;
+    inline constexpr std::uint32_t worldStorageVersion = 16;
     inline constexpr unsigned maxTransferReceipts = 16384;
     inline constexpr unsigned legacyMaxTransferReceipts = 4096;
     inline constexpr std::size_t maxWorldStorageBytes = 24u * 1024u * 1024u;
@@ -92,13 +93,15 @@ namespace mwmp
         if (!validWorldStorageId(identity) || state.weather.size() > maxWeatherRegions || state.cells.size() > maxProgressCells
             || state.quests.size() > maxAuthorityQuests || state.receipts.size() > maxTransferReceipts
             || state.npcs.size() > maxPersistentNpcCells || state.npcInventories.size() > maxNpcInventoryRecords
-            || state.dynamicNpcs.size() > maxDynamicNpcRecords) return false;
+            || state.dynamicNpcs.size() > maxDynamicNpcRecords
+            || !validDynamicInventoryArchive(state.dynamicInventories, state.dynamicNpcs)) return false;
         WorldStorageBytes out(worldStorageMagic.begin(), worldStorageMagic.end());
         storageU32(out, worldStorageVersion);
         storageU32(out, static_cast<std::uint32_t>(identity.size()));
         out.insert(out.end(), identity.begin(), identity.end());
         storageU32(out, static_cast<std::uint32_t>(state.weather.size() + state.cells.size() + state.quests.size() + state.receipts.size()
-            + state.npcs.size() + state.npcInventories.size() + state.dynamicNpcs.size() + (state.world.revision ? 1 : 0) + (state.globals.revision ? 1 : 0)));
+             + state.npcs.size() + state.npcInventories.size() + state.dynamicNpcs.size()
+            + state.dynamicInventories.size() + (state.world.revision ? 1 : 0) + (state.globals.revision ? 1 : 0)));
         const RakNet::RakNetGUID diskGuid{};
         if (state.world.revision)
         {
@@ -156,6 +159,12 @@ namespace mwmp
             if (id != record.sequence || !validDynamicNpcRecord(record)
                 || !writeNpcBatch(packet, diskGuid, record) || !appendStoragePacket(out, packet)) return false;
         }
+        for (const auto& [id, evidence] : state.dynamicInventories)
+        {
+            RakNet::BitStream packet;
+            if (!writeDynamicInventory(packet, diskGuid, {id, evidence}, true) || !appendStoragePacket(out, packet))
+                return false;
+        }
         storageU32(out, worldStorageChecksum(out, out.size()));
         result = std::move(out); return true;
     }
@@ -183,7 +192,7 @@ namespace mwmp
         const auto limit = maxWeatherRegions + maxProgressCells + 2 + (version >= 2 ? maxAuthorityQuests : 0)
             + (version >= 8 ? maxTransferReceipts : version >= 3 ? legacyMaxTransferReceipts : 0)
             + (version >= 9 ? maxPersistentNpcCells : 0) + (version >= 10 ? maxNpcInventoryRecords : 0)
-            + (version >= 14 ? maxDynamicNpcRecords : 0);
+            + (version >= 14 ? maxDynamicNpcRecords : 0) + (version >= 16 ? maxDynamicNpcRecords : 0);
         if (!storageReadU32(bytes, pos, count) || count > limit || pos > end) return Status::Invalid;
         PersistentWorld state;
         const RakNet::RakNetGUID diskGuid{};
@@ -268,6 +277,20 @@ namespace mwmp
             }
             else if (type == ID_MT_PLAYER_INVENTORY && version >= 10)
             {
+                const auto offset = in.GetReadOffset();
+                std::uint8_t marker{};
+                if (!in.Read(marker)) return Status::Invalid;
+                if (marker == dynamicNpcInventorySubtype)
+                {
+                    DynamicNpcInventory entry;
+                    if (version < 16 || state.dynamicInventories.size() >= maxDynamicNpcRecords
+                        || length > maxNpcInventoryRecordBytes || !readDynamicInventory(in, entry)
+                        || entry.id != entry.value.reference
+                        || !state.dynamicInventories.emplace(entry.id, std::move(entry.value)).second)
+                        return Status::Invalid;
+                    continue;
+                }
+                in.SetReadOffset(offset);
                 NpcInventoryEvidence evidence;
                 if (state.npcInventories.size() >= maxNpcInventoryRecords || length > maxNpcInventoryRecordBytes
                     || !readNpcInventoryEvidence(in, evidence)) return Status::Invalid;
@@ -276,7 +299,7 @@ namespace mwmp
             }
             else return Status::Invalid;
         }
-        if (pos != end) return Status::Invalid;
+        if (pos != end || !validDynamicInventoryArchive(state.dynamicInventories, state.dynamicNpcs)) return Status::Invalid;
         result = std::move(state);
         return Status::Valid;
     }
