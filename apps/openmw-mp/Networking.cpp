@@ -933,6 +933,26 @@ void Networking::expireNpcAuthority(std::chrono::steady_clock::time_point now)
     });
 }
 
+bool Networking::dynamicAiTargetsOwned(const DynamicAiCheckpoint& state, RakNet::RakNetGUID owner,
+    std::chrono::steady_clock::time_point now) const
+{
+    if (!dynamicAiTargetsMatch(state, dynamicNpcRegistry.records, true)) return false;
+    const auto participant = previewPlayers.find(owner);
+    if (participant == previewPlayers.end()) return false;
+    for (const auto& p : state.packages)
+    {
+        if (!targetedDynamicAi(p)) continue;
+        const auto& target = dynamicNpcRegistry.records.at(p.targetId);
+        if (!npcCellInScope(participant->second.value.cell, target.cell)) return false;
+        const auto lease = previewNpcs.find({owner, target.cell});
+        if (lease == previewNpcs.end() || !npcLeaseFresh(lease->second.received, now)) return false;
+        const auto bindings = dynamicNpcRegistry.bindingsFor(owner.g, lease->second.value);
+        if (std::none_of(bindings.ids.begin(), bindings.ids.end(),
+            [&](const auto& entry) { return entry.second == p.targetId; })) return false;
+    }
+    return true;
+}
+
 void Networking::processDynamicNpcAdoption(RakNet::Packet* packet, RakNet::BitStream& input)
 {
     const auto now = std::chrono::steady_clock::now();
@@ -952,11 +972,7 @@ void Networking::processDynamicNpcAdoption(RakNet::Packet* packet, RakNet::BitSt
     // Do not activate a follower with an unresolved or differently owned target.
     if (savedAi != dynamicNpcAi.end() && savedAi->second.cell == request.cell)
     {
-        if (!dynamicAiTargetsMatch(savedAi->second, dynamicNpcRegistry.records, true)) return;
-        const auto bindings = dynamicNpcRegistry.bindingsFor(packet->guid.g, lease->second.value);
-        for (const auto& p : savedAi->second.packages)
-            if (targetedDynamicAi(p) && std::none_of(bindings.ids.begin(), bindings.ids.end(),
-                [&](const auto& entry) { return entry.second == p.targetId; })) return;
+        if (!dynamicAiTargetsOwned(savedAi->second, packet->guid, now)) return;
     }
     if (!dynamicNpcRegistry.reserveAdoption(packet->guid.g, request, offered->second, lease->second.value, now)) return;
     if (savedAi != dynamicNpcAi.end() && savedAi->second.cell == request.cell)
@@ -1140,12 +1156,8 @@ void Networking::processDynamicAi(RakNet::Packet* packet, RakNet::BitStream& inp
                 return actor.contentFile == -1 && actor.reference == message.nativeRef
                     && canonicalCellId(actor.baseId) == canonicalCellId(state.base);
             })) return;
-    // Targets must be present in this cell, and already acknowledged for the same publisher.
-    if (!dynamicAiTargetsMatch(state, dynamicNpcRegistry.records, true)) return;
-    const auto bindings = dynamicNpcRegistry.bindingsFor(packet->guid.g, lease->second.value);
-    for (const auto& p : state.packages)
-        if (targetedDynamicAi(p) && std::none_of(bindings.ids.begin(), bindings.ids.end(),
-            [&](const auto& entry) { return entry.second == p.targetId; })) return;
+    // Neighboring exterior targets need their own fresh lease under the same publisher.
+    if (!dynamicAiTargetsOwned(state, packet->guid, now)) return;
     const auto saved = dynamicNpcAi.find(state.id);
     if (state.known && saved == dynamicNpcAi.end() && dynamicNpcAi.size() >= maxDynamicNpcRecords) return;
     dynamicAiWatermarks.insert_or_assign(packet->guid, message.sequence);
