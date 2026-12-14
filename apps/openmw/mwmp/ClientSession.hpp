@@ -98,6 +98,7 @@ namespace mwmp
         std::optional<NpcInventoryRecoveryOffer> takeNpcInventoryRecovery(const NpcInventoryEvidence& observed);
         const std::map<NpcOwnerCell, NpcBatch>& npcSnapshots() const;
         std::optional<NpcBatch> takeNpcRecoverySeed(const PlayerCell& cell);
+        const NpcBatch* dynamicNpcRecovery(const PlayerCell& cell) const;
         bool hasPendingNpcRecovery() const;
         bool isLocalPlayer(RemotePlayerId id) const;
         RemotePlayerId localPlayerId() const;
