@@ -949,7 +949,7 @@ void Networking::processDynamicNpcAdoption(RakNet::Packet* packet, RakNet::BitSt
     if (savedAi != dynamicNpcAi.end())
     {
         auto checkpoint = savedAi->second;
-        if (checkpoint.cell == request.cell)
+        if (checkpoint.cell == request.cell && dynamicAiTargetsMatch(checkpoint, dynamicNpcRegistry.records, true))
         {
             RakNet::BitStream ai;
             if (!writeDynamicAi(ai, peer->GetMyGUID(), {checkpoint, request.visit, request.id, request.nativeRef}, true)
@@ -1121,6 +1121,12 @@ void Networking::processDynamicAi(RakNet::Packet* packet, RakNet::BitStream& inp
                 return actor.contentFile == -1 && actor.reference == message.nativeRef
                     && canonicalCellId(actor.baseId) == canonicalCellId(state.base);
             })) return;
+    // Targets must be present in this cell, and already acknowledged for the same publisher.
+    if (!dynamicAiTargetsMatch(state, dynamicNpcRegistry.records, true)) return;
+    const auto bindings = dynamicNpcRegistry.bindingsFor(packet->guid.g, lease->second.value);
+    for (const auto& p : state.packages)
+        if (targetedDynamicAi(p) && std::none_of(bindings.ids.begin(), bindings.ids.end(),
+            [&](const auto& entry) { return entry.second == p.targetId; })) return;
     const auto saved = dynamicNpcAi.find(state.id);
     if (state.known && saved == dynamicNpcAi.end() && dynamicNpcAi.size() >= maxDynamicNpcRecords) return;
     dynamicAiWatermarks.insert_or_assign(packet->guid, message.sequence);
