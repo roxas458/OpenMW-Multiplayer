@@ -8,18 +8,20 @@
 namespace mwmp
 {
     inline std::optional<NpcInventoryEvidence> captureNpcInventoryEvidence(const MWWorld::Ptr& ptr,
-        const PlayerCell& cell, const NpcState& actor)
+        const PlayerCell& cell, const NpcState& actor, bool generated = false)
     {
         // Do not initialize untouched NPC custom data or resolve leveled
         // inventory. Unsupported stacks mean unknown, not an empty store.
-        if (ptr.isEmpty() || !ptr.getRefData().getCustomData() || actor.contentFile < 0
-            || ptr.getRefData().getMtRemotePlayer() || ptr.getRefData().isMtObjectReplica()) return std::nullopt;
+        if (ptr.isEmpty() || !ptr.getRefData().getCustomData()
+            || (generated ? actor.contentFile != -1 : actor.contentFile < 0)
+            || ptr.getRefData().getMtRemotePlayer()
+            || (ptr.getRefData().isMtObjectReplica() && (!generated || !ptr.getRefData().hasMtDynamicNpcAuthority()))) return std::nullopt;
         if (!ptr.isInCell() || captureCell(*ptr.getCell()->getCell()) != cell
             || !ptr.getRefData().isEnabled() || ptr.getCellRef().getCount() <= 0
             || ptr.getRefData().isDeletedByContentFile()) return std::nullopt;
         const auto ref = ptr.getCellRef().getRefNum();
         const auto base = ptr.getCellRef().getRefId();
-        if (!ref.hasContentFile() || ref.mContentFile != actor.contentFile || ref.mIndex != actor.reference
+        if (ref.hasContentFile() == generated || ref.mContentFile != actor.contentFile || ref.mIndex != actor.reference
             || !base.is<ESM::StringRefId>() || canonicalCellId(base.getRefIdString()) != canonicalCellId(actor.baseId))
             return std::nullopt;
         const auto& cls = ptr.getClass();
@@ -42,7 +44,7 @@ namespace mwmp
                 v.equipment[slot] = *key;
             }
         }
-        if (!validNpcInventoryEvidence(v)) return std::nullopt;
+        if (!validNpcInventoryEvidence(v, generated)) return std::nullopt;
         return v;
     }
 }
