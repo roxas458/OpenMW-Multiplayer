@@ -154,6 +154,7 @@ struct mwmp::ClientSession::Impl
     std::map<PlayerCell, DynamicNpcBindings> dynamicNpcBindings;
     std::map<std::uint32_t, DynamicNpcInventoryOffer> dynamicInventoryOffers;
     std::uint32_t dynamicNpcVisitSequence = 0;
+    std::uint32_t dynamicInventorySequence = 0;
     struct DynamicAdoptionClient
     {
         DynamicNpcAdoption request;
@@ -251,6 +252,7 @@ void mwmp::ClientSession::disconnect()
     mImpl->npcs.clear();
     mImpl->npcRecoverySeeds.clear(); mImpl->attemptedNpcRecovery.clear();
     mImpl->dynamicNpcRecovery.reset(); mImpl->dynamicNpcVisitSequence = 0;
+    mImpl->dynamicInventorySequence = 0;
     mImpl->dynamicNpcBindings.clear(); mImpl->dynamicNpcAdoptions.clear(); mImpl->dynamicInventoryOffers.clear();
     mImpl->sentNpcInventories.clear(); mImpl->sharedCorpseInventories.clear(); mImpl->npcInventoryOffers.clear(); mImpl->attemptedNpcInventories.clear();
     mImpl->npcBinding = {};
@@ -764,10 +766,15 @@ bool mwmp::ClientSession::publishDynamicNpcInventory(const NpcInventoryEvidence&
 {
     if (evidence.cell != mImpl->publishedCell || !validNpcInventoryEvidence(evidence, true)) return false;
     const auto id = persistentNpcId(evidence.cell, evidence.reference);
-    if (!id) return false;
+    if (!id || mImpl->dynamicInventorySequence == std::numeric_limits<std::uint32_t>::max()) return false;
     RakNet::BitStream out;
-    return writeDynamicInventory(out, mImpl->peer->GetMyGUID(), {*id, evidence})
-        && mImpl->peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, mImpl->server, false);
+    const auto sequence = mImpl->dynamicInventorySequence + 1;
+    if (!writeDynamicInventory(out, mImpl->peer->GetMyGUID(),
+            {*id, evidence, mImpl->dynamicNpcVisitSequence, sequence})
+        || !mImpl->peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, mImpl->server, false))
+        return false;
+    mImpl->dynamicInventorySequence = sequence;
+    return true;
 }
 
 std::optional<mwmp::NpcInventoryRecoveryOffer> mwmp::ClientSession::takeDynamicNpcInventoryRecovery(
