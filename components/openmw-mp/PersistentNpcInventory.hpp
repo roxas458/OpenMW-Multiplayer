@@ -26,9 +26,9 @@ namespace mwmp
     using PersistentNpcInventories = std::map<NpcInventoryKey, NpcInventoryEvidence>;
 
     inline NpcInventoryKey npcInventoryKey(const NpcInventoryEvidence& v) { return {v.contentFile, v.reference}; }
-    inline bool validNpcInventoryEvidence(const NpcInventoryEvidence& v)
+    inline bool validNpcInventoryEvidence(const NpcInventoryEvidence& v, bool generated = false)
     {
-        if (!validCell(v.cell) || v.cell.kind == CellKind::Unavailable || v.contentFile < 0
+        if (!validCell(v.cell) || v.cell.kind == CellKind::Unavailable || (generated ? v.contentFile != -1 : v.contentFile < 0)
             || v.contentFile >= 1000 || !v.reference || v.base.empty() || v.base.size() > 128
             || v.base.find('\0') != std::string::npos || !v.contents.present
             || !validContainerSnapshot(v.contents)) return false;
@@ -52,9 +52,9 @@ namespace mwmp
         std::array<std::string, npcEquipmentSlots> equipment{};
     };
     inline std::optional<NpcInventoryRecoveryPlan> planNpcInventoryRecovery(
-        const NpcInventoryEvidence& local, const NpcInventoryEvidence& saved)
+        const NpcInventoryEvidence& local, const NpcInventoryEvidence& saved, bool generated = false)
     {
-        if (!validNpcInventoryEvidence(local) || !validNpcInventoryEvidence(saved)
+        if (!validNpcInventoryEvidence(local, generated) || !validNpcInventoryEvidence(saved, generated)
             || npcInventoryKey(local) != npcInventoryKey(saved) || local.cell != saved.cell
             || canonicalCellId(local.base) != canonicalCellId(saved.base)
             || local.equipmentKnown != saved.equipmentKnown) return std::nullopt;
@@ -92,9 +92,9 @@ namespace mwmp
     // Disk uses its existing inventory tag. Live evidence shares a directional
     // NPC snapshot extension: sequence zero is forbidden for ordinary snapshots.
     inline constexpr std::uint32_t npcInventoryEvidenceMarker = 0;
-    inline bool writeNpcInventoryPayload(RakNet::BitStream& out, const NpcInventoryEvidence& v)
+    inline bool writeNpcInventoryPayload(RakNet::BitStream& out, const NpcInventoryEvidence& v, bool generated = false)
     {
-        if (!validNpcInventoryEvidence(v)) return false;
+        if (!validNpcInventoryEvidence(v, generated)) return false;
         const auto start = out.GetNumberOfBytesUsed();
         writeCell(out, v.cell); out.Write(v.contentFile); out.Write(v.reference); writeAppearanceId(out, v.base);
         out.Write(static_cast<std::uint8_t>(v.contents.items.size()));
@@ -114,7 +114,7 @@ namespace mwmp
         return writeNpcInventoryPayload(out, v) && out.GetNumberOfBytesUsed() <= maxNpcInventoryRecordBytes;
     }
 
-    inline bool readNpcInventoryPayload(RakNet::BitStream& in, NpcInventoryEvidence& result)
+    inline bool readNpcInventoryPayload(RakNet::BitStream& in, NpcInventoryEvidence& result, bool generated = false)
     {
         const auto start = in.GetReadOffset();
         NpcInventoryEvidence v;
@@ -132,7 +132,7 @@ namespace mwmp
         v.equipmentKnown = known != 0;
         if (v.equipmentKnown)
             for (auto& key : v.equipment) if (!readAppearanceId(in, key)) return false;
-        if (in.GetReadOffset() - start > maxNpcInventoryRecordBytes * 8u || !validNpcInventoryEvidence(v)) return false;
+        if (in.GetReadOffset() - start > maxNpcInventoryRecordBytes * 8u || !validNpcInventoryEvidence(v, generated)) return false;
         result = std::move(v);
         return true;
     }
