@@ -768,7 +768,7 @@ bool mwmp::ClientSession::publishNpcs(const PlayerCell& cell, const std::vector<
     return true;
 }
 
-bool mwmp::ClientSession::publishDynamicNpcAi(const PlayerCell& cell, const NpcState& actor, const DynamicAiSequence& packages)
+bool mwmp::ClientSession::publishDynamicNpcAi(const PlayerCell& cell, const NpcState& actor, const std::optional<DynamicAiSequence>& packages)
 {
     if (cell != mImpl->publishedCell || actor.contentFile != -1 || !actor.statistics.present
         || actor.statistics.dead || mImpl->dynamicAiSequence == std::numeric_limits<std::uint32_t>::max()) return false;
@@ -777,7 +777,8 @@ bool mwmp::ClientSession::publishDynamicNpcAi(const PlayerCell& cell, const NpcS
     const auto sequence = mImpl->dynamicAiSequence + 1;
     RakNet::BitStream out;
     if (!writeDynamicAi(out, mImpl->peer->GetMyGUID(),
-            {{*id, cell, actor.baseId, packages}, mImpl->dynamicNpcVisitSequence, sequence, actor.reference})
+            {{*id, cell, actor.baseId, packages.value_or(DynamicAiSequence{}), packages.has_value()},
+                mImpl->dynamicNpcVisitSequence, sequence, actor.reference})
         || !mImpl->peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, mImpl->server, false)) return false;
     mImpl->dynamicAiSequence = sequence;
     return true;
@@ -1698,7 +1699,7 @@ bool mwmp::ClientSession::poll()
                 {
                     DynamicAiMessage message;
                     if (packet->length <= maxDynamicAiPacketBytes && readDynamicAi(input, message)
-                        && message.visit == mImpl->dynamicNpcVisitSequence
+                        && message.state.known && message.visit == mImpl->dynamicNpcVisitSequence
                         && message.state.cell == mImpl->publishedCell
                         && hasLocalNpcAuthority(message.state.cell))
                     {
