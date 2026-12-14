@@ -23,9 +23,12 @@ namespace mwmp
             && actor.motion == MotionGroup::Idle && actor.motionSpeed == 1.f && !actor.grounded;
     }
 
-    // Server-only recovery envelope. Sequence zero is already invalid for
-    // ordinary NPC snapshots; an older protocol-61 client ignores it.
+    // Sequence zero already carries NPC inventory extensions. Use a subtype
+    // outside the valid CellKind range so protocol-61 inventory parsers
+    // reject the new server-only envelope without confusing it with evidence.
     inline constexpr std::uint32_t dynamicNpcRecoveryMarker = 0;
+    inline constexpr std::uint8_t dynamicNpcRecoverySubtype = 255;
+    static_assert(dynamicNpcRecoverySubtype > static_cast<unsigned>(CellKind::Exterior));
     inline bool validDynamicNpcRecovery(const NpcBatch& batch)
     {
         if (batch.sequence != 1 || !batch.complete || batch.cell.kind != CellKind::Interior
@@ -36,24 +39,28 @@ namespace mwmp
         return true;
     }
 
-    inline bool writeDynamicNpcRecovery(RakNet::BitStream& out, RakNet::RakNetGUID server, const NpcBatch& batch)
+    inline bool writeDynamicNpcRecovery(RakNet::BitStream& out, RakNet::RakNetGUID server, std::uint32_t visitSequence, const NpcBatch& batch)
     {
-        if (!validDynamicNpcRecovery(batch)) return false;
+        if (!visitSequence || !validDynamicNpcRecovery(batch)) return false;
         out.Write(static_cast<unsigned char>(ID_MT_NPC_SNAPSHOT));
         out.Write(server);
         out.Write(dynamicNpcRecoveryMarker);
+        out.Write(dynamicNpcRecoverySubtype);
+        out.Write(visitSequence);
         return writeNpcBatch(out, server, batch);
     }
 
-    // Outer header and marker have already been consumed. Reject a mismatched
+    // Outer header, marker and subtype have already been consumed. Reject a mismatched
     // inner sender, malformed batch, or any trailing bytes.
-    inline bool readDynamicNpcRecovery(RakNet::BitStream& in, RakNet::RakNetGUID server, NpcBatch& batch)
+    inline bool readDynamicNpcRecovery(RakNet::BitStream& in, RakNet::RakNetGUID server, std::uint32_t& visitSequence, NpcBatch& batch)
     {
         unsigned char type{};
         RakNet::RakNetGUID claimed;
         NpcBatch candidate;
-        if (!in.Read(type) || type != ID_MT_NPC_SNAPSHOT || !in.Read(claimed) || claimed != server
+        std::uint32_t visit{};
+        if (!in.Read(visit) || !visit || !in.Read(type) || type != ID_MT_NPC_SNAPSHOT || !in.Read(claimed) || claimed != server
             || !readNpcBatch(in, candidate) || !validDynamicNpcRecovery(candidate)) return false;
+        visitSequence = visit;
         batch = std::move(candidate);
         return true;
     }
