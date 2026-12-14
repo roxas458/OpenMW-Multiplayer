@@ -1079,7 +1079,7 @@ void Networking::processDynamicInventory(RakNet::Packet* packet, RakNet::BitStre
                 return actor.contentFile == -1 && actor.reference == evidence.reference
                     && canonicalCellId(actor.baseId) == canonicalCellId(evidence.base);
             })) return;
-    const auto source = std::make_pair(packet->guid.g, evidence.reference);
+    const std::pair<RemotePlayerId, std::uint32_t> source{packet->guid.g, evidence.reference};
     const auto saved = dynamicNpcInventories.find(entry.id);
     const auto confirmed = dynamicInventoryConfirmed.find(entry.id);
     if (saved != dynamicNpcInventories.end())
