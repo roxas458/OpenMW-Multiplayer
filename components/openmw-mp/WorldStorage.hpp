@@ -48,7 +48,7 @@ namespace mwmp
     };
     using WorldStorageBytes = std::vector<unsigned char>;
     inline constexpr std::string_view worldStorageMagic = "MTWORLD1";
-    inline constexpr std::uint32_t worldStorageVersion = 14;
+    inline constexpr std::uint32_t worldStorageVersion = 15;
     inline constexpr unsigned maxTransferReceipts = 16384;
     inline constexpr unsigned legacyMaxTransferReceipts = 4096;
     inline constexpr std::size_t maxWorldStorageBytes = 24u * 1024u * 1024u;
@@ -253,6 +253,7 @@ namespace mwmp
                 if (batch.sequence != 1)
                 {
                     if (version < 14 || state.dynamicNpcs.size() >= maxDynamicNpcRecords
+                        || (version < 15 && batch.cell.kind != CellKind::Interior)
                         || !validDynamicNpcRecord(batch)) return Status::Invalid;
                     const auto id = batch.sequence;
                     if (!state.dynamicNpcs.emplace(id, std::move(batch)).second) return Status::Invalid;
