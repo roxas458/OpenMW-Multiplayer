@@ -739,6 +739,69 @@ namespace mwmp
             && transactionPacket.Read(transactionTag) && transactionTag == dynamicNpcInventoryOfferSubtype
             && readDynamicInventoryOffer(transactionPacket, decodedTransaction)
             && dynamicInventoryOfferMatches(decodedTransaction, decodedInventory));
+        // RC4.8.8: permanent targets, same-world migration and exact transaction outcomes.
+        auto targetAiWorld = aiWorld;
+        auto targetAiRecord = targetAiWorld.dynamicNpcs.at(*exteriorId);
+        const auto persistentTarget = *exteriorId + 1;
+        targetAiRecord.sequence = persistentTarget;
+        targetAiRecord.actors.front().reference = persistentTarget;
+        targetAiRecord.actors.front().baseId = "fixture-target";
+        targetAiWorld.dynamicNpcs.emplace(persistentTarget, targetAiRecord);
+        DynamicAiPackage followAi;
+        followAi.kind = DynamicAiKind::Follow; followAi.targetId = persistentTarget;
+        followAi.targetBase = "fixture-target"; followAi.alwaysFollow = true; followAi.active = true;
+        followAi.repeat = true;
+        DynamicAiPackage escortAi;
+        escortAi.kind = DynamicAiKind::Escort; escortAi.targetId = persistentTarget;
+        escortAi.targetBase = "fixture-target"; escortAi.destinationCell = "fixture-cell";
+        escortAi.duration = 4; escortAi.remaining = 2.f; escortAi.position = {2.f, 3.f, 4.f};
+        auto targetAiCheckpoint = aiCheckpoint;
+        targetAiCheckpoint.packages = {wanderAi, followAi, escortAi, travelAi};
+        requireWorldStorageTest(validDynamicAiCheckpoint(targetAiCheckpoint)
+            && dynamicAiTargetsMatch(targetAiCheckpoint, targetAiWorld.dynamicNpcs, true));
+        targetAiWorld.dynamicAi.insert_or_assign(*exteriorId, targetAiCheckpoint);
+        requireWorldStorageTest(encodePersistentWorld(targetAiWorld, identity, bytes)
+            && decodePersistentWorld(bytes, identity, loaded) == Status::Valid
+            && loaded.dynamicAi.at(*exteriorId) == targetAiCheckpoint);
+        bytes[worldStorageMagic.size()] = 17;
+        bytes.resize(bytes.size() - 4);
+        storageU32(bytes, worldStorageChecksum(bytes, bytes.size()));
+        requireWorldStorageTest(decodePersistentWorld(bytes, identity, loaded) == Status::Invalid);
+        requireWorldStorageTest(encodePersistentWorld(aiWorld, identity, bytes));
+        bytes[worldStorageMagic.size()] = 17;
+        bytes.resize(bytes.size() - 4);
+        storageU32(bytes, worldStorageChecksum(bytes, bytes.size()));
+        requireWorldStorageTest(decodePersistentWorld(bytes, identity, loaded) == Status::Valid
+            && loaded.dynamicAi.at(*exteriorId) == aiCheckpoint);
+        auto missingTargetWorld = targetAiWorld;
+        missingTargetWorld.dynamicNpcs.erase(persistentTarget);
+        requireWorldStorageTest(!encodePersistentWorld(missingTargetWorld, identity, bytes));
+        auto wrongTargetAi = targetAiCheckpoint;
+        wrongTargetAi.packages[1].targetId = *exteriorId;
+        requireWorldStorageTest(!validDynamicAiCheckpoint(wrongTargetAi));
+        wrongTargetAi = targetAiCheckpoint;
+        wrongTargetAi.packages[1].targetBase = "wrong-target";
+        requireWorldStorageTest(!dynamicAiTargetsMatch(wrongTargetAi, targetAiWorld.dynamicNpcs));
+        auto movedAiRecord = targetAiWorld.dynamicNpcs.at(*exteriorId);
+        movedAiRecord.cell = west;
+        movedAiRecord.actors.front().position[0] = -1.f;
+        auto movedAiCheckpoint = targetAiCheckpoint;
+        requireWorldStorageTest(migrateDynamicAiCheckpoint(movedAiCheckpoint, movedAiRecord)
+            && movedAiCheckpoint.cell == west && movedAiCheckpoint.packages == targetAiCheckpoint.packages
+            && !dynamicAiTargetsMatch(movedAiCheckpoint, targetAiWorld.dynamicNpcs, true));
+        movedAiRecord.cell = PlayerCell::interior("fixture-other");
+        requireWorldStorageTest(!migrateDynamicAiCheckpoint(movedAiCheckpoint, movedAiRecord));
+        DynamicNpcInventory committedInventory{inventoryTransaction.id, inventoryTransaction.value.target, 7, 12, 11};
+        requireWorldStorageTest(dynamicInventoryCommitMatches(inventoryTransaction, committedInventory));
+        auto wrongCommit = committedInventory;
+        wrongCommit.appliedOffer = 10;
+        requireWorldStorageTest(!dynamicInventoryCommitMatches(inventoryTransaction, wrongCommit));
+        wrongCommit = committedInventory;
+        wrongCommit.value.contents.items["gold_001"] += 1;
+        requireWorldStorageTest(!dynamicInventoryCommitMatches(inventoryTransaction, wrongCommit));
+        wrongCommit = committedInventory;
+        ++wrongCommit.visit;
+        requireWorldStorageTest(!dynamicInventoryCommitMatches(inventoryTransaction, wrongCommit));
         auto crowdedWorld = state;
         auto crowdedBatch = seed;
         crowdedBatch.actors.clear();
