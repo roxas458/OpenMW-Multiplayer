@@ -2003,7 +2003,7 @@ void OMW::Engine::go()
                                 ++applied;
                             mMechanicsManager->setMtNpcMotion(ptr, visual.group, visual.speed, target.combat);
                         };
-                        if (batch.cell == cell && cell.kind == mwmp::CellKind::Interior)
+                        if (batch.cell == cell)
                             mtNpcLifecycle.update(*mWorld, player, owner.first, batch, apply);
                         // Filter in the resolver, without copying strings, statistics and combat data.
                         const auto bound = mwmp::bindNativeNpcs(player, store->second, batch, apply, &claims);
