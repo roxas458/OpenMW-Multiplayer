@@ -666,6 +666,79 @@ namespace mwmp
         requireWorldStorageTest(freshDynamicInventoryObservation(decodedInventory, 7, 10)
             && !freshDynamicInventoryObservation(decodedInventory, 7, 11)
             && !freshDynamicInventoryObservation(decodedInventory, 8, 10));
+        // RC4.8.7: portable AI archive and exact recovery transaction.
+        DynamicAiPackage wanderAi;
+        wanderAi.repeat = true; wanderAi.initialPosition = true;
+        wanderAi.position = {1.f, 2.f, 3.f}; wanderAi.distance = 128;
+        wanderAi.duration = 4; wanderAi.remaining = 2.f; wanderAi.timeOfDay = 8;
+        DynamicAiPackage travelAi;
+        travelAi.kind = DynamicAiKind::Travel; travelAi.position = {42.f, 12.f, 0.f};
+        DynamicAiCheckpoint aiCheckpoint{*exteriorId, east, dynamicEvidence.base, {wanderAi, travelAi}};
+        requireWorldStorageTest(validDynamicAiCheckpoint(aiCheckpoint));
+        RakNet::BitStream aiPacket;
+        requireWorldStorageTest(writeDynamicAi(aiPacket, server, {aiCheckpoint, 7, 11, 900}));
+        unsigned char aiPacketType{};
+        RakNet::RakNetGUID aiPacketSender;
+        std::uint32_t aiPacketMarker{};
+        std::uint8_t aiPacketTag{};
+        DynamicAiMessage decodedAi;
+        requireWorldStorageTest(aiPacket.Read(aiPacketType) && aiPacketType == ID_MT_NPC_SNAPSHOT
+            && aiPacket.Read(aiPacketSender) && aiPacketSender == server
+            && aiPacket.Read(aiPacketMarker) && aiPacketMarker == dynamicNpcRecoveryMarker
+            && aiPacket.Read(aiPacketTag) && aiPacketTag == dynamicNpcAiObservationSubtype
+            && readDynamicAi(aiPacket, decodedAi)
+            && decodedAi.state == aiCheckpoint && decodedAi.visit == 7
+            && decodedAi.sequence == 11 && decodedAi.nativeRef == 900);
+        auto invalidAi = aiCheckpoint;
+        invalidAi.packages.front().remaining = -1.f;
+        requireWorldStorageTest(!validDynamicAiCheckpoint(invalidAi));
+        invalidAi = aiCheckpoint;
+        invalidAi.packages.back().position[0] = std::numeric_limits<float>::infinity();
+        requireWorldStorageTest(!validDynamicAiCheckpoint(invalidAi));
+        invalidAi = aiCheckpoint;
+        invalidAi.packages.resize(maxDynamicAiPackages + 1);
+        requireWorldStorageTest(!validDynamicAiCheckpoint(invalidAi));
+        auto aiWorld = exteriorWorld;
+        aiWorld.dynamicAi.emplace(*exteriorId, aiCheckpoint);
+        requireWorldStorageTest(encodePersistentWorld(aiWorld, identity, bytes)
+            && decodePersistentWorld(bytes, identity, loaded) == Status::Valid
+            && loaded.dynamicAi.at(*exteriorId) == aiCheckpoint);
+        auto wrongAiWorld = aiWorld;
+        wrongAiWorld.dynamicAi.at(*exteriorId).base = "wrong-base";
+        requireWorldStorageTest(!encodePersistentWorld(wrongAiWorld, identity, bytes));
+        requireWorldStorageTest(encodePersistentWorld(aiWorld, identity, bytes));
+        bytes[worldStorageMagic.size()] = 16;
+        bytes.resize(bytes.size() - 4);
+        storageU32(bytes, worldStorageChecksum(bytes, bytes.size()));
+        requireWorldStorageTest(decodePersistentWorld(bytes, identity, loaded) == Status::Invalid);
+        requireWorldStorageTest(encodePersistentWorld(exteriorWorld, identity, bytes));
+        bytes[worldStorageMagic.size()] = 16;
+        bytes.resize(bytes.size() - 4);
+        storageU32(bytes, worldStorageChecksum(bytes, bytes.size()));
+        requireWorldStorageTest(decodePersistentWorld(bytes, identity, loaded) == Status::Valid
+            && loaded.dynamicAi.empty());
+        const DynamicNpcInventoryOffer inventoryTransaction{*exteriorId,
+            {decodedInventory.value, *targetInventory}, 7, 11};
+        requireWorldStorageTest(dynamicInventoryOfferMatches(inventoryTransaction, decodedInventory));
+        auto staleInventoryTransaction = inventoryTransaction;
+        ++staleInventoryTransaction.sequence;
+        requireWorldStorageTest(!dynamicInventoryOfferMatches(staleInventoryTransaction, decodedInventory));
+        staleInventoryTransaction = inventoryTransaction;
+        ++staleInventoryTransaction.visit;
+        requireWorldStorageTest(!dynamicInventoryOfferMatches(staleInventoryTransaction, decodedInventory));
+        RakNet::BitStream transactionPacket;
+        requireWorldStorageTest(writeDynamicInventoryOffer(transactionPacket, server, inventoryTransaction));
+        unsigned char transactionType{};
+        RakNet::RakNetGUID transactionSender;
+        std::uint32_t transactionMarker{};
+        std::uint8_t transactionTag{};
+        DynamicNpcInventoryOffer decodedTransaction;
+        requireWorldStorageTest(transactionPacket.Read(transactionType) && transactionType == ID_MT_NPC_SNAPSHOT
+            && transactionPacket.Read(transactionSender) && transactionSender == server
+            && transactionPacket.Read(transactionMarker) && transactionMarker == dynamicNpcRecoveryMarker
+            && transactionPacket.Read(transactionTag) && transactionTag == dynamicNpcInventoryOfferSubtype
+            && readDynamicInventoryOffer(transactionPacket, decodedTransaction)
+            && dynamicInventoryOfferMatches(decodedTransaction, decodedInventory));
         auto crowdedWorld = state;
         auto crowdedBatch = seed;
         crowdedBatch.actors.clear();
