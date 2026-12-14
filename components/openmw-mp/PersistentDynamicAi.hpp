@@ -52,6 +52,7 @@ namespace mwmp
         PlayerCell cell;
         std::string base;
         DynamicAiSequence packages;
+        bool known = true; // false invalidates a previously supported checkpoint
         bool operator==(const DynamicAiCheckpoint&) const = default;
     };
     using PersistentDynamicAi = std::map<std::uint32_t, DynamicAiCheckpoint>;
@@ -59,7 +60,7 @@ namespace mwmp
     {
         return v.id >= 2 && validCell(v.cell) && v.cell.kind != CellKind::Unavailable
             && !v.base.empty() && v.base.size() <= 128 && v.base.find('\0') == std::string::npos
-            && validDynamicAiSequence(v.packages);
+            && (v.known || v.packages.empty()) && validDynamicAiSequence(v.packages);
     }
     inline bool dynamicAiMatches(const DynamicAiCheckpoint& v, const NpcBatch& record)
     {
@@ -72,7 +73,7 @@ namespace mwmp
         for (const auto& [id, v] : entries)
         {
             const auto it = records.find(id);
-            if (id != v.id || it == records.end() || !dynamicAiMatches(v, it->second)) return false;
+            if (id != v.id || !v.known || it == records.end() || !dynamicAiMatches(v, it->second)) return false;
         }
         return true;
     }
@@ -86,13 +87,15 @@ namespace mwmp
     inline bool writeDynamicAi(RakNet::BitStream& out, RakNet::RakNetGUID sender,
         const DynamicAiMessage& v, bool recovery = false, bool disk = false)
     {
-        if (!validDynamicAiCheckpoint(v.state) || (!disk && (!v.visit || !v.sequence || !v.nativeRef))) return false;
+        if (!validDynamicAiCheckpoint(v.state) || ((disk || recovery) && !v.state.known)
+            || (!disk && (!v.visit || !v.sequence || !v.nativeRef))) return false;
         out.Write(static_cast<unsigned char>(disk ? ID_MT_PLAYER_INVENTORY : ID_MT_NPC_SNAPSHOT));
         out.Write(sender);
         if (!disk) out.Write(dynamicNpcRecoveryMarker);
         out.Write(recovery ? dynamicNpcAiRecoverySubtype : dynamicNpcAiObservationSubtype);
         if (!disk) { out.Write(v.visit); out.Write(v.sequence); out.Write(v.nativeRef); }
         out.Write(v.state.id); writeCell(out, v.state.cell); writeAppearanceId(out, v.state.base);
+        out.Write(static_cast<std::uint8_t>(v.state.known));
         out.Write(static_cast<std::uint8_t>(v.state.packages.size()));
         for (const auto& p : v.state.packages)
         {
@@ -108,11 +111,13 @@ namespace mwmp
     inline bool readDynamicAi(RakNet::BitStream& in, DynamicAiMessage& result, bool disk = false)
     {
         DynamicAiMessage v;
-        std::uint8_t count{};
+        std::uint8_t known{}, count{};
         if ((!disk && (!in.Read(v.visit) || !in.Read(v.sequence) || !in.Read(v.nativeRef)
                 || !v.visit || !v.sequence || !v.nativeRef))
             || !in.Read(v.state.id) || !readCell(in, v.state.cell) || !readAppearanceId(in, v.state.base)
+            || !in.Read(known) || known > 1 || (disk && !known)
             || !in.Read(count) || count > maxDynamicAiPackages) return false;
+        v.state.known = known != 0;
         for (unsigned i = 0; i < count; ++i)
         {
             DynamicAiPackage p;
