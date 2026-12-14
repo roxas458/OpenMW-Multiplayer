@@ -51,7 +51,7 @@ namespace mwmp
         }
         template<class Visitor>
         void update(MWBase::World& world, const MWWorld::Ptr& player, RemotePlayerId owner,
-            const NpcBatch& batch, Visitor&& visitor)
+            const NpcBatch& batch, Visitor&& visitor, bool recheckConflicts = false)
         {
             if (player.isEmpty() || !player.isInCell() || batch.cell.kind != CellKind::Interior
                 || captureCell(*player.getCell()->getCell()) != batch.cell)
@@ -65,9 +65,25 @@ namespace mwmp
                 mOwner = owner;
                 mCell = batch.cell;
             }
+            const auto conflicts = [&](const std::string& base) {
+                bool conflict = false;
+                player.getCell()->forEach([&](const MWWorld::Ptr& ptr) {
+                    if (ptr == player || ptr.getRefData().getMtRemotePlayer() || ptr.getCellRef().hasContentFile() || ptr.getCellRef().getCount() <= 0
+                        || (ptr.getType() != ESM::REC_NPC_ && ptr.getType() != ESM::REC_CREA)
+                        || !ptr.getCellRef().getRefId().is<ESM::StringRefId>()
+                        || canonicalCellId(ptr.getCellRef().getRefId().getRefIdString()) != canonicalCellId(base))
+                        return true;
+                    for (const auto& [id, replica] : mReplicas)
+                        if (replica.identity == ptr.mRef) return true;
+                    conflict = true;
+                    return false;
+                });
+                return conflict;
+            };
             for (auto it = mReplicas.begin(); it != mReplicas.end();)
             {
-                if (removeGeneratedReplica(batch, it->first, it->second.base))
+                if (removeGeneratedReplica(batch, it->first, it->second.base)
+                    || (recheckConflicts && conflicts(it->second.base)))
                 {
                     remove(world, it->second);
                     it = mReplicas.erase(it);
@@ -93,19 +109,7 @@ namespace mwmp
                 if (it == mReplicas.end())
                 {
                     if (mReplicas.size() >= maxNpcStates) continue;
-                    bool conflict = false;
-                    player.getCell()->forEach([&](const MWWorld::Ptr& ptr) {
-                        if (ptr == player || ptr.getRefData().getMtRemotePlayer() || ptr.getCellRef().hasContentFile() || ptr.getCellRef().getCount() <= 0
-                            || (ptr.getType() != ESM::REC_NPC_ && ptr.getType() != ESM::REC_CREA)
-                            || !ptr.getCellRef().getRefId().is<ESM::StringRefId>()
-                            || canonicalCellId(ptr.getCellRef().getRefId().getRefIdString()) != canonicalCellId(actor.baseId))
-                            return true;
-                        for (const auto& [id, replica] : mReplicas)
-                            if (replica.identity == ptr.mRef) return true;
-                        conflict = true;
-                        return false;
-                    });
-                    if (conflict) continue;
+                    if (conflicts(actor.baseId)) continue;
                     const auto id = ESM::RefId::stringRefId(actor.baseId);
                     if (id == ESM::RefId::stringRefId("player")) continue;
                     const auto type = world.getStore().findStatic(id);
