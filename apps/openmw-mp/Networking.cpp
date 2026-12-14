@@ -455,7 +455,7 @@ void Networking::processPreviewSnapshot(RakNet::Packet* packet)
             || previous->second.actors != recovery.actors)
         {
             RakNet::BitStream archive;
-            if (writeDynamicNpcRecovery(archive, peer->GetMyGUID(), recovery)
+            if (writeDynamicNpcRecovery(archive, peer->GetMyGUID(), value.sequence, recovery)
                 && peer->Send(&archive, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, packet->guid, false))
                 sentDynamicNpcRecovery.insert_or_assign(packet->guid, std::move(recovery));
         }
@@ -920,9 +920,10 @@ void Networking::processNpcSnapshot(RakNet::Packet* packet)
     const auto payloadOffset = input.GetReadOffset();
     std::uint32_t sequence{};
     if (!input.Read(sequence)) return;
-    if (sequence == dynamicNpcRecoveryMarker) return; // Server-only envelope.
     if (sequence == npcInventoryEvidenceMarker)
     {
+        std::uint8_t subtype{};
+        if (!input.Read(subtype) || subtype == dynamicNpcRecoverySubtype) return;
         processNpcInventoryEvidence(packet);
         return;
     }
