@@ -2,6 +2,7 @@
 #define OPENMW_ESM_OBJECTSTATE_H
 
 #include <string>
+#include <algorithm>
 #include <vector>
 
 #include <components/esm/luascripts.hpp>
@@ -23,6 +24,19 @@ namespace ESM
     struct DoorState;
     struct NpcState;
 
+    // Persisted identity is a hint, not a network lease or proof of ownership.
+    struct MultiplayerNpcIdentity
+    {
+        std::uint32_t id = 0;
+        std::string world;
+        bool valid() const
+        {
+            return id >= 2 && !world.empty() && world.size() <= 128
+                && std::all_of(world.begin(), world.end(), [](unsigned char c) { return c >= 33 && c <= 126; });
+        }
+        bool operator==(const MultiplayerNpcIdentity&) const = default;
+    };
+
     // format 0, saved games only
 
     ///< \brief Save state for objects, that do not use custom data
@@ -37,6 +51,7 @@ namespace ESM
         ActorIdConverter* mActorIdConverter = nullptr;
         FormatVersion mVersion = DefaultFormatVersion;
         uint32_t mFlags = 0;
+        MultiplayerNpcIdentity mMtNpcIdentity;
         unsigned char mHasLocals = 0;
         unsigned char mEnabled = 0;
 
