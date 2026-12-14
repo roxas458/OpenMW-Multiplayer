@@ -110,6 +110,7 @@ namespace mwmp
         DynamicNpcLocalState dynamicNpcAdoptionState(const PlayerCell& cell, std::uint32_t id, std::uint32_t nativeRef);
         std::optional<std::uint32_t> persistentNpcId(const PlayerCell& cell, std::uint32_t localReference) const;
         std::string persistentNpcWorld(const PlayerCell& cell, std::uint32_t localReference) const;
+        std::optional<std::uint32_t> persistentNpcReference(const PlayerCell& source, std::uint32_t id) const;
         bool hasPendingNpcRecovery() const;
         bool isLocalPlayer(RemotePlayerId id) const;
         RemotePlayerId localPlayerId() const;
