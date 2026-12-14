@@ -550,6 +550,61 @@ namespace mwmp
         requireWorldStorageTest(adoptionRegistry.reserveAdoption(24, claim, exteriorRecovery, emptyLocal,
             adoptionNow + dynamicNpcAdoptionTimeout));
 
+        // RC4.8.6: saved hints must rebind exactly one archive ID, not allocate
+        // another ID or revive a concurrent owner.
+        DynamicNpcRegistry reboundRegistry;
+        reboundRegistry.records = exteriorRegistry.records;
+        auto savedRoster = restoredBatch;
+        const DynamicNpcSavedHints savedHints{{claim.nativeRef, {*exteriorId, "fixture-world"}}};
+        requireWorldStorageTest(validDynamicNpcSavedHints(savedRoster, savedHints));
+        RakNet::BitStream savedRosterPacket;
+        requireWorldStorageTest(writeDynamicNpcSavedRoster(savedRosterPacket, server, savedRoster, savedHints));
+        unsigned char savedRosterType{};
+        RakNet::RakNetGUID savedRosterSender;
+        std::uint32_t savedRosterMarker{};
+        std::uint8_t savedRosterTag{};
+        NpcBatch decodedSavedRoster;
+        DynamicNpcSavedHints decodedSavedHints;
+        requireWorldStorageTest(savedRosterPacket.Read(savedRosterType) && savedRosterType == ID_MT_NPC_SNAPSHOT
+            && savedRosterPacket.Read(savedRosterSender) && savedRosterSender == server
+            && savedRosterPacket.Read(savedRosterMarker) && savedRosterMarker == dynamicNpcRecoveryMarker
+            && savedRosterPacket.Read(savedRosterTag) && savedRosterTag == dynamicNpcSavedRosterSubtype
+            && readDynamicNpcSavedRoster(savedRosterPacket, server, decodedSavedRoster, decodedSavedHints)
+            && decodedSavedRoster.actors == savedRoster.actors && decodedSavedHints == savedHints);
+        requireWorldStorageTest(!reboundRegistry.observe(31, savedRoster, adoptionNow, savedHints, "wrong-world")
+            && !reboundRegistry.boundId(31, claim.nativeRef) && reboundRegistry.records.size() == 1);
+        requireWorldStorageTest(!reboundRegistry.observe(31, wrongRestore, adoptionNow, savedHints, "fixture-world")
+            && !reboundRegistry.boundId(31, claim.nativeRef));
+        reboundRegistry.observe(31, savedRoster, adoptionNow, savedHints, "fixture-world");
+        requireWorldStorageTest(reboundRegistry.boundId(31, claim.nativeRef) == claim.id
+            && reboundRegistry.records.size() == 1
+            && reboundRegistry.bindingsFor(31, savedRoster, savedHints, "fixture-world").ids.at(claim.nativeRef) == claim.id);
+        requireWorldStorageTest(reboundRegistry.bindingsFor(31, savedRoster, savedHints, "wrong-world").ids.empty());
+        reboundRegistry.observe(32, savedRoster, adoptionNow, savedHints, "fixture-world");
+        requireWorldStorageTest(!reboundRegistry.boundId(32, claim.nativeRef));
+        auto duplicateSavedHints = savedHints;
+        auto duplicateSavedRoster = savedRoster;
+        auto duplicateSavedActor = duplicateSavedRoster.actors.front();
+        ++duplicateSavedActor.reference;
+        duplicateSavedRoster.actors.push_back(duplicateSavedActor);
+        duplicateSavedHints.emplace(duplicateSavedActor.reference, savedHints.begin()->second);
+        requireWorldStorageTest(!validDynamicNpcSavedHints(duplicateSavedRoster, duplicateSavedHints));
+        auto movedSavedRoster = savedRoster;
+        movedSavedRoster.sequence++;
+        movedSavedRoster.cell = west;
+        movedSavedRoster.actors.front().position[0] = -1.f;
+        requireWorldStorageTest(reboundRegistry.observe(31, movedSavedRoster, adoptionNow, savedHints, "fixture-world")
+            && reboundRegistry.records.at(claim.id).cell == west);
+        reboundRegistry.expireNativeBindings(adoptionNow + std::chrono::seconds(2),
+            [](RemotePlayerId, const PlayerCell&) { return false; });
+        requireWorldStorageTest(reboundRegistry.boundId(31, claim.nativeRef) == claim.id);
+        reboundRegistry.expireNativeBindings(adoptionNow + std::chrono::seconds(4),
+            [](RemotePlayerId, const PlayerCell&) { return false; });
+        requireWorldStorageTest(!reboundRegistry.boundId(31, claim.nativeRef));
+        reboundRegistry.observe(32, movedSavedRoster, adoptionNow + std::chrono::seconds(4), savedHints, "fixture-world");
+        requireWorldStorageTest(reboundRegistry.boundId(32, claim.nativeRef) == claim.id
+            && reboundRegistry.records.size() == 1);
+
         auto exteriorWorld = state;
         exteriorWorld.dynamicNpcs = exteriorRegistry.records;
         requireWorldStorageTest(encodePersistentWorld(exteriorWorld, identity, bytes));
@@ -595,7 +650,7 @@ namespace mwmp
         const auto grantPlan = planNpcInventoryRecovery(observedInventory, *targetInventory, true);
         requireWorldStorageTest(grantPlan && !npcInventoryRecoveryWithoutGrants(*grantPlan));
         RakNet::BitStream dynamicInventoryPacket;
-        requireWorldStorageTest(writeDynamicInventory(dynamicInventoryPacket, server, {*exteriorId, observedInventory}));
+        requireWorldStorageTest(writeDynamicInventory(dynamicInventoryPacket, server, {*exteriorId, observedInventory, 7, 11}));
         unsigned char dynamicInventoryType{};
         RakNet::RakNetGUID dynamicInventorySender;
         std::uint32_t dynamicInventoryMarker{};
@@ -606,7 +661,11 @@ namespace mwmp
             && dynamicInventoryPacket.Read(dynamicInventoryMarker) && dynamicInventoryMarker == dynamicNpcRecoveryMarker
             && dynamicInventoryPacket.Read(dynamicInventoryTag) && dynamicInventoryTag == dynamicNpcInventorySubtype
             && readDynamicInventory(dynamicInventoryPacket, decodedInventory)
-            && decodedInventory.id == *exteriorId && decodedInventory.value == observedInventory);
+            && decodedInventory.id == *exteriorId && decodedInventory.value == observedInventory
+            && decodedInventory.visit == 7 && decodedInventory.sequence == 11);
+        requireWorldStorageTest(freshDynamicInventoryObservation(decodedInventory, 7, 10)
+            && !freshDynamicInventoryObservation(decodedInventory, 7, 11)
+            && !freshDynamicInventoryObservation(decodedInventory, 8, 10));
         auto crowdedWorld = state;
         auto crowdedBatch = seed;
         crowdedBatch.actors.clear();
