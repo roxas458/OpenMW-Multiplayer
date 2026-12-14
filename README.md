@@ -15,11 +15,11 @@ Independent open-source multiplayer project based on OpenMW 0.51.0 and TES3MP, p
 
 | Component | Current state |
 | --- | --- |
-| Development candidate | 1.0.0 RC4.8.1 persistent dynamic NPC archive (validation pending) |
+| Development candidate | 1.0.0 RC4.8.2 experimental native dynamic NPC recovery (validation pending) |
 | Engine | OpenMW 0.51.0 |
 | Network protocol | 61 |
 | World archive | MTW v14 (reads v13; back up before upgrade) |
-| Windows x64 | [Successful RC4.7.2 validation](https://github.com/roxas458/OpenMW-Multiplayer/actions/runs/49134529432); RC4.8.1 not yet built |
+| Windows x64 | [Successful RC4.7.2 validation](https://github.com/roxas458/OpenMW-Multiplayer/actions/runs/49134529432); RC4.8.2 not yet built |
 | Public stable release | Not yet published |
 
 ## Features
@@ -32,7 +32,7 @@ Independent open-source multiplayer project based on OpenMW 0.51.0 and TES3MP, p
 - Opt-in Lua shared variables and event counters through `openmw.multiplayer`.
 - Qt launcher with server profiles and server browser.
 
-These features are implemented to varying degrees; passing automated validation is not proof of full campaign or mod compatibility. Arbitrary Lua/MWScript side effects, generated actor persistence, and Tamriel Rebuilt gameplay still require further development or testing.
+These features are implemented to varying degrees; passing automated validation is not proof of full campaign or mod compatibility. RC4.8.2 adds experimental in-game restoration of eligible archived interior NPCs as transient replicas. Live authority adoption, generated exterior actors, arbitrary Lua/MWScript side effects and Tamriel Rebuilt gameplay still require further development or testing.
 
 ## Getting started
 
@@ -50,6 +50,7 @@ RC4.7 changes the multiplayer client and server to `openmw-mp.exe` and `openmw-m
 - [Mod compatibility](docs/morrowind-together/RC4.6.3-MOD-COMPATIBILITY.md)
 - [Lua multiplayer API](docs/morrowind-together/RC4.6.4-LUA-SYNC.md)
 - [Modded world validation](docs/morrowind-together/RC4.6.5-MODDED-WORLD.md)
+- [RC4.8.2 experimental dynamic NPC recovery](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.8.2.md)
 - [RC4.8.1 dynamic entity persistence](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.8.1.md)
 - [RC4.8 world synchronization and validation notes](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.8.md)
 - [Stability audit](docs/morrowind-together/RC4.6.5-STABILITY-AUDIT.md)
