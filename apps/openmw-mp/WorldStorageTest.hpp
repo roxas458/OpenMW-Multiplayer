@@ -453,6 +453,29 @@ namespace mwmp
         const auto exteriorId = exteriorRegistry.boundId(17, exteriorActor.reference);
         requireWorldStorageTest(exteriorId.has_value() && !exteriorRegistry.boundId(18, exteriorActor.reference));
         requireWorldStorageTest(exteriorRegistry.recoveryBatch(west).actors.empty());
+        const auto mapping = exteriorRegistry.bindingsFor(17, westBatch);
+        requireWorldStorageTest(dynamicNpcBindingsMatch(mapping, westBatch)
+            && mapping.ids.at(exteriorActor.reference) == *exteriorId
+            && exteriorRegistry.bindingsFor(18, westBatch).ids.empty());
+        RakNet::BitStream bindingPacket;
+        requireWorldStorageTest(writeDynamicNpcBindings(bindingPacket, server, mapping));
+        unsigned char bindingType{};
+        RakNet::RakNetGUID bindingSender;
+        std::uint32_t bindingMarker{};
+        std::uint8_t bindingSubtype{};
+        DynamicNpcBindings decodedBindings;
+        requireWorldStorageTest(bindingPacket.Read(bindingType) && bindingType == ID_MT_NPC_SNAPSHOT
+            && bindingPacket.Read(bindingSender) && bindingSender == server
+            && bindingPacket.Read(bindingMarker) && bindingMarker == dynamicNpcRecoveryMarker
+            && bindingPacket.Read(bindingSubtype) && bindingSubtype == dynamicNpcBindingSubtype
+            && readDynamicNpcBindings(bindingPacket, decodedBindings)
+            && decodedBindings.ids == mapping.ids && dynamicNpcBindingsMatch(decodedBindings, westBatch));
+        auto staleBinding = mapping;
+        ++staleBinding.sequence;
+        requireWorldStorageTest(!dynamicNpcBindingsMatch(staleBinding, westBatch));
+        staleBinding = mapping;
+        staleBinding.ids.emplace(exteriorActor.reference + 1, *exteriorId);
+        requireWorldStorageTest(!validDynamicNpcBindings(staleBinding));
         auto eastBatch = westBatch;
         eastBatch.sequence = 2;
         eastBatch.cell = east;
