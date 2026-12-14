@@ -1258,6 +1258,13 @@ void Networking::processDynamicInventory(RakNet::Packet* packet, RakNet::BitStre
     dynamicInventoryConfirmed.insert_or_assign(entry.id, source);
     auto durable = evidence;
     durable.reference = entry.id;
+    if (committed)
+    {
+        auto& receipt = dynamicRecoveryReceipts[entry.id];
+        if (receipt.revision < std::numeric_limits<std::uint32_t>::max()) ++receipt.revision;
+        receipt.result = durable;
+        worldStorageDirty = true;
+    }
     if (saved == dynamicNpcInventories.end() || saved->second != durable)
     {
         dynamicNpcInventories.insert_or_assign(entry.id, std::move(durable));
@@ -2132,6 +2139,7 @@ void Networking::configureWorldStorage(const std::filesystem::path& path, const 
     persistentNpcs = std::move(loaded.npcs);
     dynamicNpcRegistry.records = std::move(loaded.dynamicNpcs);
     dynamicNpcInventories = std::move(loaded.dynamicInventories);
+    dynamicRecoveryReceipts = std::move(loaded.dynamicRecoveryReceipts);
     dynamicNpcAi = std::move(loaded.dynamicAi);
     dynamicNpcSessionAi.clear();
     dynamicInventoryConfirmed.clear();
@@ -2169,7 +2177,7 @@ bool Networking::flushWorldStorage()
     try
     {
         const PersistentWorld state{sharedWorld.checkpoint, regionalWeather.states, sharedGlobals.checkpoint,
-            cellProgress.cells, questAuthority.persistentQuests(), transferReceipts, persistentNpcs, npcInventoryEvidence, dynamicNpcRegistry.records, dynamicNpcInventories, dynamicNpcAi};
+            cellProgress.cells, questAuthority.persistentQuests(), transferReceipts, persistentNpcs, npcInventoryEvidence, dynamicNpcRegistry.records, dynamicNpcInventories, dynamicNpcAi, dynamicRecoveryReceipts};
         savePersistentWorld(worldStoragePath, worldStorageIdentity, state);
         worldStorageDirty = false;
         LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "MT_WORLD_STORAGE_SAVED");
