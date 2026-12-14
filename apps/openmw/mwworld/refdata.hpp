@@ -4,6 +4,7 @@
 #include <components/esm/position.hpp>
 #include <components/esm/refid.hpp>
 #include <components/esm3/animationstate.hpp>
+#include <components/esm3/objectstate.hpp>
 
 #include "../mwscript/locals.hpp"
 #include "../mwworld/customdata.hpp"
@@ -58,6 +59,7 @@ namespace MWWorld
         bool mMtObjectReplica = false;
         // A server-restored actor remains a transient network object even
         // while it has a local AI lease. Never copy or serialize this grant.
+        ESM::MultiplayerNpcIdentity mMtPersistentNpcIdentity;
         std::uint32_t mMtDynamicNpcId = 0;
         bool mMtDynamicNpcAuthority = false;
         std::chrono::steady_clock::time_point mMtDynamicNpcExpires{};
@@ -84,6 +86,16 @@ namespace MWWorld
         void setMtRemotePlayer(std::uint64_t id) { mMtRemotePlayer = id; }
         bool isMtObjectReplica() const { return mMtObjectReplica; }
         void setMtObjectReplica(bool value) { mMtObjectReplica = value; }
+        const ESM::MultiplayerNpcIdentity& getMtPersistentNpcIdentity() const { return mMtPersistentNpcIdentity; }
+        void setMtPersistentNpcIdentity(const ESM::MultiplayerNpcIdentity& value)
+        {
+            const auto next = value.valid() ? value : ESM::MultiplayerNpcIdentity{};
+            if (next != mMtPersistentNpcIdentity)
+            {
+                mMtPersistentNpcIdentity = next;
+                mChanged = true;
+            }
+        }
         std::uint32_t getMtDynamicNpcId() const { return mMtDynamicNpcId; }
         bool isMtDynamicNpcPublishing() const
         {
