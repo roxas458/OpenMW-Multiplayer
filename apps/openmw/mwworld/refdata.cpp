@@ -43,6 +43,7 @@ namespace MWWorld
         mFlags = refData.mFlags;
         mMtRemotePlayer = refData.mMtRemotePlayer;
         mMtObjectReplica = refData.mMtObjectReplica;
+        mMtPersistentNpcIdentity = {}; // copying creates no persistent identity claim
         mMtDynamicNpcId = 0;
         mMtDynamicNpcAuthority = false;
         mMtDynamicNpcExpires = {};
