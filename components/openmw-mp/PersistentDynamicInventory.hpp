@@ -45,6 +45,47 @@ namespace mwmp
         }
         return true;
     }
+    // Durable last recovery receipt, not a live grant. Never persist a
+    // connection GUID, visit token or pending native mutation.
+    inline constexpr std::uint8_t dynamicNpcRecoveryReceiptSubtype = 246;
+    struct DynamicNpcRecoveryReceipt
+    {
+        std::uint32_t revision = 0;
+        NpcInventoryEvidence result;
+        bool operator==(const DynamicNpcRecoveryReceipt&) const = default;
+    };
+    using DynamicNpcRecoveryReceipts = std::map<std::uint32_t, DynamicNpcRecoveryReceipt>;
+    inline bool validDynamicRecoveryReceipts(const DynamicNpcRecoveryReceipts& receipts,
+        const PersistentDynamicInventories& inventories, const PersistentDynamicNpcs& records)
+    {
+        if (receipts.size() > maxDynamicNpcRecords) return false;
+        for (const auto& [id, receipt] : receipts)
+        {
+            const auto actor = records.find(id);
+            if (!receipt.revision || receipt.result.reference != id || !inventories.contains(id)
+                || actor == records.end() || !dynamicInventoryBelongs(receipt.result, actor->second)) return false;
+        }
+        return true;
+    }
+    inline bool writeDynamicRecoveryReceipt(RakNet::BitStream& out, RakNet::RakNetGUID diskGuid,
+        std::uint32_t id, const DynamicNpcRecoveryReceipt& receipt)
+    {
+        if (id < 2 || !receipt.revision || receipt.result.reference != id
+            || !validNpcInventoryEvidence(receipt.result, true)) return false;
+        out.Write(static_cast<unsigned char>(ID_MT_PLAYER_INVENTORY)); out.Write(diskGuid);
+        out.Write(dynamicNpcRecoveryReceiptSubtype); out.Write(id); out.Write(receipt.revision);
+        return writeNpcInventoryPayload(out, receipt.result, true)
+            && out.GetNumberOfBytesUsed() <= maxNpcInventoryRecordBytes;
+    }
+    inline bool readDynamicRecoveryReceipt(RakNet::BitStream& in, std::uint32_t& id, DynamicNpcRecoveryReceipt& result)
+    {
+        DynamicNpcRecoveryReceipt receipt;
+        std::uint32_t key{};
+        if (!in.Read(key) || key < 2 || !in.Read(receipt.revision) || !receipt.revision
+            || !readNpcInventoryPayload(in, receipt.result, true) || receipt.result.reference != key
+            || in.GetNumberOfUnreadBits()) return false;
+        id = key; result = std::move(receipt); return true;
+    }
     inline bool writeDynamicInventory(RakNet::BitStream& out, RakNet::RakNetGUID sender,
         const DynamicNpcInventory& v, bool disk = false)
     {
