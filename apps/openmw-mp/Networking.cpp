@@ -1122,8 +1122,14 @@ void Networking::processDynamicAi(RakNet::Packet* packet, RakNet::BitStream& inp
                     && canonicalCellId(actor.baseId) == canonicalCellId(state.base);
             })) return;
     const auto saved = dynamicNpcAi.find(state.id);
-    if (saved == dynamicNpcAi.end() && dynamicNpcAi.size() >= maxDynamicNpcRecords) return;
+    if (state.known && saved == dynamicNpcAi.end() && dynamicNpcAi.size() >= maxDynamicNpcRecords) return;
     dynamicAiWatermarks.insert_or_assign(packet->guid, message.sequence);
+    // Unsupported package transitions invalidate an older portable checkpoint.
+    if (!state.known)
+    {
+        worldStorageDirty |= dynamicNpcAi.erase(state.id) != 0;
+        return;
+    }
     if (saved == dynamicNpcAi.end() || saved->second != state)
     {
         dynamicNpcAi.insert_or_assign(state.id, state);
