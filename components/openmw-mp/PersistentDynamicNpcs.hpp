@@ -330,7 +330,14 @@ namespace mwmp
                         bool nearby = true;
                         for (unsigned i = 0; i < 3; ++i)
                             nearby = nearby && std::abs(source.position[i] - expected.position[i]) <= 2.f;
-                        if (!nearby || source.statistics != expected.statistics) continue;
+                        const auto& a = source.statistics;
+                        const auto& b = expected.statistics;
+                        bool matchingStats = a.level == b.level && a.dead == b.dead && a.attributes == b.attributes;
+                        for (unsigned i = 0; i < 3; ++i)
+                            matchingStats = matchingStats && a.dynamics[i].base == b.dynamics[i].base
+                                && a.dynamics[i].modifier == b.dynamics[i].modifier
+                                && std::abs(a.dynamics[i].current - b.dynamics[i].current) <= 0.5f;
+                        if (!nearby || !matchingStats) continue;
                         binding = mBindings.emplace(key, reserved.request.id).first;
                         reserved.committed = true;
                     }
