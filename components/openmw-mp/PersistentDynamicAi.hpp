@@ -94,7 +94,7 @@ namespace mwmp
             const auto target = records.find(p.targetId);
             if (target == records.end() || !validDynamicNpcRecord(target->second)
                 || canonicalCellId(target->second.actors.front().baseId) != canonicalCellId(p.targetBase)
-                || (requirePresent && (!target->second.complete || target->second.cell != v.cell
+                || (requirePresent && (!target->second.complete || !npcCellInScope(v.cell, target->second.cell)
                     || target->second.actors.front().statistics.dead))) return false;
         }
         return true;
