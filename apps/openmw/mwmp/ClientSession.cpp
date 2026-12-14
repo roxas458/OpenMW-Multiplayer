@@ -167,7 +167,7 @@ struct mwmp::ClientSession::Impl
     std::set<NpcInventoryKey> attemptedNpcInventories;
     NpcBindingSummary npcBinding;
     unsigned npcApplied = 0, npcExpired = 0, npcSuppressed = 0;
-    struct SentNpc { NpcBatch value; std::chrono::steady_clock::time_point sent; };
+    struct SentNpc { NpcBatch value; std::chrono::steady_clock::time_point sent; DynamicNpcSavedHints hints; };
     std::map<PlayerCell, SentNpc> npcSent;
     std::map<NpcOwnerCell, std::chrono::steady_clock::time_point> npcReceived;
     void pruneNpcOwner(RemotePlayerId owner, const PlayerCell& center)
@@ -721,7 +721,7 @@ bool mwmp::ClientSession::hasLocalNpcAuthority(const PlayerCell& cell) const
     return isConnected() && !isNpcHandoffPending(cell) && isNpcSnapshotFresh({mImpl->peer->GetMyGUID().g, cell});
 }
 
-bool mwmp::ClientSession::publishNpcs(const PlayerCell& cell, const std::vector<NpcState>& actors, bool complete)
+bool mwmp::ClientSession::publishNpcs(const PlayerCell& cell, const std::vector<NpcState>& actors, bool complete, const DynamicNpcSavedHints& hints)
 {
     if (!isConnected() || !mImpl->sequence || !npcCellInScope(mImpl->publishedCell, cell)
         || mImpl->npcSequence == std::numeric_limits<std::uint32_t>::max()) return false;
@@ -730,7 +730,7 @@ bool mwmp::ClientSession::publishNpcs(const PlayerCell& cell, const std::vector<
         || (mImpl->pendingCombatClaim && mImpl->pendingCombatClaim->cell == cell
             && std::chrono::steady_clock::now() - mImpl->lastCombatClaim < npcAuthorityTimeout)) return false;
     NpcBatch value{mImpl->npcSequence + 1, cell, actors, complete};
-    if (!validNpcBatch(value)) return false;
+    if (!validDynamicNpcSavedHints(value, hints)) return false;
     // Enumeration order is not state. Normalize before heartbeat comparison
     // so reordered-but-identical rosters do not produce redundant packets.
     std::sort(value.actors.begin(), value.actors.end(), [](const auto& a, const auto& b) {
@@ -743,17 +743,20 @@ bool mwmp::ClientSession::publishNpcs(const PlayerCell& cell, const std::vector<
     const auto echoed = mImpl->npcs.find(key);
     const auto acknowledgedSequence = echoed != mImpl->npcs.end() && isNpcSnapshotFresh(key)
         ? echoed->second.sequence : 0u;
-    if (last != mImpl->npcSent.end()
+    if (last != mImpl->npcSent.end() && last->second.hints == hints
         && npcSuppressUnchanged(last->second.value, value, acknowledgedSequence, last->second.sent, now))
     {
         ++mImpl->npcSuppressed;
         return true;
     }
     RakNet::BitStream out;
-    if (!writeNpcBatch(out, mImpl->peer->GetMyGUID(), value)
-        || !mImpl->peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, mImpl->server, false)) return false;
+    const auto guid = mImpl->peer->GetMyGUID();
+    const bool encoded = hints.empty() ? writeNpcBatch(out, guid, value)
+        : writeDynamicNpcSavedRoster(out, guid, value, hints);
+    if (!encoded || !mImpl->peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, mImpl->server, false))
+        return false;
     mImpl->npcSequence = value.sequence;
-    mImpl->npcSent.insert_or_assign(cell, Impl::SentNpc{std::move(value), now});
+    mImpl->npcSent.insert_or_assign(cell, Impl::SentNpc{std::move(value), now, hints});
     return true;
 }
 
@@ -1651,7 +1654,7 @@ bool mwmp::ClientSession::poll()
                         mImpl->dynamicInventoryOffers.insert_or_assign(offer.id, std::move(offer));
                     continue;
                 }
-                if (subtype == dynamicNpcInventorySubtype) continue;
+                if (subtype == dynamicNpcInventorySubtype || subtype == dynamicNpcSavedRosterSubtype) continue;
                 if (subtype == dynamicNpcBindingSubtype)
                 {
                     DynamicNpcBindings bindings;
