@@ -164,6 +164,8 @@ namespace  mwmp
         void processDynamicNpcAdoption(RakNet::Packet* packet, RakNet::BitStream& input);
         void processDynamicInventory(RakNet::Packet* packet, RakNet::BitStream& input);
         void processDynamicAi(RakNet::Packet* packet, RakNet::BitStream& input);
+        bool dynamicAiTargetsOwned(const DynamicAiCheckpoint& state, RakNet::RakNetGUID owner,
+            std::chrono::steady_clock::time_point now) const;
         void processNpcInventoryEvidence(RakNet::Packet* packet);
         void processNpcCombatRequest(RakNet::Packet* packet);
         void processNpcCombatAck(RakNet::Packet* packet);
