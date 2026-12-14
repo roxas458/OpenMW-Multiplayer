@@ -1434,6 +1434,10 @@ void OMW::Engine::go()
     mwmp::PlayerCell mtBindingCell;
     mwmp::NativeNpcLifecycle mtNpcLifecycle;
     mwmp::NativeNpcLifecycle mtArchivedNpcLifecycle;
+    // Opt in while native save integration and cross-cell transfer are still
+    // pending. Ordinary clients continue using visual archive replicas.
+    const auto* mtAdoptionEnv = std::getenv("OMWMP_EXPERIMENTAL_NPC_AUTHORITY");
+    const bool mtExperimentalNpcAuthority = mtAdoptionEnv && std::string_view(mtAdoptionEnv) == "1";
     auto mtNextArchivedNpc = mtNextSnapshot;
     mwmp::NpcPoseTracks mtNpcPoseTracks;
     mwmp::NativeRemoteActorProbe mtNativeActorProbe;
@@ -1926,9 +1930,10 @@ void OMW::Engine::go()
                     }
                 }
                 mtArchivedNpcLifecycle.clearOutsideCell(*mWorld, cell);
-                // Archived actors are visual, non-publishing replicas until a
-                // native authority adoption protocol is available. Prefer
-                // any live observation over a saved actor with the same base.
+                mtArchivedNpcLifecycle.reconcileAdoptions(*mWorld, *mMtSession, cell,
+                    haveLocal && mtExperimentalNpcAuthority && !mMtRemoteValidation);
+                // Prefer native/live observations over unclaimed archived actors.
+                // Confirmed local adoptions survive an empty recovery roster.
                 const auto* archive = haveLocal && !mMtRemoteValidation
                     ? mMtSession->dynamicNpcRecovery(cell) : nullptr;
                 if (!archive)
@@ -1949,10 +1954,13 @@ void OMW::Engine::go()
                     const auto player = mWorld->getPlayerPtr();
                     mtArchivedNpcLifecycle.update(*mWorld, player, 0, filtered,
                         [&](const MWWorld::Ptr& ptr, const mwmp::NpcState& target) {
-                            mwmp::applyNpcStatistics(*mMechanicsManager, ptr, target.statistics);
+                            if (ptr.getRefData().isMtDynamicNpcPublishing()) return;
+                            const bool statsApplied = mwmp::applyNpcStatistics(*mMechanicsManager, ptr, target.statistics);
                             mwmp::applyNativeNpcTransform(*mWorld, ptr, cell, target, 0.1f);
                             mMechanicsManager->setMtNpcMotion(ptr, target.motion, target.motionSpeed, target.combat);
-                        }, true);
+                            if (mtExperimentalNpcAuthority && statsApplied)
+                                mMtSession->requestDynamicNpcAdoption(cell, target.reference, ptr.getCellRef().getRefNum().mIndex);
+                        }, true, mtExperimentalNpcAuthority);
                     mtNextArchivedNpc = now + std::chrono::milliseconds(100);
                 }
                 mtNpcLifecycle.clearOutsideCell(*mWorld, cell);
