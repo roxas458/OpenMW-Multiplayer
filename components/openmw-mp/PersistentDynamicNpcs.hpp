@@ -203,7 +203,10 @@ namespace mwmp
         {
             out.Write(ref); out.Write(hint.id); writeAppearanceId(out, hint.world);
         }
-        return writeNpcBatch(out, sender, batch) && out.GetNumberOfBytesUsed() <= maxDynamicNpcSavedRosterBytes;
+        RakNet::BitStream nested;
+        if (!writeNpcBatch(nested, sender, batch)) return false;
+        out.WriteAlignedBytes(nested.GetData(), nested.GetNumberOfBytesUsed());
+        return out.GetNumberOfBytesUsed() <= maxDynamicNpcSavedRosterBytes;
     }
     inline bool readDynamicNpcSavedRoster(RakNet::BitStream& in, RakNet::RakNetGUID sender,
         NpcBatch& result, DynamicNpcSavedHints& hints)
