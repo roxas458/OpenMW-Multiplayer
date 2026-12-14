@@ -153,6 +153,7 @@ struct mwmp::ClientSession::Impl
     std::optional<NpcBatch> dynamicNpcRecovery;
     std::map<PlayerCell, DynamicNpcBindings> dynamicNpcBindings;
     std::map<std::uint32_t, DynamicNpcInventoryOffer> dynamicInventoryOffers;
+    std::map<std::uint32_t, DynamicNpcInventory> dynamicInventorySent;
     std::uint32_t dynamicNpcVisitSequence = 0;
     std::uint32_t dynamicInventorySequence = 0;
     std::uint32_t dynamicAiSequence = 0;
@@ -257,7 +258,7 @@ void mwmp::ClientSession::disconnect()
     mImpl->dynamicInventorySequence = 0;
     mImpl->dynamicAiSequence = 0;
     mImpl->dynamicAiRecovery.clear();
-    mImpl->dynamicNpcBindings.clear(); mImpl->dynamicNpcAdoptions.clear(); mImpl->dynamicInventoryOffers.clear();
+    mImpl->dynamicNpcBindings.clear(); mImpl->dynamicNpcAdoptions.clear(); mImpl->dynamicInventoryOffers.clear(); mImpl->dynamicInventorySent.clear();
     mImpl->sentNpcInventories.clear(); mImpl->sharedCorpseInventories.clear(); mImpl->npcInventoryOffers.clear(); mImpl->attemptedNpcInventories.clear();
     mImpl->npcBinding = {};
     mImpl->npcApplied = 0;
@@ -493,7 +494,7 @@ bool mwmp::ClientSession::publishSnapshot(const PlayerCell& cell, const std::arr
             mImpl->lastJournalSend = {};
         mImpl->sharedCorpseInventories.clear();
         mImpl->dynamicNpcRecovery.reset();
-        mImpl->dynamicNpcBindings.clear(); mImpl->dynamicNpcAdoptions.clear(); mImpl->dynamicInventoryOffers.clear();
+        mImpl->dynamicNpcBindings.clear(); mImpl->dynamicNpcAdoptions.clear(); mImpl->dynamicInventoryOffers.clear(); mImpl->dynamicInventorySent.clear();
         mImpl->dynamicAiRecovery.clear();
         mImpl->dynamicNpcVisitSequence = mImpl->sequence;
         mImpl->publishedCell = cell;
@@ -802,12 +803,15 @@ bool mwmp::ClientSession::publishDynamicNpcInventory(const NpcInventoryEvidence&
     const auto id = persistentNpcId(evidence.cell, evidence.reference);
     if (!id || mImpl->dynamicInventorySequence == std::numeric_limits<std::uint32_t>::max()) return false;
     RakNet::BitStream out;
+    if (!mImpl->dynamicInventorySent.contains(*id) && mImpl->dynamicInventorySent.size() >= maxNpcStates) return false;
     const auto sequence = mImpl->dynamicInventorySequence + 1;
-    if (!writeDynamicInventory(out, mImpl->peer->GetMyGUID(),
-            {*id, evidence, mImpl->dynamicNpcVisitSequence, sequence})
+    const DynamicNpcInventory sent{*id, evidence, mImpl->dynamicNpcVisitSequence, sequence};
+    if (!writeDynamicInventory(out, mImpl->peer->GetMyGUID(), sent)
         || !mImpl->peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, mImpl->server, false))
         return false;
     mImpl->dynamicInventorySequence = sequence;
+    mImpl->dynamicInventorySent.insert_or_assign(*id, sent);
+    mImpl->dynamicInventoryOffers.erase(*id);
     return true;
 }
 
@@ -818,9 +822,15 @@ std::optional<mwmp::NpcInventoryRecoveryOffer> mwmp::ClientSession::takeDynamicN
     if (!id || observed.cell != mImpl->publishedCell) return std::nullopt;
     const auto it = mImpl->dynamicInventoryOffers.find(*id);
     if (it == mImpl->dynamicInventoryOffers.end()) return std::nullopt;
-    auto offer = std::move(it->second.value);
+    auto transaction = std::move(it->second);
     mImpl->dynamicInventoryOffers.erase(it);
-    if (offer.expected != observed) return std::nullopt;
+    const auto sent = mImpl->dynamicInventorySent.find(*id);
+    if (sent == mImpl->dynamicInventorySent.end() || !dynamicInventoryOfferMatches(transaction, sent->second)
+        || transaction.visit != mImpl->dynamicNpcVisitSequence || transaction.value.expected != observed)
+        return std::nullopt;
+    auto offer = std::move(transaction.value);
+    // Consume this exact observation even if native preflight later fails.
+    mImpl->dynamicInventorySent.erase(sent);
     const auto plan = planNpcInventoryRecovery(observed, offer.target, true);
     if (!plan || !npcInventoryRecoveryWithoutGrants(*plan)) return std::nullopt;
     return offer;
@@ -1707,11 +1717,13 @@ bool mwmp::ClientSession::poll()
                 {
                     DynamicNpcInventoryOffer offer;
                     if (packet->length <= maxNpcInventoryOfferBytes && readDynamicInventoryOffer(input, offer)
-                        && offer.value.expected.cell == mImpl->publishedCell
-                        && persistentNpcId(offer.value.expected.cell, offer.value.expected.reference) == offer.id
-                        && (mImpl->dynamicInventoryOffers.contains(offer.id)
-                            || mImpl->dynamicInventoryOffers.size() < maxNpcStates))
-                        mImpl->dynamicInventoryOffers.insert_or_assign(offer.id, std::move(offer));
+                        && offer.visit == mImpl->dynamicNpcVisitSequence && offer.value.expected.cell == mImpl->publishedCell
+                        && persistentNpcId(offer.value.expected.cell, offer.value.expected.reference) == offer.id)
+                    {
+                        const auto sent = mImpl->dynamicInventorySent.find(offer.id);
+                        if (sent != mImpl->dynamicInventorySent.end() && dynamicInventoryOfferMatches(offer, sent->second))
+                            mImpl->dynamicInventoryOffers.insert_or_assign(offer.id, std::move(offer));
+                    }
                     continue;
                 }
                 if (subtype == dynamicNpcInventorySubtype || subtype == dynamicNpcSavedRosterSubtype) continue;
