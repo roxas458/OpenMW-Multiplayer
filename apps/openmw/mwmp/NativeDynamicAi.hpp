@@ -7,6 +7,8 @@
 #include "../mwworld/class.hpp"
 #include "../mwworld/ptr.hpp"
 #include "../mwworld/cellstore.hpp"
+#include "../mwworld/worldmodel.hpp"
+#include "../mwbase/environment.hpp"
 #include "PlayerCellCapture.hpp"
 #include <algorithm>
 
@@ -26,22 +28,17 @@ namespace mwmp
     {
         if (source.isEmpty() || !source.isInCell() || persistentId < 2) return {};
         const auto cell = captureCell(*source.getCell()->getCell());
-        MWWorld::Ptr result;
-        bool ambiguous = false;
-        source.getCell()->forEach([&](const MWWorld::Ptr& candidate) {
-            if (candidate == source || !eligibleDynamicAi(candidate)
-                || candidate.getCellRef().getCount() <= 0 || !candidate.getRefData().isEnabled()
-                || candidate.getClass().getCreatureStats(candidate).isDead()) return true;
-            const auto ref = candidate.getCellRef().getRefNum();
-            const auto id = candidate.getCellRef().getRefId();
-            if (ref.mContentFile != -1 || !ref.mIndex || (exact && ref != *exact)
-                || !id.is<ESM::StringRefId>() || canonicalCellId(id.getRefIdString()) != canonicalCellId(base)
-                || session.persistentNpcId(cell, ref.mIndex) != persistentId) return true;
-            if (!result.isEmpty()) { ambiguous = true; return false; }
-            result = candidate;
-            return true;
-        });
-        return ambiguous ? MWWorld::Ptr{} : result;
+        const auto local = session.persistentNpcReference(cell, persistentId);
+        if (!local || (exact && *exact != ESM::RefNum{*local, -1})) return {};
+        const auto candidate = MWBase::Environment::get().getWorldModel()->getPtr(ESM::RefNum{*local, -1});
+        if (candidate == source || !eligibleDynamicAi(candidate)
+            || candidate.getCellRef().getCount() <= 0 || !candidate.getRefData().isEnabled()
+            || candidate.getClass().getCreatureStats(candidate).isDead()) return {};
+        const auto targetCell = captureCell(*candidate.getCell()->getCell());
+        const auto id = candidate.getCellRef().getRefId();
+        if (!npcCellInScope(cell, targetCell) || session.persistentNpcId(targetCell, *local) != persistentId
+            || !id.is<ESM::StringRefId>() || canonicalCellId(id.getRefIdString()) != canonicalCellId(base)) return {};
+        return candidate;
     }
 
     template<class Session>
@@ -66,7 +63,11 @@ namespace mwmp
         const auto cell = captureCell(*ptr.getCell()->getCell());
         const auto captureTarget = [&](DynamicAiPackage& p, const ESM::RefNum& ref, const ESM::RefId& base) {
             if (ref.mContentFile != -1 || !ref.mIndex || !base.is<ESM::StringRefId>()) return false;
-            const auto id = session.persistentNpcId(cell, ref.mIndex);
+            const auto target = MWBase::Environment::get().getWorldModel()->getPtr(ref);
+            if (target.isEmpty() || !target.isInCell()) return false;
+            const auto targetCell = captureCell(*target.getCell()->getCell());
+            if (!npcCellInScope(cell, targetCell)) return false;
+            const auto id = session.persistentNpcId(targetCell, ref.mIndex);
             if (!id) return false;
             p.targetId = *id; p.targetBase = base.getRefIdString();
             return !resolveDynamicAiTarget(ptr, session, p.targetId, p.targetBase, ref).isEmpty();
