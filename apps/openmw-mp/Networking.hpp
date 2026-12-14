@@ -112,6 +112,7 @@ namespace  mwmp
         PersistentNpcCells persistentNpcs;
         DynamicNpcRegistry dynamicNpcRegistry;
         std::map<RakNet::RakNetGUID, NpcBatch> sentDynamicNpcRecovery;
+        std::map<RakNet::RakNetGUID, std::uint32_t> dynamicNpcVisits;
         PersistentNpcInventories npcInventoryEvidence;
         NpcInventoryRecoveryFence npcInventoryRecoveryFence;
         std::set<NpcInventoryKey> lootedNpcInventories;
@@ -153,6 +154,7 @@ namespace  mwmp
         void processPreviewStatistics(RakNet::Packet* packet);
         void processPreviewChat(RakNet::Packet* packet);
         void processNpcSnapshot(RakNet::Packet* packet);
+        void processDynamicNpcAdoption(RakNet::Packet* packet, RakNet::BitStream& input);
         void processNpcInventoryEvidence(RakNet::Packet* packet);
         void processNpcCombatRequest(RakNet::Packet* packet);
         void processNpcCombatAck(RakNet::Packet* packet);
