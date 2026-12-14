@@ -284,7 +284,7 @@ namespace mwmp
                 {
                     DynamicNpcInventory entry;
                     if (version < 16 || state.dynamicInventories.size() >= maxDynamicNpcRecords
-                        || length > maxNpcInventoryRecordBytes || !readDynamicInventory(in, entry)
+                        || length > maxNpcInventoryRecordBytes || !readDynamicInventory(in, entry, true)
                         || entry.id != entry.value.reference
                         || !state.dynamicInventories.emplace(entry.id, std::move(entry.value)).second)
                         return Status::Invalid;
