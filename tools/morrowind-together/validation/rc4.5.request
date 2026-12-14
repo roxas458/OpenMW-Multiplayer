@@ -8,3 +8,5 @@ RC4.6.1: validate main cd1378ed3f45b9f76052468c9cc1ed4ff58b27f1, protocol 59, MT
 RC4.6.5 stability audit: validate startup recovery, mod manifest, extended script checkpoints, dense NPC rosters and durable NPC loot with protocol 61 / MTW v13.
 
 RC4.7.2 explicit Windows validation: OMWMP executable migration, original OpenMW icons, server network badge, client and server identity, transport, world storage, native launcher and graphical runtime.
+
+RC4.8.3 explicit Windows validation: protocol 62, MTW v15, exterior NPC capture/recovery, identity acknowledgements, native client/server and regression tests.
