@@ -2,6 +2,10 @@
 
 Formerly Morrowind Together. The following entries are historical checkpoints. Current status is tracked in the root README.
 
+## RC4.8.4 — Experimental authoritative dynamic restoration
+
+Server-authenticated adoption reservations allow frozen native candidates to publish; exact accepted bindings activate short native AI leases. Grants are runtime-only; native saves and loot/dialogue remain guarded. MTW v15 unchanged, protocol 63. RC4.8.3 Windows validation passed (run 49319244170). RC4.8.4 validation requested.
+
 ## RC4.8.3 — Exterior generated NPC integration
 
 Generated actor observations, archive records and current-cell transient replicas support exterior coordinates. A server-confirmed local RefNum to persistent ID mapping is available only for fresh accepted local authority. MTW v15 reads v14; protocol 62 requires matching clients. Full authoritative native restore, native save bindings and generated inventories are still pending. Windows validation requested.
