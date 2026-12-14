@@ -382,6 +382,31 @@ namespace mwmp
             && loaded.dynamicNpcs.at(dynamicId).actors == dynamic.records.at(dynamicId).actors);
         DynamicNpcRegistry restarted;
         restarted.records = loaded.dynamicNpcs;
+        const auto recovered = restarted.recoveryBatch(generatedBatch.cell);
+        requireWorldStorageTest(validDynamicNpcRecovery(recovered) && recovered.actors.size() == 1
+            && recovered.actors.front().reference == dynamicId);
+        requireWorldStorageTest(dynamic.recoveryBatch(cell).actors.empty());
+        auto absent = restarted;
+        absent.records.at(dynamicId).complete = false;
+        requireWorldStorageTest(absent.recoveryBatch(generatedBatch.cell).actors.empty());
+        auto invalid = recovered;
+        invalid.complete = false;
+        requireWorldStorageTest(!validDynamicNpcRecovery(invalid));
+        invalid = recovered;
+        invalid.actors.front().contentFile = 0;
+        requireWorldStorageTest(!validDynamicNpcRecovery(invalid));
+        RakNet::BitStream recoveryPacket;
+        const RakNet::RakNetGUID server{};
+        requireWorldStorageTest(writeDynamicNpcRecovery(recoveryPacket, server, recovered));
+        unsigned char recoveryType{};
+        RakNet::RakNetGUID recoverySender;
+        std::uint32_t recoveryMarker{};
+        NpcBatch decodedRecovery;
+        requireWorldStorageTest(recoveryPacket.Read(recoveryType) && recoveryType == ID_MT_NPC_SNAPSHOT
+            && recoveryPacket.Read(recoverySender) && recoverySender == server
+            && recoveryPacket.Read(recoveryMarker) && recoveryMarker == dynamicNpcRecoveryMarker
+            && readDynamicNpcRecovery(recoveryPacket, server, decodedRecovery)
+            && decodedRecovery.actors == recovered.actors && decodedRecovery.cell == recovered.cell);
         requireWorldStorageTest(!restarted.observe(17, generatedBatch));
         auto otherGenerated = generatedBatch;
         otherGenerated.actors.front().baseId = "different-dynamic-base";
