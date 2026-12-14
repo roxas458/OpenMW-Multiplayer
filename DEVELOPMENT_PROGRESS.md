@@ -2,6 +2,10 @@
 
 Formerly Morrowind Together. The following entries are historical checkpoints. Current status is tracked in the root README.
 
+## RC4.8.3 — Exterior generated NPC integration
+
+Generated actor observations, archive records and current-cell transient replicas support exterior coordinates. A server-confirmed local RefNum to persistent ID mapping is available only for fresh accepted local authority. MTW v15 reads v14; protocol 62 requires matching clients. Full authoritative native restore, native save bindings and generated inventories are still pending. Windows validation requested.
+
 ## RC4.8.2 — Experimental native dynamic NPC reconstruction
 
 Permanent archived NPC IDs are now sent in a server-only recovery subtype scoped to a confirmed replay and cell visit. The client maintains separate transient native replicas, defers to existing native/live actors, and clears replicas at cell/session boundaries. Full authoritative restoration, generated exterior actors and mod runtime validation remain pending. MTW v14 and protocol 61 are unchanged; build not yet verified.
