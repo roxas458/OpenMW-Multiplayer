@@ -941,6 +941,11 @@ bool Networking::dynamicAiTargetsOwned(const DynamicAiCheckpoint& state, RakNet:
     if (participant == previewPlayers.end()) return false;
     for (const auto& p : state.packages)
     {
+        if (playerDynamicAi(p))
+        {
+            if (p.playerTarget != owner.g || !npcCellInScope(state.cell, participant->second.value.cell)) return false;
+            continue;
+        }
         if (!targetedDynamicAi(p)) continue;
         const auto& target = dynamicNpcRegistry.records.at(p.targetId);
         if (!npcCellInScope(participant->second.value.cell, target.cell)) return false;
@@ -968,14 +973,16 @@ void Networking::processDynamicNpcAdoption(RakNet::Packet* packet, RakNet::BitSt
         || visit == dynamicNpcVisits.end() || request.visit != visit->second
         || offered == sentDynamicNpcRecovery.end() || lease == previewNpcs.end()
         || !npcLeaseFresh(lease->second.received, now) || npcCombatHandoffs.contains(request.cell)) return;
-    const auto savedAi = dynamicNpcAi.find(request.id);
+    const auto volatileAi = dynamicNpcSessionAi.find(request.id);
+    const auto& aiStore = volatileAi != dynamicNpcSessionAi.end() ? dynamicNpcSessionAi : dynamicNpcAi;
+    const auto savedAi = aiStore.find(request.id);
     // Do not activate a follower with an unresolved or differently owned target.
-    if (savedAi != dynamicNpcAi.end() && savedAi->second.cell == request.cell)
+    if (savedAi != aiStore.end() && savedAi->second.cell == request.cell)
     {
         if (!dynamicAiTargetsOwned(savedAi->second, packet->guid, now)) return;
     }
     if (!dynamicNpcRegistry.reserveAdoption(packet->guid.g, request, offered->second, lease->second.value, now)) return;
-    if (savedAi != dynamicNpcAi.end() && savedAi->second.cell == request.cell)
+    if (savedAi != aiStore.end() && savedAi->second.cell == request.cell)
     {
         RakNet::BitStream ai;
         if (!writeDynamicAi(ai, peer->GetMyGUID(), {savedAi->second, request.visit, request.id, request.nativeRef}, true)
@@ -1158,8 +1165,18 @@ void Networking::processDynamicAi(RakNet::Packet* packet, RakNet::BitStream& inp
             })) return;
     // Neighboring exterior targets need their own fresh lease under the same publisher.
     if (!dynamicAiTargetsOwned(state, packet->guid, now)) return;
+    const bool ephemeral = state.known && sessionOnlyDynamicAi(state.packages);
+    if (ephemeral && !dynamicNpcSessionAi.contains(state.id) && dynamicNpcSessionAi.size() >= maxDynamicNpcRecords) return;
+    if (!ephemeral && state.known && !dynamicNpcAi.contains(state.id) && dynamicNpcAi.size() >= maxDynamicNpcRecords) return;
+    if (ephemeral)
+    {
+        dynamicAiWatermarks.insert_or_assign(packet->guid, message.sequence);
+        dynamicNpcSessionAi.insert_or_assign(state.id, state);
+        worldStorageDirty |= dynamicNpcAi.erase(state.id) != 0;
+        return;
+    }
+    dynamicNpcSessionAi.erase(state.id);
     const auto saved = dynamicNpcAi.find(state.id);
-    if (state.known && saved == dynamicNpcAi.end() && dynamicNpcAi.size() >= maxDynamicNpcRecords) return;
     dynamicAiWatermarks.insert_or_assign(packet->guid, message.sequence);
     // Unsupported package transitions invalidate an older portable checkpoint.
     if (!state.known)
@@ -1815,6 +1832,10 @@ void Networking::removePreviewSnapshot(RakNet::RakNetGUID guid)
     dynamicNpcVisits.erase(guid);
     dynamicInventoryWatermarks.erase(guid);
     dynamicAiWatermarks.erase(guid);
+    std::erase_if(dynamicNpcSessionAi, [&](const auto& entry) {
+        return std::any_of(entry.second.packages.begin(), entry.second.packages.end(),
+            [&](const auto& p) { return playerDynamicAi(p) && p.playerTarget == guid.g; });
+    });
     npcCombatRequests.erase(guid);
     std::erase_if(npcCombatHandoffs, [&](const auto& entry) {
         return entry.second.owner == guid || (!entry.second.confirmed && entry.second.claim.previousOwner == guid.g);
@@ -2112,6 +2133,7 @@ void Networking::configureWorldStorage(const std::filesystem::path& path, const 
     dynamicNpcRegistry.records = std::move(loaded.dynamicNpcs);
     dynamicNpcInventories = std::move(loaded.dynamicInventories);
     dynamicNpcAi = std::move(loaded.dynamicAi);
+    dynamicNpcSessionAi.clear();
     dynamicInventoryConfirmed.clear();
     dynamicInventoryPending.clear();
     LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "MT_DYNAMIC_NPC_ARCHIVE_RESTORED records=%u", static_cast<unsigned>(dynamicNpcRegistry.records.size()));
