@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <set>
 #include <optional>
+#include <chrono>
 
 namespace mwmp
 {
@@ -122,18 +123,123 @@ namespace mwmp
         return true;
     }
 
+    // A grant is a short-lived permission to publish one restored native reference.
+    // It is not proof of a successful restore; only the subsequent accepted roster
+    // can commit the binding. Both directions use the same validated payload.
+    inline constexpr std::uint8_t dynamicNpcAdoptionRequestSubtype = 253;
+    inline constexpr std::uint8_t dynamicNpcAdoptionGrantSubtype = 252;
+    static_assert(dynamicNpcAdoptionGrantSubtype > static_cast<unsigned>(CellKind::Exterior));
+    inline constexpr auto dynamicNpcAdoptionTimeout = std::chrono::seconds(2);
+    struct DynamicNpcAdoption
+    {
+        std::uint32_t visit = 0, id = 0, nativeRef = 0;
+        PlayerCell cell;
+        bool operator==(const DynamicNpcAdoption&) const = default;
+    };
+    inline bool validDynamicNpcAdoption(const DynamicNpcAdoption& value)
+    {
+        return value.visit && value.id >= 2 && value.nativeRef
+            && validCell(value.cell) && value.cell.kind != CellKind::Unavailable;
+    }
+    inline bool writeDynamicNpcAdoption(RakNet::BitStream& out, RakNet::RakNetGUID sender,
+        const DynamicNpcAdoption& value, bool grant)
+    {
+        if (!validDynamicNpcAdoption(value)) return false;
+        out.Write(static_cast<unsigned char>(ID_MT_NPC_SNAPSHOT)); out.Write(sender);
+        out.Write(dynamicNpcRecoveryMarker);
+        out.Write(grant ? dynamicNpcAdoptionGrantSubtype : dynamicNpcAdoptionRequestSubtype);
+        out.Write(value.visit); out.Write(value.id); out.Write(value.nativeRef); writeCell(out, value.cell);
+        return true;
+    }
+    inline bool readDynamicNpcAdoption(RakNet::BitStream& in, DynamicNpcAdoption& result)
+    {
+        DynamicNpcAdoption value;
+        if (!in.Read(value.visit) || !in.Read(value.id) || !in.Read(value.nativeRef)
+            || !readCell(in, value.cell) || in.GetNumberOfUnreadBits() || !validDynamicNpcAdoption(value))
+            return false;
+        result = std::move(value);
+        return true;
+    }
+
     class DynamicNpcRegistry
     {
         // Transport GUID and native RefNum are live bindings only. They are
         // never serialized and cannot authorize a reconnect or a restore.
         using Source = std::pair<RemotePlayerId, std::uint32_t>;
         std::map<Source, std::uint32_t> mBindings;
+        struct Adoption
+        {
+            DynamicNpcAdoption request;
+            std::chrono::steady_clock::time_point refreshed;
+            bool committed = false;
+        };
+        std::map<Source, Adoption> mAdoptions;
     public:
         PersistentDynamicNpcs records;
 
         void release(RemotePlayerId owner)
         {
+            releaseAdoptions(owner);
             std::erase_if(mBindings, [&](const auto& entry) { return entry.first.first == owner; });
+        }
+
+        // Restored actors are scoped to one current cell until native save and
+        // cross-cell handoff are implemented. Releasing is not a deletion.
+        void releaseAdoptions(RemotePlayerId owner)
+        {
+            std::erase_if(mAdoptions, [&](const auto& entry) {
+                if (entry.first.first != owner) return false;
+                mBindings.erase(entry.first);
+                return true;
+            });
+        }
+
+        template<class HasAuthority>
+        void expireAdoptions(std::chrono::steady_clock::time_point now, HasAuthority&& hasAuthority)
+        {
+            std::erase_if(mAdoptions, [&](const auto& entry) {
+                const auto& adoption = entry.second;
+                if (now >= adoption.refreshed && now - adoption.refreshed < dynamicNpcAdoptionTimeout
+                    && hasAuthority(entry.first.first, adoption.request.cell)) return false;
+                mBindings.erase(entry.first);
+                return true;
+            });
+        }
+
+        // Must be called only after the server authenticates the publisher,
+        // verifies its current-cell lease and checks the offer was sent to it.
+        bool reserveAdoption(RemotePlayerId owner, const DynamicNpcAdoption& request,
+            const NpcBatch& offered, const NpcBatch& current,
+            std::chrono::steady_clock::time_point now)
+        {
+            if (!owner || !validDynamicNpcAdoption(request) || !validDynamicNpcRecovery(offered)
+                || !validNpcBatch(current) || !current.complete || offered.cell != request.cell
+                || current.cell != request.cell || current.actors.size() >= maxNpcStates) return false;
+            const Source source{owner, request.nativeRef};
+            const auto prior = mAdoptions.find(source);
+            if (prior != mAdoptions.end())
+                return prior->second.request == request && !prior->second.committed
+                    && now >= prior->second.refreshed && now - prior->second.refreshed < dynamicNpcAdoptionTimeout;
+            if (mBindings.contains(source) || mAdoptions.size() >= maxDynamicNpcRecords) return false;
+            const auto record = records.find(request.id);
+            if (record == records.end() || record->second.cell != request.cell
+                || !record->second.complete || !validDynamicNpcRecord(record->second)
+                || record->second.actors.front().statistics.dead) return false;
+            const auto& saved = record->second.actors.front();
+            if (std::none_of(offered.actors.begin(), offered.actors.end(),
+                    [&](const auto& actor) { return actor == saved; })) return false;
+            if (std::any_of(mBindings.begin(), mBindings.end(),
+                    [&](const auto& binding) { return binding.second == request.id; })
+                || std::any_of(mAdoptions.begin(), mAdoptions.end(),
+                    [&](const auto& entry) { return entry.second.request.id == request.id; })) return false;
+            // Do not turn another native actor or a same-base local actor into
+            // an archive actor. Native creation must have supplied a new ref.
+            if (std::any_of(current.actors.begin(), current.actors.end(), [&](const auto& actor) {
+                    return actor.contentFile == -1 && (actor.reference == request.nativeRef
+                        || canonicalCellId(actor.baseId) == canonicalCellId(saved.baseId));
+                })) return false;
+            mAdoptions.emplace(source, Adoption{request, now, false});
+            return true;
         }
 
         // Never publish records still bound to live observers. Absence is
@@ -186,7 +292,8 @@ namespace mwmp
             return result;
         }
 
-        bool observe(RemotePlayerId owner, const NpcBatch& batch)
+        bool observe(RemotePlayerId owner, const NpcBatch& batch,
+            std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now())
         {
             if (!owner || !validNpcBatch(batch)) return false;
             bool changed = false;
@@ -205,6 +312,30 @@ namespace mwmp
                 if (source.contentFile != -1 || !source.statistics.present) continue;
                 const Source key{owner, source.reference};
                 auto binding = mBindings.find(key);
+                const auto adoption = mAdoptions.find(key);
+                if (adoption != mAdoptions.end())
+                {
+                    auto& reserved = adoption->second;
+                    const auto saved = records.find(reserved.request.id);
+                    if (now < reserved.refreshed || now - reserved.refreshed >= dynamicNpcAdoptionTimeout
+                        || batch.cell != reserved.request.cell || saved == records.end()
+                        || !validDynamicNpcRecord(saved->second)
+                        || canonicalCellId(saved->second.actors.front().baseId) != canonicalCellId(source.baseId))
+                        continue;
+                    if (!reserved.committed)
+                    {
+                        if (source.statistics.dead) continue;
+                        const auto& expected = saved->second.actors.front();
+                        // Require the frozen candidate to start at the offered position.
+                        bool nearby = true;
+                        for (unsigned i = 0; i < 3; ++i)
+                            nearby = nearby && std::abs(source.position[i] - expected.position[i]) <= 2.f;
+                        if (!nearby || source.statistics != expected.statistics) continue;
+                        binding = mBindings.emplace(key, reserved.request.id).first;
+                        reserved.committed = true;
+                    }
+                    reserved.refreshed = now;
+                }
                 if (binding == mBindings.end())
                 {
                     if (records.size() >= maxDynamicNpcRecords) continue;
@@ -242,7 +373,7 @@ namespace mwmp
                 {
                     if (key.first != owner) continue;
                     auto& record = records.at(id);
-                    if (record.cell != batch.cell || !record.complete) continue;
+                    if (record.cell != batch.cell || !record.complete || mAdoptions.contains(key)) continue;
                     if (std::none_of(batch.actors.begin(), batch.actors.end(), [&](const auto& actor) {
                         return actor.contentFile == -1 && actor.reference == key.second;
                     }))
