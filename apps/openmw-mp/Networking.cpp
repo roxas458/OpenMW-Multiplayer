@@ -1032,7 +1032,8 @@ void Networking::processNpcSnapshot(RakNet::Packet* packet)
     {
         worldStorageDirty |= observePersistentNpcs(persistentNpcs, value);
         worldStorageDirty |= dynamicNpcRegistry.observe(packet->guid.g, value, now);
-        const auto bindings = dynamicNpcRegistry.bindingsFor(packet->guid.g, value);
+        auto bindings = dynamicNpcRegistry.bindingsFor(packet->guid.g, value);
+        bindings.worldIdentity = worldStorageIdentity;
         sendBindings = writeDynamicNpcBindings(ids, peer->GetMyGUID(), bindings);
     }
     previewNpcSequences.insert_or_assign(packet->guid, value.sequence);
