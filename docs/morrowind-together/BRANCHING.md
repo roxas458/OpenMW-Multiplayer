@@ -1,7 +1,7 @@
 # OpenMW Multiplayer branch policy
 
 Active development: main only. All new RC changes are committed directly to main.
-Current development candidate: RC4.8.2 experimental native dynamic NPC recovery (validation pending), protocol 61, archive v14.
+Current development candidate: RC4.8.3 exterior generated NPC integration (validation pending), protocol 62, archive v15.
 Last verified candidate: RC4.7.2, commit dedcbf47c7a24ee9487317ac64832460899d1a7f.
 Windows validation: https://github.com/roxas458/OpenMW-Multiplayer/actions/runs/49134529432
 
