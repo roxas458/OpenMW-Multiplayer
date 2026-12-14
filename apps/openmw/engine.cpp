@@ -2171,6 +2171,35 @@ void OMW::Engine::go()
                     {
                         const auto found = mMtSession->npcSnapshots().find({mMtSession->localPlayerId(), cell});
                         if (found != mMtSession->npcSnapshots().end())
+                        {
+                            mwmp::bindGeneratedNativeNpcs(player, player.getCell(), found->second,
+                                [&](const MWWorld::Ptr& ptr, const mwmp::NpcState& actor) {
+                                    try
+                                    {
+                                        const auto id = mMtSession->persistentNpcId(cell, actor.reference);
+                                        if (!id) return;
+                                        if (!ptr.getRefData().isMtObjectReplica())
+                                            ptr.getRefData().setMtPersistentNpcIdentity(
+                                                {*id, mMtSession->persistentNpcWorld(cell, actor.reference)});
+                                        if (!ptr.getClass().getScript(ptr).empty() || ptr.getRefData().getLuaScripts()) return;
+                                        if (const auto evidence = mwmp::captureNpcInventoryEvidence(ptr, cell, actor, true))
+                                        {
+                                            // Restoration only for managed generated replicas. Do not
+                                            // overwrite a player's pre-existing native save inventory.
+                                            if (ptr.getRefData().hasMtDynamicNpcAuthority())
+                                                if (const auto offer = mMtSession->takeDynamicNpcInventoryRecovery(*evidence))
+                                                {
+                                                    const bool restored = mwmp::applyNativeNpcInventoryRecovery(ptr, cell, actor, *offer, true);
+                                                    Log(restored ? Debug::Info : Debug::Warning)
+                                                        << "MT_DYNAMIC_NPC_INVENTORY_RESTORE " << *id << " " << restored;
+                                                }
+                                            if (const auto after = mwmp::captureNpcInventoryEvidence(ptr, cell, actor, true))
+                                                mMtSession->publishDynamicNpcInventory(*after);
+                                        }
+                                    }
+                                    catch (const std::exception& ex)
+                                    { Log(Debug::Warning) << "MT_DYNAMIC_NPC_INVENTORY_SKIPPED " << ex.what(); }
+                                });
                             mwmp::bindNativeNpcs(player, player.getCell(), found->second,
                                 [&](const MWWorld::Ptr& ptr, const mwmp::NpcState& actor) {
                                     try
@@ -2192,6 +2221,7 @@ void OMW::Engine::go()
                                     catch (const std::exception& e)
                                     { Log(Debug::Warning) << "MT_NPC_INVENTORY_EVIDENCE_SKIPPED " << e.what(); }
                                 });
+                        }
                     }
                     // Reconcile supported corpse states on host and guests, without
                     // granting items. GUI listeners may defer application until close.
