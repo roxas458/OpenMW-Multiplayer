@@ -6,6 +6,8 @@
 #include "../mwmechanics/creaturestats.hpp"
 #include "../mwworld/class.hpp"
 #include "../mwworld/ptr.hpp"
+#include "../mwworld/cellstore.hpp"
+#include "PlayerCellCapture.hpp"
 #include <algorithm>
 
 namespace mwmp
@@ -16,7 +18,34 @@ namespace mwmp
             && !ptr.getCellRef().hasContentFile() && !ptr.getRefData().getMtRemotePlayer()
             && ptr.getClass().getScript(ptr).empty() && !ptr.getRefData().getLuaScripts();
     }
-    inline std::optional<DynamicAiSequence> captureDynamicAi(const MWWorld::Ptr& ptr)
+    // Resolve only exact, currently acknowledged native references. Do not
+    // invoke getTarget(), which can fall back to a base-ID lookup.
+    template<class Session>
+    MWWorld::Ptr resolveDynamicAiTarget(const MWWorld::Ptr& source, Session& session,
+        std::uint32_t persistentId, const std::string& base, std::optional<ESM::RefNum> exact = {})
+    {
+        if (source.isEmpty() || !source.isInCell() || persistentId < 2) return {};
+        const auto cell = captureCell(*source.getCell()->getCell());
+        MWWorld::Ptr result;
+        bool ambiguous = false;
+        source.getCell()->forEach([&](const MWWorld::Ptr& candidate) {
+            if (candidate == source || !eligibleDynamicAi(candidate)
+                || candidate.getCellRef().getCount() <= 0 || !candidate.getRefData().isEnabled()
+                || candidate.getClass().getCreatureStats(candidate).isDead()) return true;
+            const auto ref = candidate.getCellRef().getRefNum();
+            const auto id = candidate.getCellRef().getRefId();
+            if (ref.mContentFile != -1 || !ref.mIndex || (exact && ref != *exact)
+                || !id.is<ESM::StringRefId>() || canonicalCellId(id.getRefIdString()) != canonicalCellId(base)
+                || session.persistentNpcId(cell, ref.mIndex) != persistentId) return true;
+            if (!result.isEmpty()) { ambiguous = true; return false; }
+            result = candidate;
+            return true;
+        });
+        return ambiguous ? MWWorld::Ptr{} : result;
+    }
+
+    template<class Session>
+    std::optional<DynamicAiSequence> captureDynamicAi(const MWWorld::Ptr& ptr, Session& session)
     {
         if (!eligibleDynamicAi(ptr)) return std::nullopt;
         const auto& sequence = ptr.getClass().getCreatureStats(ptr).getAiSequence();
@@ -27,12 +56,21 @@ namespace mwmp
         {
             const auto type = p->getTypeId();
             if (++count > maxDynamicAiPackages || (type != MWMechanics::AiPackageTypeId::Wander
-                && type != MWMechanics::AiPackageTypeId::Travel)) return std::nullopt;
+                && type != MWMechanics::AiPackageTypeId::Travel && type != MWMechanics::AiPackageTypeId::Follow
+                && type != MWMechanics::AiPackageTypeId::Escort)) return std::nullopt;
         }
         ESM::AiSequence::AiSequence native;
         sequence.writeState(native);
         if (native.mPackages.size() != count) return std::nullopt;
         DynamicAiSequence result;
+        const auto cell = captureCell(*ptr.getCell()->getCell());
+        const auto captureTarget = [&](DynamicAiPackage& p, const ESM::RefNum& ref, const ESM::RefId& base) {
+            if (ref.mContentFile != -1 || !ref.mIndex || !base.is<ESM::StringRefId>()) return false;
+            const auto id = session.persistentNpcId(cell, ref.mIndex);
+            if (!id) return false;
+            p.targetId = *id; p.targetBase = base.getRefIdString();
+            return !resolveDynamicAiTarget(ptr, session, p.targetId, p.targetBase, ref).isEmpty();
+        };
         for (const auto& entry : native.mPackages)
         {
             DynamicAiPackage p;
@@ -55,6 +93,23 @@ namespace mwmp
                 p.kind = DynamicAiKind::Travel; p.repeat = t.mRepeat;
                 p.position = {t.mData.mX, t.mData.mY, t.mData.mZ};
             }
+            else if (entry.mType == ESM::AiSequence::Ai_Follow)
+            {
+                const auto& t = static_cast<const ESM::AiSequence::AiFollow&>(*entry.mPackage);
+                if (t.mCommanded || !captureTarget(p, t.mTargetActor, t.mTargetId)) return std::nullopt;
+                p.kind = DynamicAiKind::Follow; p.repeat = t.mRepeat;
+                p.position = {t.mData.mX, t.mData.mY, t.mData.mZ}; p.duration = t.mData.mDuration;
+                p.remaining = t.mRemainingDuration; p.destinationCell = t.mCellId;
+                p.alwaysFollow = t.mAlwaysFollow; p.active = t.mActive;
+            }
+            else if (entry.mType == ESM::AiSequence::Ai_Escort)
+            {
+                const auto& t = static_cast<const ESM::AiSequence::AiEscort&>(*entry.mPackage);
+                if (!captureTarget(p, t.mTargetActor, t.mTargetId)) return std::nullopt;
+                p.kind = DynamicAiKind::Escort; p.repeat = t.mRepeat;
+                p.position = {t.mData.mX, t.mData.mY, t.mData.mZ}; p.duration = t.mData.mDuration;
+                p.remaining = t.mRemainingDuration; p.destinationCell = t.mCellId;
+            }
             else return std::nullopt;
             result.push_back(p);
         }
@@ -65,7 +120,8 @@ namespace mwmp
     // Only the frozen managed replica may receive archive AI; never mutate
     // native saved actors or Lua/script-owned actors. Rebuild pathfinding
     // from the native package instead of trusting a peer's path nodes.
-    inline bool restoreDynamicAi(const MWWorld::Ptr& ptr, const DynamicAiSequence& packages)
+    template<class Session>
+    bool restoreDynamicAi(const MWWorld::Ptr& ptr, const DynamicAiSequence& packages, Session& session)
     {
         if (!eligibleDynamicAi(ptr) || !ptr.getRefData().isMtObjectReplica()
             || ptr.getRefData().hasMtDynamicNpcAuthority() || !validDynamicAiSequence(packages)) return false;
@@ -84,12 +140,36 @@ namespace mwmp
                 std::copy(p.position.begin(), p.position.end(), w->mInitialActorPosition.mValues);
                 entry.mType = ESM::AiSequence::Ai_Wander; entry.mPackage = std::move(w);
             }
-            else
+            else if (p.kind == DynamicAiKind::Travel)
             {
                 auto t = std::make_unique<ESM::AiSequence::AiTravel>();
                 t->mData = {p.position[0], p.position[1], p.position[2]};
                 t->mHidden = false; t->mRepeat = p.repeat;
                 entry.mType = ESM::AiSequence::Ai_Travel; entry.mPackage = std::move(t);
+            }
+            else
+            {
+                const auto target = resolveDynamicAiTarget(ptr, session, p.targetId, p.targetBase);
+                if (target.isEmpty()) return false;
+                const auto ref = target.getCellRef().getRefNum();
+                const auto base = target.getCellRef().getRefId();
+                if (p.kind == DynamicAiKind::Follow)
+                {
+                    auto t = std::make_unique<ESM::AiSequence::AiFollow>();
+                    t->mData = {p.position[0], p.position[1], p.position[2], p.duration};
+                    t->mTargetActor = ref; t->mTargetId = base; t->mCellId = p.destinationCell;
+                    t->mRemainingDuration = p.remaining; t->mRepeat = p.repeat;
+                    t->mAlwaysFollow = p.alwaysFollow; t->mActive = p.active; t->mCommanded = false;
+                    entry.mType = ESM::AiSequence::Ai_Follow; entry.mPackage = std::move(t);
+                }
+                else
+                {
+                    auto t = std::make_unique<ESM::AiSequence::AiEscort>();
+                    t->mData = {p.position[0], p.position[1], p.position[2], p.duration};
+                    t->mTargetActor = ref; t->mTargetId = base; t->mCellId = p.destinationCell;
+                    t->mRemainingDuration = p.remaining; t->mRepeat = p.repeat;
+                    entry.mType = ESM::AiSequence::Ai_Escort; entry.mPackage = std::move(t);
+                }
             }
             native.mPackages.push_back(std::move(entry));
         }
@@ -97,6 +177,6 @@ namespace mwmp
         replacement.readState(native);
         auto& current = ptr.getClass().getCreatureStats(ptr).getAiSequence();
         current = replacement;
-        return captureDynamicAi(ptr) == std::optional<DynamicAiSequence>{packages};
+        return captureDynamicAi(ptr, session) == std::optional<DynamicAiSequence>{packages};
     }
 }
