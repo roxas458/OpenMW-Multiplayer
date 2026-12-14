@@ -1,5 +1,6 @@
 #pragma once
 #include "NativeNpcTransform.hpp"
+#include "NativeDynamicAi.hpp"
 #include <components/openmw-mp/NpcLifecycle.hpp>
 #include "../mwbase/environment.hpp"
 #include "../mwworld/worldmodel.hpp"
@@ -64,6 +65,21 @@ namespace mwmp
                     : State::None;
                 if (state != State::None)
                 {
+                    if (!ptr.getRefData().getMtDynamicNpcId())
+                    {
+                        if (const auto ai = session.takeDynamicNpcAi(cell, it->first, it->second.local.mIndex, it->second.base))
+                        {
+                            bool restored = false;
+                            try { restored = restoreDynamicAi(ptr, *ai); }
+                            catch (const std::exception&) {}
+                            if (!restored)
+                            {
+                                remove(world, it->second);
+                                it = mReplicas.erase(it);
+                                continue;
+                            }
+                        }
+                    }
                     ptr.getRefData().renewMtDynamicNpc(it->first, state == State::Active);
                     ++it;
                 }
