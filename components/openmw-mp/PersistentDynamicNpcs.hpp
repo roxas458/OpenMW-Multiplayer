@@ -165,12 +165,90 @@ namespace mwmp
         return true;
     }
 
+    // Save metadata is a claim, not a credential. Carry it atomically with
+    // the native roster so a stale hint cannot attach to a later RefNum.
+    inline constexpr std::uint8_t dynamicNpcSavedRosterSubtype = 249;
+    struct DynamicNpcSavedHint
+    {
+        std::uint32_t id = 0;
+        std::string world;
+        bool operator==(const DynamicNpcSavedHint&) const = default;
+    };
+    using DynamicNpcSavedHints = std::map<std::uint32_t, DynamicNpcSavedHint>;
+    inline bool validDynamicNpcSavedHints(const NpcBatch& batch, const DynamicNpcSavedHints& hints)
+    {
+        if (!validNpcBatch(batch) || hints.size() > maxNpcStates) return false;
+        std::set<std::pair<std::string, std::uint32_t>> ids;
+        for (const auto& [ref, hint] : hints)
+        {
+            if (!ref || hint.id < 2 || hint.world.empty() || hint.world.size() > 128
+                || !std::all_of(hint.world.begin(), hint.world.end(),
+                    [](unsigned char ch) { return ch >= 33 && ch <= 126; })
+                || !ids.emplace(hint.world, hint.id).second
+                || std::none_of(batch.actors.begin(), batch.actors.end(), [ref](const auto& actor) {
+                    return actor.contentFile == -1 && actor.reference == ref && actor.statistics.present;
+                })) return false;
+        }
+        return true;
+    }
+    inline constexpr unsigned maxDynamicNpcSavedRosterBytes = maxNpcPacketBytes + 160u * maxNpcStates;
+    inline bool writeDynamicNpcSavedRoster(RakNet::BitStream& out, RakNet::RakNetGUID sender,
+        const NpcBatch& batch, const DynamicNpcSavedHints& hints)
+    {
+        if (hints.empty() || !validDynamicNpcSavedHints(batch, hints)) return false;
+        out.Write(static_cast<unsigned char>(ID_MT_NPC_SNAPSHOT)); out.Write(sender);
+        out.Write(dynamicNpcRecoveryMarker); out.Write(dynamicNpcSavedRosterSubtype);
+        out.Write(static_cast<std::uint8_t>(hints.size()));
+        for (const auto& [ref, hint] : hints)
+        {
+            out.Write(ref); out.Write(hint.id); writeAppearanceId(out, hint.world);
+        }
+        return writeNpcBatch(out, sender, batch) && out.GetNumberOfBytesUsed() <= maxDynamicNpcSavedRosterBytes;
+    }
+    inline bool readDynamicNpcSavedRoster(RakNet::BitStream& in, RakNet::RakNetGUID sender,
+        NpcBatch& result, DynamicNpcSavedHints& hints)
+    {
+        std::uint8_t count{};
+        if (!in.Read(count) || !count || count > maxNpcStates) return false;
+        DynamicNpcSavedHints next;
+        for (unsigned i = 0; i < count; ++i)
+        {
+            std::uint32_t ref{};
+            DynamicNpcSavedHint hint;
+            if (!in.Read(ref) || !in.Read(hint.id) || !readAppearanceId(in, hint.world)
+                || !next.emplace(ref, std::move(hint)).second) return false;
+        }
+        unsigned char type{};
+        RakNet::RakNetGUID claimed;
+        NpcBatch batch;
+        if (!in.Read(type) || type != ID_MT_NPC_SNAPSHOT || !in.Read(claimed) || claimed != sender
+            || !readNpcBatch(in, batch) || !validDynamicNpcSavedHints(batch, next)) return false;
+        result = std::move(batch); hints = std::move(next);
+        return true;
+    }
+    inline bool dynamicNpcCheckpointMatches(const NpcState& source, const NpcState& expected)
+    {
+        if (source.contentFile != -1 || expected.contentFile != -1 || !source.statistics.present
+            || !expected.statistics.present || canonicalCellId(source.baseId) != canonicalCellId(expected.baseId))
+            return false;
+        for (unsigned i = 0; i < 3; ++i)
+            if (std::abs(source.position[i] - expected.position[i]) > 2.f) return false;
+        const auto& a = source.statistics;
+        const auto& b = expected.statistics;
+        if (a.level != b.level || a.dead != b.dead || a.attributes != b.attributes) return false;
+        for (unsigned i = 0; i < 3; ++i)
+            if (a.dynamics[i].base != b.dynamics[i].base || a.dynamics[i].modifier != b.dynamics[i].modifier
+                || std::abs(a.dynamics[i].current - b.dynamics[i].current) > 0.5f) return false;
+        return true;
+    }
+
     class DynamicNpcRegistry
     {
         // Transport GUID and native RefNum are live bindings only. They are
         // never serialized and cannot authorize a reconnect or a restore.
         using Source = std::pair<RemotePlayerId, std::uint32_t>;
         std::map<Source, std::uint32_t> mBindings;
+        std::map<Source, std::chrono::steady_clock::time_point> mLastObserved;
         struct Adoption
         {
             DynamicNpcAdoption request;
@@ -185,6 +263,7 @@ namespace mwmp
         {
             releaseAdoptions(owner);
             std::erase_if(mBindings, [&](const auto& entry) { return entry.first.first == owner; });
+            std::erase_if(mLastObserved, [&](const auto& entry) { return entry.first.first == owner; });
         }
 
         // Restored actors are scoped to one current cell until native save and
@@ -194,6 +273,7 @@ namespace mwmp
             std::erase_if(mAdoptions, [&](const auto& entry) {
                 if (entry.first.first != owner) return false;
                 mBindings.erase(entry.first);
+                mLastObserved.erase(entry.first);
                 return true;
             });
         }
@@ -206,6 +286,25 @@ namespace mwmp
                 if (now >= adoption.refreshed && now - adoption.refreshed < dynamicNpcAdoptionTimeout
                     && hasAuthority(entry.first.first, adoption.request.cell)) return false;
                 mBindings.erase(entry.first);
+                mLastObserved.erase(entry.first);
+                return true;
+            });
+        }
+
+        // Ordinary native references can move through adjacent cells while
+        // their exact session binding is retained. Release a stranded binding
+        // only after a grace period AND loss of its last observed cell lease.
+        template<class HasAuthority>
+        void expireNativeBindings(std::chrono::steady_clock::time_point now, HasAuthority&& hasAuthority)
+        {
+            std::erase_if(mBindings, [&](const auto& entry) {
+                if (mAdoptions.contains(entry.first)) return false;
+                const auto stamp = mLastObserved.find(entry.first);
+                const auto record = records.find(entry.second);
+                if (stamp != mLastObserved.end() && now >= stamp->second
+                    && now - stamp->second < std::chrono::seconds(3)) return false;
+                if (record != records.end() && hasAuthority(entry.first.first, record->second.cell)) return false;
+                mLastObserved.erase(entry.first);
                 return true;
             });
         }
@@ -297,9 +396,10 @@ namespace mwmp
         }
 
         bool observe(RemotePlayerId owner, const NpcBatch& batch,
-            std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now())
+            std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now(),
+            const DynamicNpcSavedHints& hints = {}, std::string_view world = {})
         {
-            if (!owner || !validNpcBatch(batch)) return false;
+            if (!owner || !validDynamicNpcSavedHints(batch, hints)) return false;
             bool changed = false;
             // Index once per observation rather than scanning every binding
             // for every actor. No base-ID matching is used to adopt old IDs.
@@ -316,6 +416,28 @@ namespace mwmp
                 if (source.contentFile != -1 || !source.statistics.present) continue;
                 const Source key{owner, source.reference};
                 auto binding = mBindings.find(key);
+                const auto hint = hints.find(source.reference);
+                if (hint != hints.end())
+                {
+                    if (world.empty() || hint->second.world != world) continue;
+                    if (binding != mBindings.end() && binding->second != hint->second.id) continue;
+                    if (binding == mBindings.end())
+                    {
+                        const auto saved = records.find(hint->second.id);
+                        if (saved == records.end() || saved->second.cell != batch.cell || !saved->second.complete
+                            || !validDynamicNpcRecord(saved->second)
+                            || !dynamicNpcCheckpointMatches(source, saved->second.actors.front())
+                            || mAdoptions.contains(key)
+                            || std::any_of(mBindings.begin(), mBindings.end(), [&](const auto& entry) {
+                                return entry.second == hint->second.id;
+                            })
+                            || std::any_of(mAdoptions.begin(), mAdoptions.end(), [&](const auto& entry) {
+                                return entry.second.request.id == hint->second.id;
+                            })) continue;
+                        binding = mBindings.emplace(key, hint->second.id).first;
+                        owned.insert(hint->second.id);
+                    }
+                }
                 const auto adoption = mAdoptions.find(key);
                 if (adoption != mAdoptions.end())
                 {
@@ -328,20 +450,8 @@ namespace mwmp
                         continue;
                     if (!reserved.committed)
                     {
-                        if (source.statistics.dead) continue;
-                        const auto& expected = saved->second.actors.front();
-                        // Require the frozen candidate to start at the offered position.
-                        bool nearby = true;
-                        for (unsigned i = 0; i < 3; ++i)
-                            nearby = nearby && std::abs(source.position[i] - expected.position[i]) <= 2.f;
-                        const auto& a = source.statistics;
-                        const auto& b = expected.statistics;
-                        bool matchingStats = a.level == b.level && a.dead == b.dead && a.attributes == b.attributes;
-                        for (unsigned i = 0; i < 3; ++i)
-                            matchingStats = matchingStats && a.dynamics[i].base == b.dynamics[i].base
-                                && a.dynamics[i].modifier == b.dynamics[i].modifier
-                                && std::abs(a.dynamics[i].current - b.dynamics[i].current) <= 0.5f;
-                        if (!nearby || !matchingStats) continue;
+                        if (source.statistics.dead || !dynamicNpcCheckpointMatches(source, saved->second.actors.front()))
+                            continue;
                         binding = mBindings.emplace(key, reserved.request.id).first;
                         reserved.committed = true;
                     }
@@ -362,6 +472,7 @@ namespace mwmp
                     if (!validDynamicNpcRecord(record)) continue;
                     records.emplace(id, std::move(record));
                     mBindings.emplace(key, id);
+                    mLastObserved.insert_or_assign(key, now);
                     changed = true;
                     continue;
                 }
@@ -371,6 +482,7 @@ namespace mwmp
                     if (record.complete) { record.complete = false; changed = true; }
                     continue;
                 }
+                mLastObserved.insert_or_assign(key, now);
                 auto actor = source;
                 actor.reference = binding->second;
                 actor.targetPlayer = 0; actor.combat = {}; actor.motion = MotionGroup::Idle;
