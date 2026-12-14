@@ -2190,8 +2190,7 @@ void OMW::Engine::go()
                                             ptr.getRefData().setMtPersistentNpcIdentity(confirmed);
                                         }
                                         if (!ptr.getClass().getScript(ptr).empty() || ptr.getRefData().getLuaScripts()) return;
-                                        if (const auto ai = mwmp::captureDynamicAi(ptr))
-                                            mMtSession->publishDynamicNpcAi(cell, actor, *ai);
+                                        mMtSession->publishDynamicNpcAi(cell, actor, mwmp::captureDynamicAi(ptr));
                                         if (const auto evidence = mwmp::captureNpcInventoryEvidence(ptr, cell, actor, true))
                                         {
                                             // Restoration only for managed generated replicas. Do not
