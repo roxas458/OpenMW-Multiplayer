@@ -446,6 +446,7 @@ void Networking::processPreviewSnapshot(RakNet::Packet* packet)
     if (newVisit)
     {
         std::erase_if(dynamicInventoryConfirmed, [&](const auto& entry) { return entry.second.first == packet->guid.g; });
+        std::erase_if(dynamicInventoryPending, [&](const auto& entry) { return entry.second.first == packet->guid.g; });
         dynamicNpcRegistry.releaseAdoptions(packet->guid.g);
         sentDynamicNpcRecovery.erase(packet->guid);
         dynamicNpcVisits.insert_or_assign(packet->guid, value.sequence);
@@ -927,6 +928,9 @@ void Networking::expireNpcAuthority(std::chrono::steady_clock::time_point now)
         const auto& [owner, ref] = entry.second;
         return dynamicNpcRegistry.boundId(owner, ref) != entry.first;
     });
+    std::erase_if(dynamicInventoryPending, [&](const auto& entry) {
+        return dynamicNpcRegistry.boundId(entry.second.first, entry.second.second.value.expected.reference) != entry.first;
+    });
 }
 
 void Networking::processDynamicNpcAdoption(RakNet::Packet* packet, RakNet::BitStream& input)
@@ -1188,6 +1192,10 @@ void Networking::processDynamicInventory(RakNet::Packet* packet, RakNet::BitStre
     const std::pair<RemotePlayerId, std::uint32_t> source{packet->guid.g, evidence.reference};
     const auto saved = dynamicNpcInventories.find(entry.id);
     const auto confirmed = dynamicInventoryConfirmed.find(entry.id);
+    const auto pending = dynamicInventoryPending.find(entry.id);
+    const bool committed = pending != dynamicInventoryPending.end() && pending->second.first == packet->guid.g
+        && dynamicInventoryCommitMatches(pending->second.second, entry);
+    if (entry.appliedOffer && !committed) return;
     if (saved != dynamicNpcInventories.end())
     {
         const auto target = dynamicInventoryTarget(saved->second, evidence, entry.id);
@@ -1197,12 +1205,14 @@ void Networking::processDynamicInventory(RakNet::Packet* packet, RakNet::BitStre
         if (confirmed == dynamicInventoryConfirmed.end() || confirmed->second != source)
         {
             // Unknown ownership cannot replace the durable state.
-            if (!plan->delta.empty() || plan->equipmentChanged)
+            if (!plan->delta.empty() || plan->equipmentChanged || (pending != dynamicInventoryPending.end() && !committed))
             {
                 RakNet::BitStream offer;
+                const DynamicNpcInventoryOffer transaction{entry.id, {evidence, *target}, entry.visit, entry.sequence};
                 if (npcInventoryRecoveryWithoutGrants(*plan)
-                    && writeDynamicInventoryOffer(offer, peer->GetMyGUID(), {entry.id, {evidence, *target}, entry.visit, entry.sequence}))
-                    peer->Send(&offer, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, packet->guid, false);
+                    && writeDynamicInventoryOffer(offer, peer->GetMyGUID(), transaction)
+                    && peer->Send(&offer, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, packet->guid, false))
+                    dynamicInventoryPending.insert_or_assign(entry.id, std::make_pair(source.first, transaction));
                 return;
             }
         }
@@ -1215,6 +1225,7 @@ void Networking::processDynamicInventory(RakNet::Packet* packet, RakNet::BitStre
         }
     }
     else if (dynamicNpcInventories.size() >= maxDynamicNpcRecords) return;
+    dynamicInventoryPending.erase(entry.id);
     dynamicInventoryConfirmed.insert_or_assign(entry.id, source);
     auto durable = evidence;
     durable.reference = entry.id;
@@ -1787,6 +1798,7 @@ void Networking::removePreviewSnapshot(RakNet::RakNetGUID guid)
     previewNpcSequences.erase(guid);
     dynamicNpcRegistry.release(guid.g);
     std::erase_if(dynamicInventoryConfirmed, [&](const auto& entry) { return entry.second.first == guid.g; });
+    std::erase_if(dynamicInventoryPending, [&](const auto& entry) { return entry.second.first == guid.g; });
     sentDynamicNpcRecovery.erase(guid);
     dynamicNpcVisits.erase(guid);
     dynamicInventoryWatermarks.erase(guid);
@@ -2089,6 +2101,7 @@ void Networking::configureWorldStorage(const std::filesystem::path& path, const 
     dynamicNpcInventories = std::move(loaded.dynamicInventories);
     dynamicNpcAi = std::move(loaded.dynamicAi);
     dynamicInventoryConfirmed.clear();
+    dynamicInventoryPending.clear();
     LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "MT_DYNAMIC_NPC_ARCHIVE_RESTORED records=%u", static_cast<unsigned>(dynamicNpcRegistry.records.size()));
     npcInventoryEvidence = std::move(loaded.npcInventories);
     npcInventoryRecoveryFence.reset(npcInventoryEvidence);
