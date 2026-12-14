@@ -99,6 +99,15 @@ namespace mwmp
         }
         return true;
     }
+    // Preserve coordinates only within the same exterior worldspace.
+    // Interior/other-worldspace transitions need a fresh native observation.
+    inline bool migrateDynamicAiCheckpoint(DynamicAiCheckpoint& checkpoint, const NpcBatch& record)
+    {
+        if (!dynamicAiMatches(checkpoint, record) || !record.complete
+            || !sameCoordinateSpace(checkpoint.cell, record.cell)) return false;
+        checkpoint.cell = record.cell;
+        return true;
+    }
     inline bool validDynamicAiArchive(const PersistentDynamicAi& entries, const PersistentDynamicNpcs& records)
     {
         if (entries.size() > maxDynamicNpcRecords) return false;
