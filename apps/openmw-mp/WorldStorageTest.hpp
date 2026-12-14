@@ -368,6 +368,7 @@ namespace mwmp
         generatedBatch.cell = PlayerCell::interior("dynamic-other-room");
         requireWorldStorageTest(dynamic.observe(17, generatedBatch) && dynamic.records.size() == 1
             && dynamic.records.at(dynamicId).cell == generatedBatch.cell && dynamic.records.at(dynamicId).complete);
+        requireWorldStorageTest(dynamic.recoveryBatch(generatedBatch.cell).actors.empty());
         dynamic.release(17);
         requireWorldStorageTest(!dynamic.observe(18, generatedBatch) && dynamic.records.size() == 1);
         auto dynamicWorld = state;
@@ -389,23 +390,38 @@ namespace mwmp
         auto absent = restarted;
         absent.records.at(dynamicId).complete = false;
         requireWorldStorageTest(absent.recoveryBatch(generatedBatch.cell).actors.empty());
-        auto invalid = recovered;
-        invalid.complete = false;
-        requireWorldStorageTest(!validDynamicNpcRecovery(invalid));
-        invalid = recovered;
-        invalid.actors.front().contentFile = 0;
-        requireWorldStorageTest(!validDynamicNpcRecovery(invalid));
+        auto invalidRecovery = recovered;
+        invalidRecovery.complete = false;
+        requireWorldStorageTest(!validDynamicNpcRecovery(invalidRecovery));
+        invalidRecovery = recovered;
+        invalidRecovery.actors.front().contentFile = 0;
+        requireWorldStorageTest(!validDynamicNpcRecovery(invalidRecovery));
+        invalidRecovery = recovered;
+        invalidRecovery.actors.front().statistics.dead = true;
+        invalidRecovery.actors.front().statistics.dynamics[0].current = 0.f;
+        requireWorldStorageTest(!validDynamicNpcRecovery(invalidRecovery));
+        auto overflowRecovery = restarted;
+        for (std::uint32_t i = 0; i <= maxNpcStates; ++i)
+        {
+            auto record = restarted.records.at(dynamicId);
+            record.sequence = dynamicId + i;
+            record.actors.front().reference = record.sequence;
+            overflowRecovery.records.insert_or_assign(record.sequence, std::move(record));
+        }
+        requireWorldStorageTest(overflowRecovery.recoveryBatch(generatedBatch.cell).actors.empty());
         RakNet::BitStream recoveryPacket;
         const RakNet::RakNetGUID server{};
-        requireWorldStorageTest(writeDynamicNpcRecovery(recoveryPacket, server, recovered));
+        requireWorldStorageTest(writeDynamicNpcRecovery(recoveryPacket, server, 42, recovered));
         unsigned char recoveryType{};
         RakNet::RakNetGUID recoverySender;
-        std::uint32_t recoveryMarker{};
+        std::uint32_t recoveryMarker{}, recoveryVisit{};
+        std::uint8_t recoverySubtype{};
         NpcBatch decodedRecovery;
         requireWorldStorageTest(recoveryPacket.Read(recoveryType) && recoveryType == ID_MT_NPC_SNAPSHOT
             && recoveryPacket.Read(recoverySender) && recoverySender == server
             && recoveryPacket.Read(recoveryMarker) && recoveryMarker == dynamicNpcRecoveryMarker
-            && readDynamicNpcRecovery(recoveryPacket, server, decodedRecovery)
+            && recoveryPacket.Read(recoverySubtype) && recoverySubtype == dynamicNpcRecoverySubtype
+            && readDynamicNpcRecovery(recoveryPacket, server, recoveryVisit, decodedRecovery) && recoveryVisit == 42
             && decodedRecovery.actors == recovered.actors && decodedRecovery.cell == recovered.cell);
         requireWorldStorageTest(!restarted.observe(17, generatedBatch));
         auto otherGenerated = generatedBatch;
