@@ -1105,13 +1105,17 @@ void Networking::processNpcSnapshot(RakNet::Packet* packet)
         auto bindings = dynamicNpcRegistry.bindingsFor(packet->guid.g, value, savedHints, worldStorageIdentity);
         for (const auto& [ref, id] : bindings.ids)
         {
-            const auto savedAi = dynamicNpcAi.find(id);
-            if (savedAi == dynamicNpcAi.end() || savedAi->second.cell == value.cell) continue;
             const auto record = dynamicNpcRegistry.records.find(id);
-            if (record == dynamicNpcRegistry.records.end()
-                || !migrateDynamicAiCheckpoint(savedAi->second, record->second))
-                dynamicNpcAi.erase(savedAi);
-            worldStorageDirty = true;
+            const auto migrate = [&](PersistentDynamicAi& store) {
+                const auto savedAi = store.find(id);
+                if (savedAi == store.end() || savedAi->second.cell == value.cell) return false;
+                if (record == dynamicNpcRegistry.records.end()
+                    || !migrateDynamicAiCheckpoint(savedAi->second, record->second))
+                    store.erase(savedAi);
+                return true;
+            };
+            worldStorageDirty |= migrate(dynamicNpcAi);
+            migrate(dynamicNpcSessionAi);
         }
         // Conflicting saved identities are not advertised as live generated
         // actors. Keep the static roster and mark this observation incomplete.
