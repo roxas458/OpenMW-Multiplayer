@@ -788,7 +788,12 @@ namespace mwmp
         auto movedAiCheckpoint = targetAiCheckpoint;
         requireWorldStorageTest(migrateDynamicAiCheckpoint(movedAiCheckpoint, movedAiRecord)
             && movedAiCheckpoint.cell == west && movedAiCheckpoint.packages == targetAiCheckpoint.packages
-            && !dynamicAiTargetsMatch(movedAiCheckpoint, targetAiWorld.dynamicNpcs, true));
+            && dynamicAiTargetsMatch(movedAiCheckpoint, targetAiWorld.dynamicNpcs, true));
+        auto distantTargets = targetAiWorld.dynamicNpcs;
+        auto& distantTarget = distantTargets.at(persistentTarget);
+        distantTarget.cell = PlayerCell::exterior(east.id, east.x + 3, east.y);
+        distantTarget.actors.front().position[0] = static_cast<float>(distantTarget.cell.x) * 8192.f + 1.f;
+        requireWorldStorageTest(!dynamicAiTargetsMatch(movedAiCheckpoint, distantTargets, true));
         movedAiRecord.cell = PlayerCell::interior("fixture-other");
         requireWorldStorageTest(!migrateDynamicAiCheckpoint(movedAiCheckpoint, movedAiRecord));
         DynamicNpcInventory committedInventory{inventoryTransaction.id, inventoryTransaction.value.target, 7, 12, 11};
