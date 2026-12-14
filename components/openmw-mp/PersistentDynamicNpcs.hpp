@@ -303,7 +303,7 @@ namespace mwmp
                 const auto record = records.find(entry.second);
                 if (stamp != mLastObserved.end() && now >= stamp->second
                     && now - stamp->second < std::chrono::seconds(3)) return false;
-                if (record != records.end() && hasAuthority(entry.first.first, record->second.cell)) return false;
+                if (record != records.end() && record->second.complete && hasAuthority(entry.first.first, record->second.cell)) return false;
                 mLastObserved.erase(entry.first);
                 return true;
             });
@@ -376,7 +376,8 @@ namespace mwmp
             return it->second;
         }
 
-        DynamicNpcBindings bindingsFor(RemotePlayerId owner, const NpcBatch& batch) const
+        DynamicNpcBindings bindingsFor(RemotePlayerId owner, const NpcBatch& batch,
+            const DynamicNpcSavedHints& hints = {}, std::string_view world = {}) const
         {
             DynamicNpcBindings result{batch.sequence, batch.cell, {}};
             if (!owner || !validNpcBatch(batch)) return result;
@@ -385,6 +386,8 @@ namespace mwmp
                 if (actor.contentFile != -1 || !actor.statistics.present) continue;
                 const auto id = boundId(owner, actor.reference);
                 if (!id) continue;
+                const auto hint = hints.find(actor.reference);
+                if (hint != hints.end() && (hint->second.id != *id || hint->second.world != world)) continue;
                 const auto record = records.find(*id);
                 if (record == records.end() || !record->second.complete || record->second.cell != batch.cell
                     || !validDynamicNpcRecord(record->second)
