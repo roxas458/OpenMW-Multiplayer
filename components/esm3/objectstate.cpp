@@ -85,7 +85,8 @@ namespace ESM
 
         if (!mHasCustomState)
             esm.writeHNT("HCUS", false);
-        if (!inInventory && !mRef.mRefNum.hasContentFile() && mMtNpcIdentity.valid())
+        if (esm.getFormatVersion() > MaxOldMtNpcIdentityFormatVersion
+            && !inInventory && !mRef.mRefNum.hasContentFile() && mMtNpcIdentity.valid())
         {
             esm.writeHNT("MNID", mMtNpcIdentity.id);
             esm.writeHNString("MNWS", mMtNpcIdentity.world);
