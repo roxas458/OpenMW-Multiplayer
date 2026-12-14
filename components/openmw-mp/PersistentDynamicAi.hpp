@@ -11,7 +11,7 @@ namespace mwmp
     inline constexpr std::uint8_t dynamicNpcAiRecoverySubtype = 247;
     inline constexpr unsigned maxDynamicAiPackages = 16;
     inline constexpr unsigned maxDynamicAiPacketBytes = 8192;
-    enum class DynamicAiKind : std::uint8_t { Wander = 0, Travel = 1, Follow = 2, Escort = 3 };
+    enum class DynamicAiKind : std::uint8_t { Wander = 0, Travel = 1, Follow = 2, Escort = 3, FollowPlayer = 4 };
     struct DynamicAiPackage
     {
         DynamicAiKind kind = DynamicAiKind::Wander;
@@ -24,11 +24,15 @@ namespace mwmp
         std::uint32_t targetId = 0;
         std::string targetBase, destinationCell;
         bool alwaysFollow = false, active = false;
+        RemotePlayerId playerTarget = 0; // session-scoped, never written to disk
         bool operator==(const DynamicAiPackage&) const = default;
     };
     using DynamicAiSequence = std::vector<DynamicAiPackage>;
     inline bool targetedDynamicAi(const DynamicAiPackage& p)
     { return p.kind == DynamicAiKind::Follow || p.kind == DynamicAiKind::Escort; }
+    inline bool playerDynamicAi(const DynamicAiPackage& p) { return p.kind == DynamicAiKind::FollowPlayer; }
+    inline bool sessionOnlyDynamicAi(const DynamicAiSequence& packages)
+    { return std::any_of(packages.begin(), packages.end(), playerDynamicAi); }
     inline bool validDynamicAiSequence(const DynamicAiSequence& packages)
     {
         if (packages.size() > maxDynamicAiPackages) return false;
@@ -36,7 +40,8 @@ namespace mwmp
         {
             for (float v : p.position)
                 if (!std::isfinite(v) || std::abs(v) > 1e8f) return false;
-            if (!targetedDynamicAi(p) && (p.targetId || !p.targetBase.empty() || !p.destinationCell.empty()
+            if (!playerDynamicAi(p) && p.playerTarget) return false;
+            if (!targetedDynamicAi(p) && !playerDynamicAi(p) && (p.targetId || !p.targetBase.empty() || !p.destinationCell.empty()
                 || p.alwaysFollow || p.active)) return false;
             if (p.kind == DynamicAiKind::Travel)
             {
@@ -49,9 +54,9 @@ namespace mwmp
                     || !std::isfinite(p.remaining) || p.remaining < 0.f || p.remaining > 32767.f
                     || (!p.initialPosition && p.position != std::array<float, 3>{})) return false;
             }
-            else if (targetedDynamicAi(p))
+            else if (targetedDynamicAi(p) || playerDynamicAi(p))
             {
-                if (p.targetId < 2 || p.targetBase.empty() || p.targetBase.size() > 128
+                if ((playerDynamicAi(p) ? (!p.playerTarget || p.targetId || p.targetBase != "player") : p.targetId < 2) || p.targetBase.empty() || p.targetBase.size() > 128
                     || p.targetBase.find('\0') != std::string::npos || p.destinationCell.size() > 128
                     || p.destinationCell.find('\0') != std::string::npos || p.initialPosition || p.distance
                     || p.timeOfDay || p.idle != std::array<std::uint8_t, 8>{} || p.duration < 0
@@ -114,7 +119,7 @@ namespace mwmp
         for (const auto& [id, v] : entries)
         {
             const auto it = records.find(id);
-            if (id != v.id || !v.known || it == records.end() || !dynamicAiMatches(v, it->second) || !dynamicAiTargetsMatch(v, records)) return false;
+            if (id != v.id || !v.known || sessionOnlyDynamicAi(v.packages) || it == records.end() || !dynamicAiMatches(v, it->second) || !dynamicAiTargetsMatch(v, records)) return false;
         }
         return true;
     }
@@ -128,7 +133,7 @@ namespace mwmp
     inline bool writeDynamicAi(RakNet::BitStream& out, RakNet::RakNetGUID sender,
         const DynamicAiMessage& v, bool recovery = false, bool disk = false)
     {
-        if (!validDynamicAiCheckpoint(v.state) || ((disk || recovery) && !v.state.known)
+        if (!validDynamicAiCheckpoint(v.state) || (disk && sessionOnlyDynamicAi(v.state.packages)) || ((disk || recovery) && !v.state.known)
             || (!disk && (!v.visit || !v.sequence || !v.nativeRef))) return false;
         out.Write(static_cast<unsigned char>(disk ? ID_MT_PLAYER_INVENTORY : ID_MT_NPC_SNAPSHOT));
         out.Write(sender);
@@ -147,10 +152,11 @@ namespace mwmp
             for (auto idle : p.idle) out.Write(idle);
             out.Write(p.remaining);
             // v17 Wander/Travel layout is unchanged.
-            if (targetedDynamicAi(p))
+            if (targetedDynamicAi(p) || playerDynamicAi(p))
             {
                 out.Write(p.targetId); writeAppearanceId(out, p.targetBase); writeAppearanceId(out, p.destinationCell);
                 out.Write(static_cast<std::uint8_t>(p.alwaysFollow)); out.Write(static_cast<std::uint8_t>(p.active));
+                if (playerDynamicAi(p)) out.Write(p.playerTarget);
             }
         }
         return out.GetNumberOfBytesUsed() <= maxDynamicAiPacketBytes;
@@ -169,19 +175,20 @@ namespace mwmp
         {
             DynamicAiPackage p;
             std::uint8_t kind{}, repeat{}, initial{};
-            if (!in.Read(kind) || kind > (allowTargets ? 3 : 1) || !in.Read(repeat) || repeat > 1
+            if (!in.Read(kind) || kind > (allowTargets ? (disk ? 3 : 4) : 1) || !in.Read(repeat) || repeat > 1
                 || !in.Read(initial) || initial > 1) return false;
             p.kind = static_cast<DynamicAiKind>(kind); p.repeat = repeat != 0; p.initialPosition = initial != 0;
             for (float& x : p.position) if (!in.Read(x)) return false;
             if (!in.Read(p.distance) || !in.Read(p.duration) || !in.Read(p.timeOfDay)) return false;
             for (auto& idle : p.idle) if (!in.Read(idle)) return false;
             if (!in.Read(p.remaining)) return false;
-            if (targetedDynamicAi(p))
+            if (targetedDynamicAi(p) || playerDynamicAi(p))
             {
                 std::uint8_t always{}, active{};
                 if (!in.Read(p.targetId) || !readAppearanceId(in, p.targetBase) || !readAppearanceId(in, p.destinationCell)
                     || !in.Read(always) || always > 1 || !in.Read(active) || active > 1) return false;
                 p.alwaysFollow = always != 0; p.active = active != 0;
+                if (playerDynamicAi(p) && !in.Read(p.playerTarget)) return false;
             }
             v.state.packages.push_back(p);
         }
