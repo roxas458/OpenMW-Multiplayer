@@ -39,6 +39,7 @@
 #include <components/openmw-mp/NpcLifecycle.hpp>
 #include <components/openmw-mp/NpcStability.hpp>
 #include <components/openmw-mp/PersistentNpcs.hpp>
+#include <components/openmw-mp/PersistentDynamicNpcs.hpp>
 #include <set>
 #include <limits>
 #include <components/openmw-mp/Packets/PacketPreInit.hpp>
@@ -149,6 +150,7 @@ struct mwmp::ClientSession::Impl
     PlayerCell publishedCell;
     std::map<NpcOwnerCell, NpcBatch> npcs;
     std::map<PlayerCell, NpcBatch> npcRecoverySeeds;
+    std::optional<NpcBatch> dynamicNpcRecovery;
     std::set<PlayerCell> attemptedNpcRecovery;
     PersistentNpcInventories sentNpcInventories;
     PersistentNpcInventories sharedCorpseInventories;
@@ -239,6 +241,7 @@ void mwmp::ClientSession::disconnect()
     mImpl->publishedCell = {};
     mImpl->npcs.clear();
     mImpl->npcRecoverySeeds.clear(); mImpl->attemptedNpcRecovery.clear();
+    mImpl->dynamicNpcRecovery.reset();
     mImpl->sentNpcInventories.clear(); mImpl->sharedCorpseInventories.clear(); mImpl->npcInventoryOffers.clear(); mImpl->attemptedNpcInventories.clear();
     mImpl->npcBinding = {};
     mImpl->npcApplied = 0;
@@ -473,6 +476,7 @@ bool mwmp::ClientSession::publishSnapshot(const PlayerCell& cell, const std::arr
         if (mImpl->publishedCell.kind == CellKind::Unavailable || cell.kind == CellKind::Unavailable)
             mImpl->lastJournalSend = {};
         mImpl->sharedCorpseInventories.clear();
+        mImpl->dynamicNpcRecovery.reset();
         mImpl->publishedCell = cell;
     }
     return true;
@@ -769,6 +773,13 @@ std::optional<mwmp::NpcInventoryRecoveryOffer> mwmp::ClientSession::takeNpcInven
 const std::map<mwmp::NpcOwnerCell, mwmp::NpcBatch>& mwmp::ClientSession::npcSnapshots() const
 {
     return mImpl->npcs;
+}
+
+const mwmp::NpcBatch* mwmp::ClientSession::dynamicNpcRecovery(const PlayerCell& cell) const
+{
+    if (!worldWasRecovered() || cell != mImpl->publishedCell || !mImpl->dynamicNpcRecovery
+        || mImpl->dynamicNpcRecovery->cell != cell) return nullptr;
+    return &*mImpl->dynamicNpcRecovery;
 }
 
 std::optional<mwmp::NpcBatch> mwmp::ClientSession::takeNpcRecoverySeed(const PlayerCell& cell)
@@ -1517,6 +1528,14 @@ bool mwmp::ClientSession::poll()
             const auto payload = input.GetReadOffset();
             std::uint32_t marker{};
             if (!input.Read(marker)) continue;
+            if (marker == dynamicNpcRecoveryMarker)
+            {
+                NpcBatch archive;
+                if (guid == packet->guid && worldWasRecovered()
+                    && readDynamicNpcRecovery(input, guid, archive) && archive.cell == mImpl->publishedCell)
+                    mImpl->dynamicNpcRecovery = std::move(archive);
+                continue;
+            }
             if (marker == npcInventoryEvidenceMarker)
             {
                 if (guid != packet->guid || !worldReplayReady()) continue;
