@@ -9,6 +9,7 @@
 #include "../mwworld/cellstore.hpp"
 #include "../mwworld/worldmodel.hpp"
 #include "../mwbase/environment.hpp"
+#include "../mwbase/world.hpp"
 #include "PlayerCellCapture.hpp"
 #include <algorithm>
 
@@ -97,8 +98,22 @@ namespace mwmp
             else if (entry.mType == ESM::AiSequence::Ai_Follow)
             {
                 const auto& t = static_cast<const ESM::AiSequence::AiFollow&>(*entry.mPackage);
-                if (t.mCommanded || !captureTarget(p, t.mTargetActor, t.mTargetId)) return std::nullopt;
-                p.kind = DynamicAiKind::Follow; p.repeat = t.mRepeat;
+                if (t.mCommanded) return std::nullopt;
+                const auto player = MWBase::Environment::get().getWorld()->getPlayerPtr();
+                if (!player.isEmpty() && player.isInCell() && t.mTargetActor.isSet()
+                    && t.mTargetActor == player.getCellRef().getRefNum()
+                    && t.mTargetId == ESM::RefId::stringRefId("player")
+                    && npcCellInScope(cell, captureCell(*player.getCell()->getCell())))
+                {
+                    p.kind = DynamicAiKind::FollowPlayer; p.playerTarget = session.localPlayerId();
+                    p.targetBase = "player";
+                }
+                else
+                {
+                    if (!captureTarget(p, t.mTargetActor, t.mTargetId)) return std::nullopt;
+                    p.kind = DynamicAiKind::Follow;
+                }
+                p.repeat = t.mRepeat;
                 p.position = {t.mData.mX, t.mData.mY, t.mData.mZ}; p.duration = t.mData.mDuration;
                 p.remaining = t.mRemainingDuration; p.destinationCell = t.mCellId;
                 p.alwaysFollow = t.mAlwaysFollow; p.active = t.mActive;
@@ -150,11 +165,16 @@ namespace mwmp
             }
             else
             {
-                const auto target = resolveDynamicAiTarget(ptr, session, p.targetId, p.targetBase);
-                if (target.isEmpty()) return false;
+                const auto target = playerDynamicAi(p)
+                    ? MWBase::Environment::get().getWorld()->getPlayerPtr()
+                    : resolveDynamicAiTarget(ptr, session, p.targetId, p.targetBase);
+                if (target.isEmpty() || !target.isInCell()) return false;
+                if (playerDynamicAi(p) && (p.playerTarget != session.localPlayerId()
+                    || !npcCellInScope(captureCell(*ptr.getCell()->getCell()), captureCell(*target.getCell()->getCell()))
+                    || !target.getCellRef().getRefNum().isSet())) return false;
                 const auto ref = target.getCellRef().getRefNum();
                 const auto base = target.getCellRef().getRefId();
-                if (p.kind == DynamicAiKind::Follow)
+                if (p.kind == DynamicAiKind::Follow || playerDynamicAi(p))
                 {
                     auto t = std::make_unique<ESM::AiSequence::AiFollow>();
                     t->mData = {p.position[0], p.position[1], p.position[2], p.duration};
