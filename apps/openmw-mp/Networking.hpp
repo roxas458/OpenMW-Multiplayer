@@ -113,6 +113,8 @@ namespace  mwmp
         DynamicNpcRegistry dynamicNpcRegistry;
         PersistentDynamicInventories dynamicNpcInventories;
         PersistentDynamicAi dynamicNpcAi;
+        // Player GUIDs are session identities, not durable save IDs.
+        PersistentDynamicAi dynamicNpcSessionAi;
         std::map<RakNet::RakNetGUID, std::uint32_t> dynamicAiWatermarks;
         // First evidence from each new native binding must match the checkpoint.
         std::map<std::uint32_t, std::pair<RemotePlayerId, std::uint32_t>> dynamicInventoryConfirmed;
