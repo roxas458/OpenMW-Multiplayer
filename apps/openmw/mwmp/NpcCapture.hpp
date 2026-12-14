@@ -3,7 +3,7 @@
 #include "PlayerMotionCapture.hpp"
 #include "NativeNpcStatistics.hpp"
 #include "NativeNpcCombat.hpp"
-#include <components/openmw-mp/NpcSnapshot.hpp>
+#include <components/openmw-mp/PersistentDynamicNpcs.hpp>
 #include <components/openmw-mp/NpcTransform.hpp>
 #include "../mwbase/world.hpp"
 #include "../mwworld/refdata.hpp"
@@ -16,9 +16,10 @@
 namespace mwmp
 {
     // Capture loaded ESM3 actors and eligible generated actors in loaded cells.
-    inline std::vector<NpcState> captureNpcs(MWBase::World& world, const MWWorld::Ptr& player, MWWorld::CellStore* store, bool& complete, RemotePlayerId localId = 0)
+    inline std::vector<NpcState> captureNpcs(MWBase::World& world, const MWWorld::Ptr& player, MWWorld::CellStore* store, bool& complete, RemotePlayerId localId = 0, DynamicNpcSavedHints* hints = nullptr)
     {
         complete = false;
+        if (hints) hints->clear();
         std::vector<NpcState> actors;
         if (player.isEmpty() || !player.isInCell() || !store) return actors;
         using Key = std::tuple<bool, std::int32_t, std::uint32_t>;
@@ -99,11 +100,35 @@ namespace mwmp
                 truncated = true;
                 continue;
             }
+            if (hints && actor.contentFile == -1 && !ptr.getRefData().isMtObjectReplica())
+            {
+                const auto& saved = ptr.getRefData().getMtPersistentNpcIdentity();
+                if (saved.valid() && actor.statistics.present)
+                    hints->emplace(actor.reference, DynamicNpcSavedHint{saved.id, saved.world});
+            }
             actors.push_back(std::move(actor));
         }
         std::sort(actors.begin(), actors.end(), [](const auto& a, const auto& b) {
             return std::tie(a.contentFile, a.reference) < std::tie(b.contentFile, b.reference);
         });
+        // Duplicate save identities are ambiguous. Remove all their
+        // candidates from this publication rather than picking an arbitrary one.
+        if (hints)
+        {
+            std::map<std::pair<std::string, std::uint32_t>, unsigned> counts;
+            for (const auto& [ref, hint] : *hints) ++counts[{hint.world, hint.id}];
+            std::set<std::uint32_t> ambiguous;
+            for (const auto& [ref, hint] : *hints)
+                if (counts.at({hint.world, hint.id}) > 1) ambiguous.insert(ref);
+            if (!ambiguous.empty())
+            {
+                truncated = true;
+                std::erase_if(actors, [&](const auto& actor) {
+                    return actor.contentFile == -1 && ambiguous.contains(actor.reference);
+                });
+                for (auto ref : ambiguous) hints->erase(ref);
+            }
+        }
         complete = visited && !truncated;
         return actors;
     }
