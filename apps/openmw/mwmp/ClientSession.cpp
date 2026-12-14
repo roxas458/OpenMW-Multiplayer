@@ -886,6 +886,22 @@ std::optional<std::uint32_t> mwmp::ClientSession::persistentNpcId(const PlayerCe
     return id->second;
 }
 
+std::optional<std::uint32_t> mwmp::ClientSession::persistentNpcReference(const PlayerCell& source, std::uint32_t id) const
+{
+    std::optional<std::uint32_t> result;
+    for (const auto& [cell, bindings] : mImpl->dynamicNpcBindings)
+    {
+        if (!npcCellInScope(source, cell) || !npcCellInScope(mImpl->publishedCell, cell)) continue;
+        for (const auto& [ref, permanent] : bindings.ids)
+        {
+            if (permanent != id || persistentNpcId(cell, ref) != id) continue;
+            if (result) return std::nullopt;
+            result = ref;
+        }
+    }
+    return result;
+}
+
 std::string mwmp::ClientSession::persistentNpcWorld(const PlayerCell& cell, std::uint32_t localReference) const
 {
     if (!persistentNpcId(cell, localReference)) return {};
