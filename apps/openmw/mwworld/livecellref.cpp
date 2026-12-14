@@ -67,6 +67,8 @@ namespace MWWorld
         mData = RefData(state, mData.isDeletedByContentFile());
 
         Ptr ptr(this);
+        if (mClass->isActor() && !mRef.hasContentFile())
+            mData.setMtPersistentNpcIdentity(state.mMtNpcIdentity);
 
         if (state.mHasLocals)
         {
@@ -110,6 +112,8 @@ namespace MWWorld
         ConstPtr ptr(this);
 
         mData.write(state, mClass->getScript(ptr));
+        if (mClass->isActor() && !mRef.hasContentFile() && !mData.isMtObjectReplica() && !mData.getMtRemotePlayer())
+            state.mMtNpcIdentity = mData.getMtPersistentNpcIdentity();
         MWBase::Environment::get().getLuaManager()->saveLocalScripts(
             Ptr(const_cast<LiveCellRefBase*>(this)), state.mLuaScripts);
 
