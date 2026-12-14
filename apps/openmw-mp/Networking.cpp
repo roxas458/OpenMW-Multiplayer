@@ -923,7 +923,8 @@ void Networking::processNpcSnapshot(RakNet::Packet* packet)
     if (sequence == npcInventoryEvidenceMarker)
     {
         std::uint8_t subtype{};
-        if (!input.Read(subtype) || subtype == dynamicNpcRecoverySubtype) return;
+        if (!input.Read(subtype) || subtype == dynamicNpcRecoverySubtype
+            || subtype == dynamicNpcBindingSubtype) return;
         processNpcInventoryEvidence(packet);
         return;
     }
@@ -990,6 +991,11 @@ void Networking::processNpcSnapshot(RakNet::Packet* packet)
     {
         worldStorageDirty |= observePersistentNpcs(persistentNpcs, value);
         worldStorageDirty |= dynamicNpcRegistry.observe(packet->guid.g, value);
+        // Acknowledge only exact bindings created by this accepted publisher.
+        const auto bindings = dynamicNpcRegistry.bindingsFor(packet->guid.g, value);
+        RakNet::BitStream ids;
+        if (writeDynamicNpcBindings(ids, peer->GetMyGUID(), bindings))
+            peer->Send(&ids, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, packet->guid, false);
     }
     previewNpcSequences.insert_or_assign(packet->guid, value.sequence);
     previewNpcs.insert_or_assign(key, NpcEntry{std::move(value), now});
