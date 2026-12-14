@@ -975,7 +975,7 @@ void Networking::processNpcSnapshot(RakNet::Packet* packet)
             || subtype == dynamicNpcInventoryOfferSubtype) return;
         if (subtype == dynamicNpcSavedRosterSubtype)
         {
-            if (worldStoragePath.empty() || !readDynamicNpcSavedRoster(input, packet->guid, value, savedHints)) return;
+            if (!readDynamicNpcSavedRoster(input, packet->guid, value, savedHints)) return;
             savedRoster = true;
         }
         else
@@ -1057,7 +1057,18 @@ void Networking::processNpcSnapshot(RakNet::Packet* packet)
     {
         worldStorageDirty |= observePersistentNpcs(persistentNpcs, value);
         worldStorageDirty |= dynamicNpcRegistry.observe(packet->guid.g, value, now, savedHints, worldStorageIdentity);
-        auto bindings = dynamicNpcRegistry.bindingsFor(packet->guid.g, value);
+        auto bindings = dynamicNpcRegistry.bindingsFor(packet->guid.g, value, savedHints, worldStorageIdentity);
+        // Conflicting saved identities are not advertised as live generated
+        // actors. Keep the static roster and mark this observation incomplete.
+        if (std::erase_if(value.actors, [&](const auto& actor) {
+                return actor.contentFile == -1 && savedHints.contains(actor.reference)
+                    && !bindings.ids.contains(actor.reference);
+            }))
+        {
+            value.complete = false;
+            out.Reset();
+            if (!writeNpcBatch(out, packet->guid, value)) return;
+        }
         bindings.worldIdentity = worldStorageIdentity;
         sendBindings = writeDynamicNpcBindings(ids, peer->GetMyGUID(), bindings);
     }
@@ -1079,6 +1090,10 @@ void Networking::processDynamicInventory(RakNet::Packet* packet, RakNet::BitStre
     DynamicNpcInventory entry;
     if (!readDynamicInventory(input, entry)) return;
     expireNpcAuthority(now);
+    const auto visit = dynamicNpcVisits.find(packet->guid);
+    const auto watermark = dynamicInventoryWatermarks.find(packet->guid);
+    if (visit == dynamicNpcVisits.end() || !freshDynamicInventoryObservation(entry, visit->second,
+            watermark == dynamicInventoryWatermarks.end() ? 0u : watermark->second)) return;
     const auto& evidence = entry.value;
     const auto participant = previewPlayers.find(packet->guid);
     const auto lease = previewNpcs.find({packet->guid, evidence.cell});
@@ -1093,6 +1108,7 @@ void Networking::processDynamicInventory(RakNet::Packet* packet, RakNet::BitStre
                 return actor.contentFile == -1 && actor.reference == evidence.reference
                     && canonicalCellId(actor.baseId) == canonicalCellId(evidence.base);
             })) return;
+    dynamicInventoryWatermarks.insert_or_assign(packet->guid, entry.sequence);
     const std::pair<RemotePlayerId, std::uint32_t> source{packet->guid.g, evidence.reference};
     const auto saved = dynamicNpcInventories.find(entry.id);
     const auto confirmed = dynamicInventoryConfirmed.find(entry.id);
@@ -1697,6 +1713,7 @@ void Networking::removePreviewSnapshot(RakNet::RakNetGUID guid)
     std::erase_if(dynamicInventoryConfirmed, [&](const auto& entry) { return entry.second.first == guid.g; });
     sentDynamicNpcRecovery.erase(guid);
     dynamicNpcVisits.erase(guid);
+    dynamicInventoryWatermarks.erase(guid);
     npcCombatRequests.erase(guid);
     std::erase_if(npcCombatHandoffs, [&](const auto& entry) {
         return entry.second.owner == guid || (!entry.second.confirmed && entry.second.claim.previousOwner == guid.g);
