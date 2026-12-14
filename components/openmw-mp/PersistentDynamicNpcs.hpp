@@ -23,6 +23,41 @@ namespace mwmp
             && actor.motion == MotionGroup::Idle && actor.motionSpeed == 1.f && !actor.grounded;
     }
 
+    // Server-only recovery envelope. Sequence zero is already invalid for
+    // ordinary NPC snapshots; an older protocol-61 client ignores it.
+    inline constexpr std::uint32_t dynamicNpcRecoveryMarker = 0;
+    inline bool validDynamicNpcRecovery(const NpcBatch& batch)
+    {
+        if (batch.sequence != 1 || !batch.complete || batch.cell.kind != CellKind::Interior
+            || !validNpcBatch(batch)) return false;
+        for (const auto& actor : batch.actors)
+            if (actor.statistics.dead || !validDynamicNpcRecord(NpcBatch{actor.reference, batch.cell, {actor}, true}))
+                return false;
+        return true;
+    }
+
+    inline bool writeDynamicNpcRecovery(RakNet::BitStream& out, RakNet::RakNetGUID server, const NpcBatch& batch)
+    {
+        if (!validDynamicNpcRecovery(batch)) return false;
+        out.Write(static_cast<unsigned char>(ID_MT_NPC_SNAPSHOT));
+        out.Write(server);
+        out.Write(dynamicNpcRecoveryMarker);
+        return writeNpcBatch(out, server, batch);
+    }
+
+    // Outer header and marker have already been consumed. Reject a mismatched
+    // inner sender, malformed batch, or any trailing bytes.
+    inline bool readDynamicNpcRecovery(RakNet::BitStream& in, RakNet::RakNetGUID server, NpcBatch& batch)
+    {
+        unsigned char type{};
+        RakNet::RakNetGUID claimed;
+        NpcBatch candidate;
+        if (!in.Read(type) || type != ID_MT_NPC_SNAPSHOT || !in.Read(claimed) || claimed != server
+            || !readNpcBatch(in, candidate) || !validDynamicNpcRecovery(candidate)) return false;
+        batch = std::move(candidate);
+        return true;
+    }
+
     class DynamicNpcRegistry
     {
         // Transport GUID and native RefNum are live bindings only. They are
@@ -35,6 +70,29 @@ namespace mwmp
         void release(RemotePlayerId owner)
         {
             std::erase_if(mBindings, [&](const auto& entry) { return entry.first.first == owner; });
+        }
+
+        // Never publish records still bound to live observers. Absence is
+        // not proof of deletion, so only last-observed-present actors qualify.
+        // Over-capacity cells fail closed rather than returning a partial roster.
+        NpcBatch recoveryBatch(const PlayerCell& cell) const
+        {
+            NpcBatch batch{1, cell, {}, true};
+            if (cell.kind != CellKind::Interior || !validCell(cell)) return batch;
+            std::set<std::uint32_t> bound;
+            for (const auto& [source, id] : mBindings) bound.insert(id);
+            for (const auto& [id, record] : records)
+            {
+                if (record.cell != cell || !record.complete || bound.contains(id)
+                    || !validDynamicNpcRecord(record) || record.actors.front().statistics.dead) continue;
+                if (batch.actors.size() == maxNpcStates)
+                {
+                    batch.actors.clear();
+                    return batch;
+                }
+                batch.actors.push_back(record.actors.front());
+            }
+            return batch;
         }
 
         bool observe(RemotePlayerId owner, const NpcBatch& batch)
