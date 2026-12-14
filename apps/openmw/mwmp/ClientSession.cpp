@@ -151,6 +151,7 @@ struct mwmp::ClientSession::Impl
     std::map<NpcOwnerCell, NpcBatch> npcs;
     std::map<PlayerCell, NpcBatch> npcRecoverySeeds;
     std::optional<NpcBatch> dynamicNpcRecovery;
+    std::uint32_t dynamicNpcVisitSequence = 0;
     std::set<PlayerCell> attemptedNpcRecovery;
     PersistentNpcInventories sentNpcInventories;
     PersistentNpcInventories sharedCorpseInventories;
@@ -241,7 +242,7 @@ void mwmp::ClientSession::disconnect()
     mImpl->publishedCell = {};
     mImpl->npcs.clear();
     mImpl->npcRecoverySeeds.clear(); mImpl->attemptedNpcRecovery.clear();
-    mImpl->dynamicNpcRecovery.reset();
+    mImpl->dynamicNpcRecovery.reset(); mImpl->dynamicNpcVisitSequence = 0;
     mImpl->sentNpcInventories.clear(); mImpl->sharedCorpseInventories.clear(); mImpl->npcInventoryOffers.clear(); mImpl->attemptedNpcInventories.clear();
     mImpl->npcBinding = {};
     mImpl->npcApplied = 0;
@@ -477,6 +478,7 @@ bool mwmp::ClientSession::publishSnapshot(const PlayerCell& cell, const std::arr
             mImpl->lastJournalSend = {};
         mImpl->sharedCorpseInventories.clear();
         mImpl->dynamicNpcRecovery.reset();
+        mImpl->dynamicNpcVisitSequence = mImpl->sequence;
         mImpl->publishedCell = cell;
     }
     return true;
@@ -1528,18 +1530,23 @@ bool mwmp::ClientSession::poll()
             const auto payload = input.GetReadOffset();
             std::uint32_t marker{};
             if (!input.Read(marker)) continue;
-            if (marker == dynamicNpcRecoveryMarker)
-            {
-                NpcBatch archive;
-                if (guid == packet->guid && worldWasRecovered()
-                    && readDynamicNpcRecovery(input, guid, archive) && archive.cell == mImpl->publishedCell)
-                    mImpl->dynamicNpcRecovery = std::move(archive);
-                continue;
-            }
             if (marker == npcInventoryEvidenceMarker)
             {
                 if (guid != packet->guid || !worldReplayReady()) continue;
                 const auto inventoryPayload = input.GetReadOffset();
+                std::uint8_t subtype{};
+                if (!input.Read(subtype)) continue;
+                if (subtype == dynamicNpcRecoverySubtype)
+                {
+                    NpcBatch archive;
+                    std::uint32_t visit{};
+                    if (worldWasRecovered() && readDynamicNpcRecovery(input, guid, visit, archive)
+                        && visit >= mImpl->dynamicNpcVisitSequence && visit <= mImpl->sequence
+                        && archive.cell == mImpl->publishedCell)
+                        mImpl->dynamicNpcRecovery = std::move(archive);
+                    continue;
+                }
+                input.SetReadOffset(inventoryPayload);
                 NpcInventoryEvidence corpse;
                 if (packet->length <= maxNpcInventoryRecordBytes && readNpcInventoryEvidence(input, corpse))
                 {
