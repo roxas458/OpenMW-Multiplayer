@@ -446,7 +446,7 @@ void Networking::processPreviewSnapshot(RakNet::Packet* packet)
     if (newVisit) sentDynamicNpcRecovery.erase(packet->guid);
     // Only authenticated, replay-ready participants may receive archived
     // identities. Cache the last roster to avoid retransmitting unchanged data.
-    if (worldRecovered && !worldStoragePath.empty() && value.cell.kind == CellKind::Interior
+    if (!worldStoragePath.empty() && value.cell.kind != CellKind::Unavailable
         && authorityParticipant(packet->guid, now))
     {
         auto recovery = dynamicNpcRegistry.recoveryBatch(value.cell);
