@@ -111,6 +111,9 @@ namespace  mwmp
         CellProgressRegistry cellProgress;
         PersistentNpcCells persistentNpcs;
         DynamicNpcRegistry dynamicNpcRegistry;
+        PersistentDynamicInventories dynamicNpcInventories;
+        // First evidence from each new native binding must match the checkpoint.
+        std::map<std::uint32_t, std::pair<RemotePlayerId, std::uint32_t>> dynamicInventoryConfirmed;
         std::map<RakNet::RakNetGUID, NpcBatch> sentDynamicNpcRecovery;
         std::map<RakNet::RakNetGUID, std::uint32_t> dynamicNpcVisits;
         PersistentNpcInventories npcInventoryEvidence;
@@ -155,6 +158,7 @@ namespace  mwmp
         void processPreviewChat(RakNet::Packet* packet);
         void processNpcSnapshot(RakNet::Packet* packet);
         void processDynamicNpcAdoption(RakNet::Packet* packet, RakNet::BitStream& input);
+        void processDynamicInventory(RakNet::Packet* packet, RakNet::BitStream& input);
         void processNpcInventoryEvidence(RakNet::Packet* packet);
         void processNpcCombatRequest(RakNet::Packet* packet);
         void processNpcCombatAck(RakNet::Packet* packet);
