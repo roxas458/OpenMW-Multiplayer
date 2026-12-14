@@ -779,7 +779,7 @@ const std::map<mwmp::NpcOwnerCell, mwmp::NpcBatch>& mwmp::ClientSession::npcSnap
 
 const mwmp::NpcBatch* mwmp::ClientSession::dynamicNpcRecovery(const PlayerCell& cell) const
 {
-    if (!worldWasRecovered() || cell != mImpl->publishedCell || !mImpl->dynamicNpcRecovery
+    if (!worldReplayReady() || cell != mImpl->publishedCell || !mImpl->dynamicNpcRecovery
         || mImpl->dynamicNpcRecovery->cell != cell) return nullptr;
     return &*mImpl->dynamicNpcRecovery;
 }
@@ -1540,7 +1540,7 @@ bool mwmp::ClientSession::poll()
                 {
                     NpcBatch archive;
                     std::uint32_t visit{};
-                    if (worldWasRecovered() && readDynamicNpcRecovery(input, guid, visit, archive)
+                    if (readDynamicNpcRecovery(input, guid, visit, archive)
                         && visit >= mImpl->dynamicNpcVisitSequence && visit <= mImpl->sequence
                         && archive.cell == mImpl->publishedCell)
                         mImpl->dynamicNpcRecovery = std::move(archive);
@@ -2339,6 +2339,13 @@ namespace
         decoded.complete = true;
         if (!removeGeneratedReplica(decoded, 42, "generated") || findGeneratedNpc(decoded, 42)) return false;
         batch.cell = PlayerCell::exterior("sys::default", 0, 0);
+        if (!validNpcBatch(batch) || !findGeneratedNpc(batch, 42)) return false;
+        RakNet::BitStream exteriorPacket;
+        if (!writeNpcBatch(exteriorPacket, RakNet::RakNetGUID{}, batch)
+            || !exteriorPacket.Read(type) || !exteriorPacket.Read(guid)
+            || !readNpcBatch(exteriorPacket, decoded) || decoded.actors != batch.actors
+            || decoded.cell != batch.cell) return false;
+        batch.actors.front().position[0] = -1.f;
         return !validNpcBatch(batch);
     }
 
