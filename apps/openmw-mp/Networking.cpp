@@ -443,7 +443,12 @@ void Networking::processPreviewSnapshot(RakNet::Packet* packet)
     }
     const bool newVisit = joined || value.cell != existing->second.value.cell;
     previewPlayers.insert_or_assign(packet->guid, SnapshotEntry{value, now});
-    if (newVisit) sentDynamicNpcRecovery.erase(packet->guid);
+    if (newVisit)
+    {
+        dynamicNpcRegistry.releaseAdoptions(packet->guid.g);
+        sentDynamicNpcRecovery.erase(packet->guid);
+        dynamicNpcVisits.insert_or_assign(packet->guid, value.sequence);
+    }
     // Only authenticated, replay-ready participants may receive archived
     // identities. Cache the last roster to avoid retransmitting unchanged data.
     if (!worldStoragePath.empty() && value.cell.kind != CellKind::Unavailable
@@ -903,6 +908,35 @@ void Networking::expireNpcAuthority(std::chrono::steady_clock::time_point now)
         }
         else ++it;
     }
+    dynamicNpcRegistry.expireAdoptions(now, [&](RemotePlayerId owner, const PlayerCell& cell) {
+        const RakNet::RakNetGUID guid(owner);
+        const auto player = previewPlayers.find(guid);
+        const auto lease = previewNpcs.find({guid, cell});
+        return player != previewPlayers.end() && player->second.value.cell == cell
+            && lease != previewNpcs.end() && npcLeaseFresh(lease->second.received, now)
+            && authorityParticipant(guid, now);
+    });
+}
+
+void Networking::processDynamicNpcAdoption(RakNet::Packet* packet, RakNet::BitStream& input)
+{
+    const auto now = std::chrono::steady_clock::now();
+    if (worldStoragePath.empty() || !authorityParticipant(packet->guid, now)) return;
+    DynamicNpcAdoption request;
+    if (!readDynamicNpcAdoption(input, request)) return;
+    expireNpcAuthority(now);
+    const auto participant = previewPlayers.find(packet->guid);
+    const auto visit = dynamicNpcVisits.find(packet->guid);
+    const auto offered = sentDynamicNpcRecovery.find(packet->guid);
+    const auto lease = previewNpcs.find({packet->guid, request.cell});
+    if (participant == previewPlayers.end() || participant->second.value.cell != request.cell
+        || visit == dynamicNpcVisits.end() || request.visit != visit->second
+        || offered == sentDynamicNpcRecovery.end() || lease == previewNpcs.end()
+        || !npcLeaseFresh(lease->second.received, now) || npcCombatHandoffs.contains(request.cell)) return;
+    if (!dynamicNpcRegistry.reserveAdoption(packet->guid.g, request, offered->second, lease->second.value, now)) return;
+    RakNet::BitStream grant;
+    if (writeDynamicNpcAdoption(grant, peer->GetMyGUID(), request, true))
+        peer->Send(&grant, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, packet->guid, false);
 }
 
 void Networking::processNpcSnapshot(RakNet::Packet* packet)
@@ -924,7 +958,12 @@ void Networking::processNpcSnapshot(RakNet::Packet* packet)
     {
         std::uint8_t subtype{};
         if (!input.Read(subtype) || subtype == dynamicNpcRecoverySubtype
-            || subtype == dynamicNpcBindingSubtype) return;
+            || subtype == dynamicNpcBindingSubtype || subtype == dynamicNpcAdoptionGrantSubtype) return;
+        if (subtype == dynamicNpcAdoptionRequestSubtype)
+        {
+            processDynamicNpcAdoption(packet, input);
+            return;
+        }
         processNpcInventoryEvidence(packet);
         return;
     }
@@ -987,21 +1026,23 @@ void Networking::processNpcSnapshot(RakNet::Packet* packet)
             || !eligibleCombatHandoff(value, offer->second.claim, previewPlayers.at(offer->second.owner).value)))
         npcCombatHandoffs.erase(offer);
     if (acquired) recoveredNpcCells.erase(value.cell);
+    RakNet::BitStream ids;
+    bool sendBindings = false;
     if (!worldStoragePath.empty())
     {
         worldStorageDirty |= observePersistentNpcs(persistentNpcs, value);
-        worldStorageDirty |= dynamicNpcRegistry.observe(packet->guid.g, value);
-        // Acknowledge only exact bindings created by this accepted publisher.
+        worldStorageDirty |= dynamicNpcRegistry.observe(packet->guid.g, value, now);
         const auto bindings = dynamicNpcRegistry.bindingsFor(packet->guid.g, value);
-        RakNet::BitStream ids;
-        if (writeDynamicNpcBindings(ids, peer->GetMyGUID(), bindings))
-            peer->Send(&ids, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, packet->guid, false);
+        sendBindings = writeDynamicNpcBindings(ids, peer->GetMyGUID(), bindings);
     }
     previewNpcSequences.insert_or_assign(packet->guid, value.sequence);
     previewNpcs.insert_or_assign(key, NpcEntry{std::move(value), now});
     if (acquired) LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "MT_NPC_AUTHORITY_ACQUIRED");
     for (const auto& [guid, entry] : previewPlayers)
         peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, guid, false);
+    // Same reliable channel: the accepted snapshot precedes its ID mapping.
+    if (sendBindings)
+        peer->Send(&ids, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, packet->guid, false);
 }
 
 void Networking::publishCorpseInventory(const NpcInventoryEvidence& evidence)
@@ -1566,6 +1607,7 @@ void Networking::removePreviewSnapshot(RakNet::RakNetGUID guid)
     previewNpcSequences.erase(guid);
     dynamicNpcRegistry.release(guid.g);
     sentDynamicNpcRecovery.erase(guid);
+    dynamicNpcVisits.erase(guid);
     npcCombatRequests.erase(guid);
     std::erase_if(npcCombatHandoffs, [&](const auto& entry) {
         return entry.second.owner == guid || (!entry.second.confirmed && entry.second.claim.previousOwner == guid.g);
