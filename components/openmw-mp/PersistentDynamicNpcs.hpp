@@ -76,11 +76,14 @@ namespace mwmp
         std::uint32_t sequence = 0;
         PlayerCell cell;
         std::map<std::uint32_t, std::uint32_t> ids; // native RefNum -> archive ID
+        std::string worldIdentity; // server storage namespace, never an authorization token
     };
     inline bool validDynamicNpcBindings(const DynamicNpcBindings& value)
     {
         if (!value.sequence || !validCell(value.cell) || value.cell.kind == CellKind::Unavailable
-            || value.ids.size() > maxNpcStates) return false;
+            || value.ids.size() > maxNpcStates || value.worldIdentity.size() > 128
+            || !std::all_of(value.worldIdentity.begin(), value.worldIdentity.end(),
+                [](unsigned char c) { return c >= 33 && c <= 126; })) return false;
         std::set<std::uint32_t> ids;
         for (const auto& [ref, id] : value.ids)
             if (!ref || id < 2 || !ids.insert(id).second) return false;
@@ -105,6 +108,7 @@ namespace mwmp
         out.Write(value.sequence); writeCell(out, value.cell);
         out.Write(static_cast<std::uint8_t>(value.ids.size()));
         for (const auto& [ref, id] : value.ids) { out.Write(ref); out.Write(id); }
+        writeAppearanceId(out, value.worldIdentity);
         return true;
     }
     inline bool readDynamicNpcBindings(RakNet::BitStream& in, DynamicNpcBindings& result)
@@ -118,7 +122,7 @@ namespace mwmp
             std::uint32_t ref{}, id{};
             if (!in.Read(ref) || !in.Read(id) || !value.ids.emplace(ref, id).second) return false;
         }
-        if (in.GetNumberOfUnreadBits() || !validDynamicNpcBindings(value)) return false;
+        if (!readAppearanceId(in, value.worldIdentity) || in.GetNumberOfUnreadBits() || !validDynamicNpcBindings(value)) return false;
         result = std::move(value);
         return true;
     }
