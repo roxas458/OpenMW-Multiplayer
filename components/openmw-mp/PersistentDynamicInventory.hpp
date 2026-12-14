@@ -14,6 +14,7 @@ namespace mwmp
     {
         std::uint32_t id = 0;
         NpcInventoryEvidence value;
+        std::uint32_t visit = 0, sequence = 0; // live only; disk records retain the v16 format
     };
     struct DynamicNpcInventoryOffer
     {
@@ -45,22 +46,31 @@ namespace mwmp
     inline bool writeDynamicInventory(RakNet::BitStream& out, RakNet::RakNetGUID sender,
         const DynamicNpcInventory& v, bool disk = false)
     {
-        if (!validDynamicInventory(v) || (disk && v.id != v.value.reference)) return false;
+        if (!validDynamicInventory(v) || (disk ? v.id != v.value.reference : !v.visit || !v.sequence)) return false;
         out.Write(static_cast<unsigned char>(disk ? ID_MT_PLAYER_INVENTORY : ID_MT_NPC_SNAPSHOT));
         out.Write(sender);
         if (!disk) out.Write(dynamicNpcRecoveryMarker);
         out.Write(dynamicNpcInventorySubtype);
         out.Write(v.id);
+        if (!disk) { out.Write(v.visit); out.Write(v.sequence); }
         return writeNpcInventoryPayload(out, v.value, true)
             && out.GetNumberOfBytesUsed() <= maxNpcInventoryRecordBytes;
     }
-    inline bool readDynamicInventory(RakNet::BitStream& in, DynamicNpcInventory& result)
+    inline bool readDynamicInventory(RakNet::BitStream& in, DynamicNpcInventory& result, bool disk = false)
     {
         DynamicNpcInventory v;
-        if (!in.Read(v.id) || !readNpcInventoryPayload(in, v.value, true)
+        if (!in.Read(v.id) || (!disk && (!in.Read(v.visit) || !in.Read(v.sequence) || !v.visit || !v.sequence))
+            || !readNpcInventoryPayload(in, v.value, true)
             || in.GetNumberOfUnreadBits() || !validDynamicInventory(v)) return false;
         result = std::move(v);
         return true;
+    }
+    // Reliable delivery does not make an old observation current. Bind the
+    // monotonic sequence to the authenticated session and current cell visit.
+    inline bool freshDynamicInventoryObservation(const DynamicNpcInventory& v,
+        std::uint32_t currentVisit, std::uint32_t previousSequence)
+    {
+        return v.visit && v.visit == currentVisit && v.sequence > previousSequence;
     }
     inline bool writeDynamicInventoryOffer(RakNet::BitStream& out, RakNet::RakNetGUID server,
         const DynamicNpcInventoryOffer& v)
