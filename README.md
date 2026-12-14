@@ -8,18 +8,18 @@ Independent open-source multiplayer project based on OpenMW 0.51.0 and TES3MP, p
 
 [![Windows validation](https://github.com/roxas458/OpenMW-Multiplayer/actions/workflows/mt-windows-server.yml/badge.svg?branch=main)](https://github.com/roxas458/OpenMW-Multiplayer/actions/workflows/mt-windows-server.yml)
 ![Development status](https://img.shields.io/badge/status-release%20candidate-orange)
-![Protocol](https://img.shields.io/badge/protocol-65-blue)
+![Protocol](https://img.shields.io/badge/protocol-66-blue)
 ![License](https://img.shields.io/badge/license-GPL--3.0-blue)
 
 ## Development status
 
 | Component | Current state |
 | --- | --- |
-| Development candidate | 1.0.0 RC4.8.6 native save rebinding and lease migration foundation (validation pending) |
+| Development candidate | 1.0.0 RC4.8.7 portable AI checkpoints and inventory recovery transactions (validation pending) |
 | Engine | OpenMW 0.51.0 |
-| Network protocol | 65 |
-| World archive | MTW v16 (reads v15; back up before upgrade) |
-| Windows x64 | [Successful RC4.8.4 validation](https://github.com/roxas458/OpenMW-Multiplayer/actions/runs/49328298194); RC4.8.5–RC4.8.6 not built |
+| Network protocol | 66 |
+| World archive | MTW v17 (reads v16; back up before upgrade) |
+| Windows x64 | [Successful RC4.8.4 validation](https://github.com/roxas458/OpenMW-Multiplayer/actions/runs/49328298194); RC4.8.5–RC4.8.7 not built |
 | Public stable release | Not yet published |
 
 ## Features
@@ -32,7 +32,7 @@ Independent open-source multiplayer project based on OpenMW 0.51.0 and TES3MP, p
 - Opt-in Lua shared variables and event counters through `openmw.multiplayer`.
 - Qt launcher with server profiles and server browser.
 
-These features are implemented to varying degrees; passing automated validation is not proof of full campaign or mod compatibility. RC4.8.6 adds checkpoint-validated saved identity rebinding, stranded lease expiration and dynamic inventory replay fencing. Transient native saves, seamless replica/AI migration, full inventory transactions, arbitrary Lua/MWScript side effects and Tamriel Rebuilt gameplay still require further development or testing.
+These features are implemented to varying degrees; passing automated validation is not proof of full campaign or mod compatibility. RC4.8.7 adds persistent Wander/Travel AI checkpoints and exact-observation inventory recovery transactions. Transient native saves, seamless live replica migration, target-dependent AI packages, full item exchange, arbitrary Lua/MWScript side effects and Tamriel Rebuilt gameplay still require further development or testing.
 
 ## Getting started
 
@@ -50,6 +50,7 @@ RC4.7 changes the multiplayer client and server to `openmw-mp.exe` and `openmw-m
 - [Mod compatibility](docs/morrowind-together/RC4.6.3-MOD-COMPATIBILITY.md)
 - [Lua multiplayer API](docs/morrowind-together/RC4.6.4-LUA-SYNC.md)
 - [Modded world validation](docs/morrowind-together/RC4.6.5-MODDED-WORLD.md)
+- [RC4.8.7 portable AI and inventory recovery](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.8.7.md)
 - [RC4.8.6 native rebinding and migration foundation](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.8.6.md)
 - [RC4.8.5 native identities and inventory checkpoints](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.8.5.md)
 - [RC4.8.4 experimental authoritative restoration](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.8.4.md)
