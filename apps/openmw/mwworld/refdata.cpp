@@ -43,6 +43,9 @@ namespace MWWorld
         mFlags = refData.mFlags;
         mMtRemotePlayer = refData.mMtRemotePlayer;
         mMtObjectReplica = refData.mMtObjectReplica;
+        mMtDynamicNpcId = 0;
+        mMtDynamicNpcAuthority = false;
+        mMtDynamicNpcExpires = {};
         mPhysicsPostponed = refData.mPhysicsPostponed;
 
         mAnimationState = refData.mAnimationState;
