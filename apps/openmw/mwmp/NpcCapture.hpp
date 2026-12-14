@@ -15,7 +15,7 @@
 
 namespace mwmp
 {
-    // Capture loaded ESM3 actors and eligible generated actors in interiors.
+    // Capture loaded ESM3 actors and eligible generated actors in loaded cells.
     inline std::vector<NpcState> captureNpcs(MWBase::World& world, const MWWorld::Ptr& player, MWWorld::CellStore* store, bool& complete, RemotePlayerId localId = 0)
     {
         complete = false;
@@ -30,7 +30,6 @@ namespace mwmp
         bool invalidRoster = false;
         const auto& esm = world.getStore();
         bool truncated = false;
-        const bool interior = !store->isExterior();
         const auto cell = captureCell(*store->getCell());
         const bool visited = store->forEach([&](const MWWorld::Ptr& ptr) {
             if (ptr == player || ptr.getRefData().getMtRemotePlayer() || ptr.getRefData().isMtObjectReplica() || (ptr.getType() != ESM::REC_NPC_ && ptr.getType() != ESM::REC_CREA)
@@ -39,7 +38,7 @@ namespace mwmp
             const auto ref = ptr.getCellRef().getRefNum();
             const auto id = ptr.getCellRef().getRefId();
             if (!ref.mIndex || !id.is<ESM::StringRefId>()) { truncated = true; return true; }
-            if (!ref.hasContentFile() && (!interior || ref.mContentFile != -1
+            if (!ref.hasContentFile() && (ref.mContentFile != -1
                 || !ptr.getClass().getScript(ptr).empty() || ptr.getRefData().getLuaScripts()
                 || esm.findStatic(id) != ptr.getType()))
             {
