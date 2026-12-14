@@ -2,6 +2,10 @@
 
 Formerly Morrowind Together. The following entries are historical checkpoints. Current status is tracked in the root README.
 
+## RC4.8.8 — Target-aware AI and migration foundation
+
+Follow/Escort resolve a confirmed same-cell permanent target. AI checkpoints follow same-worldspace exterior movement. Inventory recovery requires matching outcome evidence for pending offers. Protocol 67, MTW v18, native save format 38. Lua and Tamriel Rebuilt manual validation plan added; runtime compatibility unverified. No automatic builds or tests executed.
+
 ## RC4.8.7 — Portable AI and inventory recovery transactions
 
 Native Wander/Travel sequences are serialized, persisted in MTW v17, and restored on frozen experimental adoption candidates. Unsupported observations invalidate old checkpoints. Inventory recovery offers are correlated with exact visits and sequences. Protocol 66, save format 38 unchanged. Full seamless migration and item exchange remain pending. No automatic builds or tests executed.
