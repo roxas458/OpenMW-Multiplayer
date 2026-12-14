@@ -2,6 +2,10 @@
 
 Formerly Morrowind Together. The following entries are historical checkpoints. Current status is tracked in the root README.
 
+## RC4.8.6 — Native save rebinding and lease migration foundation
+
+Saved native IDs are carried with their NPC roster and reconciled against an unowned checkpoint in the same world. Conflicting claims are rejected; stale native bindings expire and inventory observations are visit/sequence fenced. Protocol 65; MTW v16 and save format 38 unchanged. Full AI migration and item transactions remain pending. No automatic builds or tests executed.
+
 ## RC4.8.5 — Native identity and generated inventory checkpoints
 
 Save format 38 adds world-scoped ID metadata to generated native NPCs, without granting authority. MTW v16 persists separate dynamic inventory records; matching bindings can reconcile supported equipment and excess stacks. Protocol 64. RC4.8.4 Windows validation passed (run 49328298194). No automatic build requested; new tests not executed.
