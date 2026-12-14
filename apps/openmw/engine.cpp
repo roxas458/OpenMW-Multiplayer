@@ -1433,6 +1433,8 @@ void OMW::Engine::go()
     auto mtPreviousNpcBinding = mtNextSnapshot;
     mwmp::PlayerCell mtBindingCell;
     mwmp::NativeNpcLifecycle mtNpcLifecycle;
+    mwmp::NativeNpcLifecycle mtArchivedNpcLifecycle;
+    auto mtNextArchivedNpc = mtNextSnapshot;
     mwmp::NpcPoseTracks mtNpcPoseTracks;
     mwmp::NativeRemoteActorProbe mtNativeActorProbe;
     // Test-only: real loaded fixture world, explicit local base, bounded runtime.
@@ -1454,6 +1456,7 @@ void OMW::Engine::go()
             mtNativeActorProbe.clear(*mWorld);
             mtGroundItems.clear(*mWorld);
             mtNpcLifecycle.clear(*mWorld);
+            mtArchivedNpcLifecycle.clear(*mWorld);
             mtNpcPoseTracks.clear();
             mtActivations.clear();
             mMechanicsManager->clearMtNpcMotion();
@@ -1545,6 +1548,7 @@ void OMW::Engine::go()
                 mtNativeActorProbe.clear(*mWorld);
                 mtGroundItems.clear(*mWorld);
                 mtNpcLifecycle.clear(*mWorld);
+                mtArchivedNpcLifecycle.clear(*mWorld);
                 mtNpcPoseTracks.clear();
                 mMechanicsManager->clearMtNpcMotion();
                 if (mMtRemoteView) mMtRemoteView->update({}, {}, 0.f);
@@ -1920,6 +1924,36 @@ void OMW::Engine::go()
                     {
                         Log(Debug::Warning) << "MT_NPC_COMBAT_HANDOFF_FAILED: " << e.what();
                     }
+                }
+                mtArchivedNpcLifecycle.clearOutsideCell(*mWorld, cell);
+                // Archived actors are visual, non-publishing replicas until a
+                // native authority adoption protocol is available. Prefer
+                // any live observation over a saved actor with the same base.
+                const auto* archive = haveLocal && !mMtRemoteValidation
+                    ? mMtSession->dynamicNpcRecovery(cell) : nullptr;
+                if (!archive)
+                    mtArchivedNpcLifecycle.clear(*mWorld);
+                else if (now >= mtNextArchivedNpc)
+                {
+                    auto filtered = *archive;
+                    for (const auto& [key, live] : mMtSession->npcSnapshots())
+                    {
+                        if (live.cell != cell || !mMtSession->isNpcSnapshotFresh(key)) continue;
+                        std::erase_if(filtered.actors, [&](const auto& saved) {
+                            return std::any_of(live.actors.begin(), live.actors.end(), [&](const auto& actor) {
+                                return actor.contentFile == -1
+                                    && mwmp::canonicalCellId(actor.baseId) == mwmp::canonicalCellId(saved.baseId);
+                            });
+                        });
+                    }
+                    const auto player = mWorld->getPlayerPtr();
+                    mtArchivedNpcLifecycle.update(*mWorld, player, 0, filtered,
+                        [&](const MWWorld::Ptr& ptr, const mwmp::NpcState& target) {
+                            mwmp::applyNpcStatistics(*mMechanicsManager, ptr, target.statistics);
+                            mwmp::applyNativeNpcTransform(*mWorld, ptr, cell, target, 0.1f);
+                            mMechanicsManager->setMtNpcMotion(ptr, target.motion, target.motionSpeed, target.combat);
+                        }, true);
+                    mtNextArchivedNpc = now + std::chrono::milliseconds(100);
                 }
                 mtNpcLifecycle.clearOutsideCell(*mWorld, cell);
                 if (!haveLocal || !mMtSession->isConnected() || !mMtSession->hasRemoteNpcAuthority(cell))
@@ -2420,6 +2454,7 @@ void OMW::Engine::go()
     mtNativeActorProbe.clear(*mWorld);
     mtGroundItems.clear(*mWorld);
     mtNpcLifecycle.clear(*mWorld);
+    mtArchivedNpcLifecycle.clear(*mWorld);
     mMtRemoteView.reset();
     mMtSession.reset();
     if (mMtRuntimeFrames != 0)
