@@ -4,7 +4,7 @@ namespace mwmp
 {
     inline const NpcState* findGeneratedNpc(const NpcBatch& batch, std::uint32_t reference)
     {
-        if (batch.cell.kind != CellKind::Interior) return nullptr;
+        if (!validCell(batch.cell) || batch.cell.kind == CellKind::Unavailable) return nullptr;
         for (const auto& actor : batch.actors)
             if (actor.contentFile == -1 && actor.reference == reference) return &actor;
         return nullptr;
