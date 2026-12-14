@@ -441,6 +441,50 @@ namespace mwmp
         storageU32(bytes, worldStorageChecksum(bytes, bytes.size()));
         requireWorldStorageTest(decodePersistentWorld(bytes, identity, loaded) == Status::Valid
             && loaded.dynamicNpcs.empty());
+        // RC4.8.3: one session-local identity follows generated actors
+        // between exterior cells, including negative grid coordinates.
+        DynamicNpcRegistry exteriorRegistry;
+        const auto west = PlayerCell::exterior("sys::default", -1, 0);
+        const auto east = PlayerCell::exterior("sys::default", 0, 0);
+        auto exteriorActor = generated;
+        exteriorActor.position = {-1.f, 1.f, 0.f};
+        NpcBatch westBatch{1, west, {exteriorActor}, true};
+        requireWorldStorageTest(exteriorRegistry.observe(17, westBatch));
+        const auto exteriorId = exteriorRegistry.boundId(17, exteriorActor.reference);
+        requireWorldStorageTest(exteriorId.has_value() && !exteriorRegistry.boundId(18, exteriorActor.reference));
+        requireWorldStorageTest(exteriorRegistry.recoveryBatch(west).actors.empty());
+        auto eastBatch = westBatch;
+        eastBatch.sequence = 2;
+        eastBatch.cell = east;
+        eastBatch.actors.front().position[0] = 1.f;
+        requireWorldStorageTest(exteriorRegistry.observe(17, eastBatch)
+            && exteriorRegistry.boundId(17, exteriorActor.reference) == exteriorId
+            && exteriorRegistry.records.size() == 1
+            && exteriorRegistry.records.at(*exteriorId).cell == east);
+        requireWorldStorageTest(!exteriorRegistry.observe(17, NpcBatch{3, west, {}, true}));
+        requireWorldStorageTest(!exteriorRegistry.observe(18, eastBatch));
+        exteriorRegistry.release(17);
+        requireWorldStorageTest(!exteriorRegistry.boundId(17, exteriorActor.reference)
+            && exteriorRegistry.recoveryBatch(west).actors.empty());
+        const auto exteriorRecovery = exteriorRegistry.recoveryBatch(east);
+        requireWorldStorageTest(validDynamicNpcRecovery(exteriorRecovery)
+            && exteriorRecovery.actors.size() == 1
+            && exteriorRecovery.actors.front().reference == *exteriorId);
+        auto exteriorWorld = state;
+        exteriorWorld.dynamicNpcs = exteriorRegistry.records;
+        requireWorldStorageTest(encodePersistentWorld(exteriorWorld, identity, bytes));
+        requireWorldStorageTest(decodePersistentWorld(bytes, identity, loaded) == Status::Valid
+            && loaded.dynamicNpcs.at(*exteriorId).cell == east);
+        bytes[worldStorageMagic.size()] = 14;
+        bytes.resize(bytes.size() - 4);
+        storageU32(bytes, worldStorageChecksum(bytes, bytes.size()));
+        requireWorldStorageTest(decodePersistentWorld(bytes, identity, loaded) == Status::Invalid);
+        requireWorldStorageTest(encodePersistentWorld(dynamicWorld, identity, bytes));
+        bytes[worldStorageMagic.size()] = 14;
+        bytes.resize(bytes.size() - 4);
+        storageU32(bytes, worldStorageChecksum(bytes, bytes.size()));
+        requireWorldStorageTest(decodePersistentWorld(bytes, identity, loaded) == Status::Valid
+            && loaded.dynamicNpcs.contains(dynamicId));
         auto crowdedWorld = state;
         auto crowdedBatch = seed;
         crowdedBatch.actors.clear();
