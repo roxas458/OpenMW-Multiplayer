@@ -945,6 +945,17 @@ void Networking::processDynamicNpcAdoption(RakNet::Packet* packet, RakNet::BitSt
         || offered == sentDynamicNpcRecovery.end() || lease == previewNpcs.end()
         || !npcLeaseFresh(lease->second.received, now) || npcCombatHandoffs.contains(request.cell)) return;
     if (!dynamicNpcRegistry.reserveAdoption(packet->guid.g, request, offered->second, lease->second.value, now)) return;
+    const auto savedAi = dynamicNpcAi.find(request.id);
+    if (savedAi != dynamicNpcAi.end())
+    {
+        auto checkpoint = savedAi->second;
+        if (checkpoint.cell == request.cell)
+        {
+            RakNet::BitStream ai;
+            if (!writeDynamicAi(ai, peer->GetMyGUID(), {checkpoint, request.visit, request.id, request.nativeRef}, true)
+                || !peer->Send(&ai, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, packet->guid, false)) return;
+        }
+    }
     RakNet::BitStream grant;
     if (writeDynamicNpcAdoption(grant, peer->GetMyGUID(), request, true))
         peer->Send(&grant, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, packet->guid, false);
@@ -972,7 +983,7 @@ void Networking::processNpcSnapshot(RakNet::Packet* packet)
         std::uint8_t subtype{};
         if (!input.Read(subtype) || subtype == dynamicNpcRecoverySubtype
             || subtype == dynamicNpcBindingSubtype || subtype == dynamicNpcAdoptionGrantSubtype
-            || subtype == dynamicNpcInventoryOfferSubtype) return;
+            || subtype == dynamicNpcInventoryOfferSubtype || subtype == dynamicNpcAiRecoverySubtype) return;
         if (subtype == dynamicNpcSavedRosterSubtype)
         {
             if (!readDynamicNpcSavedRoster(input, packet->guid, value, savedHints)) return;
@@ -982,6 +993,8 @@ void Networking::processNpcSnapshot(RakNet::Packet* packet)
         {
             if (subtype == dynamicNpcInventorySubtype)
                 processDynamicInventory(packet, input);
+            else if (subtype == dynamicNpcAiObservationSubtype)
+                processDynamicAi(packet, input);
             else if (subtype == dynamicNpcAdoptionRequestSubtype)
                 processDynamicNpcAdoption(packet, input);
             else processNpcInventoryEvidence(packet);
@@ -1080,6 +1093,42 @@ void Networking::processNpcSnapshot(RakNet::Packet* packet)
     // Same reliable channel: the accepted snapshot precedes its ID mapping.
     if (sendBindings)
         peer->Send(&ids, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, packet->guid, false);
+}
+
+void Networking::processDynamicAi(RakNet::Packet* packet, RakNet::BitStream& input)
+{
+    const auto now = std::chrono::steady_clock::now();
+    if (worldStoragePath.empty() || packet->length > maxDynamicAiPacketBytes
+        || !authorityParticipant(packet->guid, now)) return;
+    DynamicAiMessage message;
+    if (!readDynamicAi(input, message)) return;
+    expireNpcAuthority(now);
+    const auto& state = message.state;
+    const auto visit = dynamicNpcVisits.find(packet->guid);
+    const auto previous = dynamicAiWatermarks.find(packet->guid);
+    const auto participant = previewPlayers.find(packet->guid);
+    const auto lease = previewNpcs.find({packet->guid, state.cell});
+    const auto record = dynamicNpcRegistry.records.find(state.id);
+    if (visit == dynamicNpcVisits.end() || message.visit != visit->second
+        || (previous != dynamicAiWatermarks.end() && message.sequence <= previous->second)
+        || participant == previewPlayers.end() || participant->second.value.cell != state.cell
+        || lease == previewNpcs.end() || !npcLeaseFresh(lease->second.received, now)
+        || dynamicNpcRegistry.boundId(packet->guid.g, message.nativeRef) != state.id
+        || record == dynamicNpcRegistry.records.end() || !record->second.complete
+        || record->second.cell != state.cell || !dynamicAiMatches(state, record->second)
+        || std::none_of(lease->second.value.actors.begin(), lease->second.value.actors.end(),
+            [&](const auto& actor) {
+                return actor.contentFile == -1 && actor.reference == message.nativeRef
+                    && canonicalCellId(actor.baseId) == canonicalCellId(state.base);
+            })) return;
+    const auto saved = dynamicNpcAi.find(state.id);
+    if (saved == dynamicNpcAi.end() && dynamicNpcAi.size() >= maxDynamicNpcRecords) return;
+    dynamicAiWatermarks.insert_or_assign(packet->guid, message.sequence);
+    if (saved == dynamicNpcAi.end() || saved->second != state)
+    {
+        dynamicNpcAi.insert_or_assign(state.id, state);
+        worldStorageDirty = true;
+    }
 }
 
 void Networking::processDynamicInventory(RakNet::Packet* packet, RakNet::BitStream& input)
@@ -1714,6 +1763,7 @@ void Networking::removePreviewSnapshot(RakNet::RakNetGUID guid)
     sentDynamicNpcRecovery.erase(guid);
     dynamicNpcVisits.erase(guid);
     dynamicInventoryWatermarks.erase(guid);
+    dynamicAiWatermarks.erase(guid);
     npcCombatRequests.erase(guid);
     std::erase_if(npcCombatHandoffs, [&](const auto& entry) {
         return entry.second.owner == guid || (!entry.second.confirmed && entry.second.claim.previousOwner == guid.g);
@@ -2010,6 +2060,7 @@ void Networking::configureWorldStorage(const std::filesystem::path& path, const 
     persistentNpcs = std::move(loaded.npcs);
     dynamicNpcRegistry.records = std::move(loaded.dynamicNpcs);
     dynamicNpcInventories = std::move(loaded.dynamicInventories);
+    dynamicNpcAi = std::move(loaded.dynamicAi);
     dynamicInventoryConfirmed.clear();
     LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "MT_DYNAMIC_NPC_ARCHIVE_RESTORED records=%u", static_cast<unsigned>(dynamicNpcRegistry.records.size()));
     npcInventoryEvidence = std::move(loaded.npcInventories);
@@ -2044,7 +2095,7 @@ bool Networking::flushWorldStorage()
     try
     {
         const PersistentWorld state{sharedWorld.checkpoint, regionalWeather.states, sharedGlobals.checkpoint,
-            cellProgress.cells, questAuthority.persistentQuests(), transferReceipts, persistentNpcs, npcInventoryEvidence, dynamicNpcRegistry.records, dynamicNpcInventories};
+            cellProgress.cells, questAuthority.persistentQuests(), transferReceipts, persistentNpcs, npcInventoryEvidence, dynamicNpcRegistry.records, dynamicNpcInventories, dynamicNpcAi};
         savePersistentWorld(worldStoragePath, worldStorageIdentity, state);
         worldStorageDirty = false;
         LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "MT_WORLD_STORAGE_SAVED");
