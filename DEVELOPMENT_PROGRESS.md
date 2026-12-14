@@ -2,6 +2,10 @@
 
 Formerly Morrowind Together. The following entries are historical checkpoints. Current status is tracked in the root README.
 
+## RC4.8.9 — Cross-cell AI and durable recovery receipts
+
+Follow/Escort resolve adjacent exterior targets under the same publisher's fresh leases. Local player Follow is session-scoped. MTW v19 retains the last confirmed inventory recovery result, not pending transactions. Protocol 68; native save format 38 unchanged. Source-level audit of modified paths only; no builds or tests executed.
+
 ## RC4.8.8 — Target-aware AI and migration foundation
 
 Follow/Escort resolve a confirmed same-cell permanent target. AI checkpoints follow same-worldspace exterior movement. Inventory recovery requires matching outcome evidence for pending offers. Protocol 67, MTW v18, native save format 38. Lua and Tamriel Rebuilt manual validation plan added; runtime compatibility unverified. No automatic builds or tests executed.
