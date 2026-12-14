@@ -152,6 +152,7 @@ struct mwmp::ClientSession::Impl
     std::map<PlayerCell, NpcBatch> npcRecoverySeeds;
     std::optional<NpcBatch> dynamicNpcRecovery;
     std::map<PlayerCell, DynamicNpcBindings> dynamicNpcBindings;
+    std::map<std::uint32_t, DynamicNpcInventoryOffer> dynamicInventoryOffers;
     std::uint32_t dynamicNpcVisitSequence = 0;
     struct DynamicAdoptionClient
     {
@@ -250,7 +251,7 @@ void mwmp::ClientSession::disconnect()
     mImpl->npcs.clear();
     mImpl->npcRecoverySeeds.clear(); mImpl->attemptedNpcRecovery.clear();
     mImpl->dynamicNpcRecovery.reset(); mImpl->dynamicNpcVisitSequence = 0;
-    mImpl->dynamicNpcBindings.clear(); mImpl->dynamicNpcAdoptions.clear();
+    mImpl->dynamicNpcBindings.clear(); mImpl->dynamicNpcAdoptions.clear(); mImpl->dynamicInventoryOffers.clear();
     mImpl->sentNpcInventories.clear(); mImpl->sharedCorpseInventories.clear(); mImpl->npcInventoryOffers.clear(); mImpl->attemptedNpcInventories.clear();
     mImpl->npcBinding = {};
     mImpl->npcApplied = 0;
@@ -486,7 +487,7 @@ bool mwmp::ClientSession::publishSnapshot(const PlayerCell& cell, const std::arr
             mImpl->lastJournalSend = {};
         mImpl->sharedCorpseInventories.clear();
         mImpl->dynamicNpcRecovery.reset();
-        mImpl->dynamicNpcBindings.clear(); mImpl->dynamicNpcAdoptions.clear();
+        mImpl->dynamicNpcBindings.clear(); mImpl->dynamicNpcAdoptions.clear(); mImpl->dynamicInventoryOffers.clear();
         mImpl->dynamicNpcVisitSequence = mImpl->sequence;
         mImpl->publishedCell = cell;
     }
@@ -754,6 +755,31 @@ bool mwmp::ClientSession::publishNpcs(const PlayerCell& cell, const std::vector<
     mImpl->npcSequence = value.sequence;
     mImpl->npcSent.insert_or_assign(cell, Impl::SentNpc{std::move(value), now});
     return true;
+}
+
+bool mwmp::ClientSession::publishDynamicNpcInventory(const NpcInventoryEvidence& evidence)
+{
+    if (evidence.cell != mImpl->publishedCell || !validNpcInventoryEvidence(evidence, true)) return false;
+    const auto id = persistentNpcId(evidence.cell, evidence.reference);
+    if (!id) return false;
+    RakNet::BitStream out;
+    return writeDynamicInventory(out, mImpl->peer->GetMyGUID(), {*id, evidence})
+        && mImpl->peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, mImpl->server, false);
+}
+
+std::optional<mwmp::NpcInventoryRecoveryOffer> mwmp::ClientSession::takeDynamicNpcInventoryRecovery(
+    const NpcInventoryEvidence& observed)
+{
+    const auto id = persistentNpcId(observed.cell, observed.reference);
+    if (!id || observed.cell != mImpl->publishedCell) return std::nullopt;
+    const auto it = mImpl->dynamicInventoryOffers.find(*id);
+    if (it == mImpl->dynamicInventoryOffers.end()) return std::nullopt;
+    auto offer = std::move(it->second.value);
+    mImpl->dynamicInventoryOffers.erase(it);
+    if (offer.expected != observed) return std::nullopt;
+    const auto plan = planNpcInventoryRecovery(observed, offer.target, true);
+    if (!plan || !npcInventoryRecoveryWithoutGrants(*plan)) return std::nullopt;
+    return offer;
 }
 
 bool mwmp::ClientSession::publishNpcInventoryEvidence(const NpcInventoryEvidence& evidence)
@@ -1614,6 +1640,18 @@ bool mwmp::ClientSession::poll()
                 const auto inventoryPayload = input.GetReadOffset();
                 std::uint8_t subtype{};
                 if (!input.Read(subtype)) continue;
+                if (subtype == dynamicNpcInventoryOfferSubtype)
+                {
+                    DynamicNpcInventoryOffer offer;
+                    if (packet->length <= maxNpcInventoryOfferBytes && readDynamicInventoryOffer(input, offer)
+                        && offer.value.expected.cell == mImpl->publishedCell
+                        && persistentNpcId(offer.value.expected.cell, offer.value.expected.reference) == offer.id
+                        && (mImpl->dynamicInventoryOffers.contains(offer.id)
+                            || mImpl->dynamicInventoryOffers.size() < maxNpcStates))
+                        mImpl->dynamicInventoryOffers.insert_or_assign(offer.id, std::move(offer));
+                    continue;
+                }
+                if (subtype == dynamicNpcInventorySubtype) continue;
                 if (subtype == dynamicNpcBindingSubtype)
                 {
                     DynamicNpcBindings bindings;
