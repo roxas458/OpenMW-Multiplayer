@@ -22,6 +22,7 @@
 #include <map>
 #include <components/openmw-mp/NpcBinding.hpp>
 #include <components/openmw-mp/PersistentDynamicInventory.hpp>
+#include <components/openmw-mp/PersistentDynamicAi.hpp>
 #include <components/openmw-mp/NpcCombatClaim.hpp>
 #include <components/openmw-mp/DeferredNpcHit.hpp>
 #include <optional>
@@ -97,6 +98,8 @@ namespace mwmp
             const DynamicNpcSavedHints& hints = {});
         bool publishNpcInventoryEvidence(const NpcInventoryEvidence& evidence);
         bool publishDynamicNpcInventory(const NpcInventoryEvidence& evidence);
+        bool publishDynamicNpcAi(const PlayerCell& cell, const NpcState& actor, const DynamicAiSequence& packages);
+        std::optional<DynamicAiSequence> takeDynamicNpcAi(const PlayerCell& cell, std::uint32_t id, std::uint32_t nativeRef, const std::string& base);
         std::optional<NpcInventoryRecoveryOffer> takeDynamicNpcInventoryRecovery(const NpcInventoryEvidence& observed);
         std::optional<NpcInventoryRecoveryOffer> takeNpcInventoryRecovery(const NpcInventoryEvidence& observed);
         const std::map<NpcOwnerCell, NpcBatch>& npcSnapshots() const;
