@@ -12,6 +12,7 @@
 
 #include <memory>
 #include <cstdint>
+#include <chrono>
 #include <string>
 
 namespace SceneUtil
@@ -55,6 +56,11 @@ namespace MWWorld
         // Runtime-only network identity. Never serialized into a save record.
         std::uint64_t mMtRemotePlayer = 0;
         bool mMtObjectReplica = false;
+        // A server-restored actor remains a transient network object even
+        // while it has a local AI lease. Never copy or serialize this grant.
+        std::uint32_t mMtDynamicNpcId = 0;
+        bool mMtDynamicNpcAuthority = false;
+        std::chrono::steady_clock::time_point mMtDynamicNpcExpires{};
 
         /// separate delete flag used for deletion by a content file
         /// @note not stored in the save game file.
@@ -78,6 +84,22 @@ namespace MWWorld
         void setMtRemotePlayer(std::uint64_t id) { mMtRemotePlayer = id; }
         bool isMtObjectReplica() const { return mMtObjectReplica; }
         void setMtObjectReplica(bool value) { mMtObjectReplica = value; }
+        std::uint32_t getMtDynamicNpcId() const { return mMtDynamicNpcId; }
+        bool isMtDynamicNpcPublishing() const
+        {
+            return mMtObjectReplica && mMtDynamicNpcId
+                && std::chrono::steady_clock::now() < mMtDynamicNpcExpires;
+        }
+        bool hasMtDynamicNpcAuthority() const
+        {
+            return isMtDynamicNpcPublishing() && mMtDynamicNpcAuthority;
+        }
+        void renewMtDynamicNpc(std::uint32_t id, bool authority)
+        {
+            mMtDynamicNpcId = id;
+            mMtDynamicNpcAuthority = authority;
+            mMtDynamicNpcExpires = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
+        }
 
         /// @param cellRef Used to copy constant data such as position into this class where it can
         /// be altered without affecting the original data. This makes it possible
