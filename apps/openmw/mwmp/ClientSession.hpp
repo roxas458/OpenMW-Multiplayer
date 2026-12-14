@@ -99,6 +99,7 @@ namespace mwmp
         const std::map<NpcOwnerCell, NpcBatch>& npcSnapshots() const;
         std::optional<NpcBatch> takeNpcRecoverySeed(const PlayerCell& cell);
         const NpcBatch* dynamicNpcRecovery(const PlayerCell& cell) const;
+        std::optional<std::uint32_t> persistentNpcId(const PlayerCell& cell, std::uint32_t localReference) const;
         bool hasPendingNpcRecovery() const;
         bool isLocalPlayer(RemotePlayerId id) const;
         RemotePlayerId localPlayerId() const;
