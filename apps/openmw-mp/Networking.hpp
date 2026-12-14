@@ -112,6 +112,7 @@ namespace  mwmp
         PersistentNpcCells persistentNpcs;
         DynamicNpcRegistry dynamicNpcRegistry;
         PersistentDynamicInventories dynamicNpcInventories;
+        DynamicNpcRecoveryReceipts dynamicRecoveryReceipts;
         PersistentDynamicAi dynamicNpcAi;
         // Player GUIDs are session identities, not durable save IDs.
         PersistentDynamicAi dynamicNpcSessionAi;
