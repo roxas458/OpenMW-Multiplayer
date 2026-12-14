@@ -70,7 +70,7 @@ namespace mwmp
                         if (const auto ai = session.takeDynamicNpcAi(cell, it->first, it->second.local.mIndex, it->second.base))
                         {
                             bool restored = false;
-                            try { restored = restoreDynamicAi(ptr, *ai); }
+                            try { restored = restoreDynamicAi(ptr, *ai, session); }
                             catch (const std::exception&) {}
                             if (!restored)
                             {
