@@ -155,6 +155,8 @@ struct mwmp::ClientSession::Impl
     std::map<std::uint32_t, DynamicNpcInventoryOffer> dynamicInventoryOffers;
     std::uint32_t dynamicNpcVisitSequence = 0;
     std::uint32_t dynamicInventorySequence = 0;
+    std::uint32_t dynamicAiSequence = 0;
+    std::map<std::uint32_t, DynamicAiMessage> dynamicAiRecovery;
     struct DynamicAdoptionClient
     {
         DynamicNpcAdoption request;
@@ -253,6 +255,8 @@ void mwmp::ClientSession::disconnect()
     mImpl->npcRecoverySeeds.clear(); mImpl->attemptedNpcRecovery.clear();
     mImpl->dynamicNpcRecovery.reset(); mImpl->dynamicNpcVisitSequence = 0;
     mImpl->dynamicInventorySequence = 0;
+    mImpl->dynamicAiSequence = 0;
+    mImpl->dynamicAiRecovery.clear();
     mImpl->dynamicNpcBindings.clear(); mImpl->dynamicNpcAdoptions.clear(); mImpl->dynamicInventoryOffers.clear();
     mImpl->sentNpcInventories.clear(); mImpl->sharedCorpseInventories.clear(); mImpl->npcInventoryOffers.clear(); mImpl->attemptedNpcInventories.clear();
     mImpl->npcBinding = {};
@@ -490,6 +494,7 @@ bool mwmp::ClientSession::publishSnapshot(const PlayerCell& cell, const std::arr
         mImpl->sharedCorpseInventories.clear();
         mImpl->dynamicNpcRecovery.reset();
         mImpl->dynamicNpcBindings.clear(); mImpl->dynamicNpcAdoptions.clear(); mImpl->dynamicInventoryOffers.clear();
+        mImpl->dynamicAiRecovery.clear();
         mImpl->dynamicNpcVisitSequence = mImpl->sequence;
         mImpl->publishedCell = cell;
     }
@@ -760,6 +765,35 @@ bool mwmp::ClientSession::publishNpcs(const PlayerCell& cell, const std::vector<
     mImpl->npcSequence = value.sequence;
     mImpl->npcSent.insert_or_assign(cell, Impl::SentNpc{std::move(value), now, hints});
     return true;
+}
+
+bool mwmp::ClientSession::publishDynamicNpcAi(const PlayerCell& cell, const NpcState& actor, const DynamicAiSequence& packages)
+{
+    if (cell != mImpl->publishedCell || actor.contentFile != -1 || !actor.statistics.present
+        || actor.statistics.dead || mImpl->dynamicAiSequence == std::numeric_limits<std::uint32_t>::max()) return false;
+    const auto id = persistentNpcId(cell, actor.reference);
+    if (!id) return false;
+    const auto sequence = mImpl->dynamicAiSequence + 1;
+    RakNet::BitStream out;
+    if (!writeDynamicAi(out, mImpl->peer->GetMyGUID(),
+            {{*id, cell, actor.baseId, packages}, mImpl->dynamicNpcVisitSequence, sequence, actor.reference})
+        || !mImpl->peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, mImpl->server, false)) return false;
+    mImpl->dynamicAiSequence = sequence;
+    return true;
+}
+
+std::optional<mwmp::DynamicAiSequence> mwmp::ClientSession::takeDynamicNpcAi(
+    const PlayerCell& cell, std::uint32_t id, std::uint32_t nativeRef, const std::string& base)
+{
+    const auto it = mImpl->dynamicAiRecovery.find(id);
+    if (it == mImpl->dynamicAiRecovery.end() || cell != mImpl->publishedCell
+        || !worldReplayReady() || !hasLocalNpcAuthority(cell)) return std::nullopt;
+    const auto& v = it->second;
+    if (v.visit != mImpl->dynamicNpcVisitSequence || v.nativeRef != nativeRef || v.state.cell != cell
+        || canonicalCellId(v.state.base) != canonicalCellId(base)) return std::nullopt;
+    auto packages = std::move(it->second.state.packages);
+    mImpl->dynamicAiRecovery.erase(it);
+    return packages;
 }
 
 bool mwmp::ClientSession::publishDynamicNpcInventory(const NpcInventoryEvidence& evidence)
@@ -1650,6 +1684,25 @@ bool mwmp::ClientSession::poll()
                 const auto inventoryPayload = input.GetReadOffset();
                 std::uint8_t subtype{};
                 if (!input.Read(subtype)) continue;
+                if (subtype == dynamicNpcAiRecoverySubtype)
+                {
+                    DynamicAiMessage message;
+                    if (packet->length <= maxDynamicAiPacketBytes && readDynamicAi(input, message)
+                        && message.visit == mImpl->dynamicNpcVisitSequence
+                        && message.state.cell == mImpl->publishedCell
+                        && hasLocalNpcAuthority(message.state.cell))
+                    {
+                        const auto pending = mImpl->dynamicNpcAdoptions.find(message.state.id);
+                        if (pending != mImpl->dynamicNpcAdoptions.end()
+                            && pending->second.request.nativeRef == message.nativeRef
+                            && pending->second.request.visit == message.visit
+                            && (mImpl->dynamicAiRecovery.contains(message.state.id)
+                                || mImpl->dynamicAiRecovery.size() < maxNpcStates))
+                            mImpl->dynamicAiRecovery.insert_or_assign(message.state.id, std::move(message));
+                    }
+                    continue;
+                }
+                if (subtype == dynamicNpcAiObservationSubtype) continue;
                 if (subtype == dynamicNpcInventoryOfferSubtype)
                 {
                     DynamicNpcInventoryOffer offer;
