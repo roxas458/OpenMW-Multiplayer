@@ -31,8 +31,11 @@ namespace mwmp
         const auto& esm = world.getStore();
         bool truncated = false;
         const auto cell = captureCell(*store->getCell());
+        const auto playerCell = captureCell(*player.getCell()->getCell());
         const bool visited = store->forEach([&](const MWWorld::Ptr& ptr) {
-            if (ptr == player || ptr.getRefData().getMtRemotePlayer() || ptr.getRefData().isMtObjectReplica() || (ptr.getType() != ESM::REC_NPC_ && ptr.getType() != ESM::REC_CREA)
+            if (ptr == player || ptr.getRefData().getMtRemotePlayer() || (ptr.getRefData().isMtObjectReplica()
+                    && (!ptr.getRefData().isMtDynamicNpcPublishing() || cell != playerCell))
+                || (ptr.getType() != ESM::REC_NPC_ && ptr.getType() != ESM::REC_CREA)
                 || ptr.getRefData().isDeletedByContentFile()
                 || !ptr.getRefData().isEnabled() || ptr.getCellRef().getCount() <= 0) return true;
             const auto ref = ptr.getCellRef().getRefNum();
