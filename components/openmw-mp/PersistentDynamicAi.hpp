@@ -143,7 +143,7 @@ namespace mwmp
     // Recovery sequence is the adoption request nonce, not an observation counter.
     inline bool dynamicAiRecoveryMatches(const DynamicAiMessage& v, const DynamicNpcAdoption& request)
     {
-        return v.state.id == request.id && v.state.cell == request.cell && v.visit == request.visit
+        return validDynamicNpcAdoption(request) && v.state.id == request.id && v.state.cell == request.cell && v.visit == request.visit
             && v.nativeRef == request.nativeRef && v.sequence == request.nonce
             && validDynamicAiCheckpoint(v.state) && executableDynamicAi(v.state.packages);
     }
