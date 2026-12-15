@@ -139,6 +139,7 @@ namespace mwmp
                         world.deleteObject(ptr);
                         continue;
                     }
+                    MWBase::Environment::get().getWorldModel()->registerPtr(ptr);
                     const auto ref = ptr.getCellRef().getRefNum();
                     if (!mDirectory.bind(generation, id, ref))
                     {
