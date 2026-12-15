@@ -97,7 +97,7 @@ namespace MWGui
 
     void SaveGameDialog::onDeleteSlotConfirmed()
     {
-        auto* state = MWBase::Environment::get().getStateManager();
+        const auto state = MWBase::Environment::get().getStateManager();
         if (!state->canDeleteGame()) return;
         state->deleteGame(mCurrentCharacter, mCurrentSlot);
         mSaveList->removeItemAt(mSaveList->getIndexSelected());

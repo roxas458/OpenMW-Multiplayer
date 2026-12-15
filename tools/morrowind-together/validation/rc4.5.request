@@ -18,3 +18,5 @@ RC4.9.2 explicit Windows validation: protocol 71, MTW v20, native save format 38
 RC4.9.4 explicit Windows stability validation: profile lock, fresh/imported profiles, single outstanding transfer, save deletion guard, native v37/v38 serialization and restored upstream regression suites; source baseline 3fea3037428c91e10a8283ec0fd6f2dbfc748f9e. Build, run regression suites and package only on success.
 
 RC4.9.4 retry: handle missing-file status portably in startup recovery and print precise failing test diagnostics instead of an uncaught MSVC exception. Retain all ten tests.
+
+RC4.9.4 retry 2: all ten transport regressions passed in run 49447077148; fix C3535/C2440 in savegamedialog.cpp by retaining the NotNullPtr returned from getStateManager. Rebuild full client, launcher and upstream tests.
