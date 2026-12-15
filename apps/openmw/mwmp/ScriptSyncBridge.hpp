@@ -2,6 +2,7 @@
 #include <components/openmw-mp/GlobalSync.hpp>
 #include <mutex>
 #include <optional>
+#include <string_view>
 
 namespace mwmp
 {
@@ -37,10 +38,14 @@ namespace mwmp
             std::lock_guard lock(mMutex);
             return mView;
         }
-        bool request(std::string id, double expected, double desired)
+        bool request(std::string id, double expected, double desired,
+            std::optional<std::string_view> expectedRevision = std::nullopt)
         {
             std::lock_guard lock(mMutex);
             if (!mView.ready || !mView.owner || mChange || !modSharedGlobal(id)) return false;
+            // Compare the revision under the same lock as the value and queue.
+            // Decimal strings preserve all 64 bits when passed through Lua numbers.
+            if (expectedRevision && *expectedRevision != std::to_string(mView.checkpoint.revision)) return false;
             const auto found = mView.checkpoint.values.find(id);
             if (found == mView.checkpoint.values.end() || found->second.value != expected || expected == desired) return false;
             const SharedGlobalValue target{found->second.type, desired};

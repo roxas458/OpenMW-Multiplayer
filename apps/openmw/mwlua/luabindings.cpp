@@ -58,6 +58,15 @@ namespace MWLua
             if (!view.ready || found == view.checkpoint.values.end() || !mwmp::modSharedGlobal(id)) return sol::nullopt;
             return found->second.value;
         };
+        api["getSharedRevision"] = []() -> sol::optional<std::string> {
+            const auto view = mwmp::scriptSyncBridge.view();
+            if (!view.ready) return sol::nullopt;
+            return std::to_string(view.checkpoint.revision);
+        };
+        api["compareAndSetAtRevision"] = [](const std::string& id, double expected, double desired,
+                                             const std::string& revision) {
+            return mwmp::scriptSyncBridge.request(id, expected, desired, std::string_view(revision));
+        };
         api["compareAndSet"] = [](const std::string& id, double expected, double desired) {
             return mwmp::scriptSyncBridge.request(id, expected, desired);
         };

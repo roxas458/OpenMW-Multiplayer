@@ -6,7 +6,7 @@
 
 // Public product identity, independent of the legacy TES3MP handshake version.
 #define OMWMP_NAME "OpenMW Multiplayer"
-#define OMWMP_VERSION "1.0.0-rc4.9.2"
+#define OMWMP_VERSION "1.0.0-rc4.9.3"
 
 #define TES3MP_DEFAULT_PASSW "blankpassword"
 #define TES3MP_MASTERSERVER_PASSW "12345"

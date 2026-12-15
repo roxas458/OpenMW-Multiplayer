@@ -19,4 +19,17 @@ local multiplayer = {}
 -- @param #number expected
 -- @param #number desired
 -- @return #boolean
+--- Read the last confirmed checkpoint revision as an exact decimal string, or nil.
+-- Read revision before reading the shared value. A stale revision is rejected.
+-- @function [parent=#multiplayer] getSharedRevision
+-- @return #string
+--- Queue a conditional change at an explicit checkpoint revision.
+-- Returns false on stale revision, wrong value, lack of authority or a busy queue.
+-- A true result still means queued, not committed. Read confirmed state again.
+-- @function [parent=#multiplayer] compareAndSetAtRevision
+-- @param #string id
+-- @param #number expected
+-- @param #number desired
+-- @param #string revision
+-- @return #boolean
 return multiplayer
