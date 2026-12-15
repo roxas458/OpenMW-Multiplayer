@@ -16,6 +16,7 @@ namespace mwmp
             ESM::RefNum local;
             std::string base;
             const MWWorld::LiveCellRefBase* identity;
+            bool requiresFreshAi = false;
         };
         std::map<std::uint32_t, Replica> mReplicas;
         RemotePlayerId mOwner{};
@@ -79,6 +80,13 @@ namespace mwmp
                                 continue;
                             }
                         }
+                        else if (it->second.requiresFreshAi)
+                        {
+                            remove(world, it->second);
+                            it = mReplicas.erase(it);
+                            continue;
+                        }
+                        it->second.requiresFreshAi = false;
                     }
                     ptr.getRefData().renewMtDynamicNpc(it->first, state == State::Active);
                     ++it;
@@ -89,6 +97,7 @@ namespace mwmp
                     // only if the server explicitly offers this identity again
                     // in the same cell. The next grant must restore fresh AI.
                     ptr.getRefData().revokeMtDynamicNpc();
+                    it->second.requiresFreshAi = true;
                     const auto* archive = enabled ? session.dynamicNpcRecovery(cell) : nullptr;
                     const auto* saved = archive && archive->complete ? findGeneratedNpc(*archive, it->first) : nullptr;
                     if (saved && captureCell(*ptr.getCell()->getCell()) == cell
