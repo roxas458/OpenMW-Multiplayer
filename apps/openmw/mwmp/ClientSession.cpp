@@ -155,6 +155,7 @@ struct mwmp::ClientSession::Impl
     std::map<std::uint32_t, DynamicNpcInventoryOffer> dynamicInventoryOffers;
     std::map<std::uint32_t, DynamicNpcInventory> dynamicInventorySent;
     std::map<std::uint32_t, DynamicNpcInventoryOffer> dynamicInventoryApplying;
+    std::set<std::uint32_t> dynamicInventoryApplied;
     std::uint32_t dynamicNpcVisitSequence = 0;
     std::uint32_t dynamicInventorySequence = 0;
     std::uint32_t dynamicQuoteNonce = 0;
@@ -266,7 +267,7 @@ void mwmp::ClientSession::disconnect()
     mImpl->dynamicAiSequence = 0;
     mImpl->dynamicAdoptionNonce = 0;
     mImpl->dynamicAiRecovery.clear();
-    mImpl->dynamicNpcBindings.clear(); mImpl->dynamicNpcAdoptions.clear(); mImpl->dynamicInventoryOffers.clear(); mImpl->dynamicInventorySent.clear(); mImpl->dynamicInventoryApplying.clear();
+    mImpl->dynamicNpcBindings.clear(); mImpl->dynamicNpcAdoptions.clear(); mImpl->dynamicInventoryOffers.clear(); mImpl->dynamicInventorySent.clear(); mImpl->dynamicInventoryApplying.clear(); mImpl->dynamicInventoryApplied.clear();
     mImpl->sentNpcInventories.clear(); mImpl->sharedCorpseInventories.clear(); mImpl->npcInventoryOffers.clear(); mImpl->attemptedNpcInventories.clear();
     mImpl->npcBinding = {};
     mImpl->npcApplied = 0;
@@ -502,7 +503,7 @@ bool mwmp::ClientSession::publishSnapshot(const PlayerCell& cell, const std::arr
             mImpl->lastJournalSend = {};
         mImpl->sharedCorpseInventories.clear();
         mImpl->dynamicNpcRecovery.reset();
-        mImpl->dynamicNpcBindings.clear(); mImpl->dynamicNpcAdoptions.clear(); mImpl->dynamicInventoryOffers.clear(); mImpl->dynamicInventorySent.clear(); mImpl->dynamicInventoryApplying.clear();
+        mImpl->dynamicNpcBindings.clear(); mImpl->dynamicNpcAdoptions.clear(); mImpl->dynamicInventoryOffers.clear(); mImpl->dynamicInventorySent.clear(); mImpl->dynamicInventoryApplying.clear(); mImpl->dynamicInventoryApplied.clear();
         mImpl->dynamicAiRecovery.clear();
         mImpl->dynamicQuotePending.reset(); mImpl->dynamicQuoteResult.reset();
         mImpl->dynamicNpcVisitSequence = mImpl->sequence;
@@ -853,13 +854,14 @@ bool mwmp::ClientSession::publishDynamicNpcInventory(const NpcInventoryEvidence&
         if (persistentNpcId(sent.value.cell, sent.value.reference) == item.first) return false;
         mImpl->dynamicInventoryOffers.erase(item.first);
         mImpl->dynamicInventoryApplying.erase(item.first);
+        mImpl->dynamicInventoryApplied.erase(item.first);
         return true;
     });
     if (!mImpl->dynamicInventorySent.contains(*id) && mImpl->dynamicInventorySent.size() >= maxNpcStates) return false;
     const auto sequence = mImpl->dynamicInventorySequence + 1;
     DynamicNpcInventory sent{*id, evidence, mImpl->dynamicNpcVisitSequence, sequence};
     const auto applying = mImpl->dynamicInventoryApplying.find(*id);
-    if (applying != mImpl->dynamicInventoryApplying.end()
+    if (applying != mImpl->dynamicInventoryApplying.end() && mImpl->dynamicInventoryApplied.contains(*id)
         && applying->second.visit == sent.visit && applying->second.value.target == evidence)
         sent.appliedOffer = applying->second.sequence;
     if (!writeDynamicInventory(out, mImpl->peer->GetMyGUID(), sent)
@@ -868,6 +870,7 @@ bool mwmp::ClientSession::publishDynamicNpcInventory(const NpcInventoryEvidence&
     mImpl->dynamicInventorySequence = sequence;
     mImpl->dynamicInventorySent.insert_or_assign(*id, sent);
     mImpl->dynamicInventoryApplying.erase(*id);
+    mImpl->dynamicInventoryApplied.erase(*id);
     mImpl->dynamicInventoryOffers.erase(*id);
     return true;
 }
@@ -890,8 +893,23 @@ std::optional<mwmp::NpcInventoryRecoveryOffer> mwmp::ClientSession::takeDynamicN
     mImpl->dynamicInventorySent.erase(sent);
     const auto plan = planNpcInventoryRecovery(observed, offer.target, true);
     if (!plan || !npcInventoryRecoveryWithoutGrants(*plan)) return std::nullopt;
+    mImpl->dynamicInventoryApplied.erase(*id);
     mImpl->dynamicInventoryApplying.insert_or_assign(*id, std::move(transaction));
     return offer;
+}
+
+void mwmp::ClientSession::finishDynamicNpcInventoryRecovery(const NpcInventoryEvidence& observed, bool success)
+{
+    const auto id = persistentNpcId(observed.cell, observed.reference);
+    if (!id) return;
+    const auto applying = mImpl->dynamicInventoryApplying.find(*id);
+    if (applying == mImpl->dynamicInventoryApplying.end() || applying->second.value.expected != observed) return;
+    if (success) mImpl->dynamicInventoryApplied.insert(*id);
+    else
+    {
+        mImpl->dynamicInventoryApplied.erase(*id);
+        mImpl->dynamicInventoryApplying.erase(applying);
+    }
 }
 
 bool mwmp::ClientSession::publishNpcInventoryEvidence(const NpcInventoryEvidence& evidence)
