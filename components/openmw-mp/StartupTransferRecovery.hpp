@@ -5,6 +5,7 @@
 #include <optional>
 #include <cmath>
 #include <set>
+#include <stdexcept>
 
 namespace mwmp
 {
@@ -56,6 +57,70 @@ namespace mwmp
         }
         if (!in.eof() || in.bad() || !size) return std::nullopt;
         return std::pair{size, hash};
+    }
+
+    // Resolve only the recorded native save or its exact verified sibling backup.
+    // The fingerprint is the existing local integrity check, not authentication.
+    // Never use the newest save as a substitute and never overwrite a file.
+    inline std::filesystem::path resolveStartupRecoverySave(const std::filesystem::path& saves,
+        const std::filesystem::path& recorded,
+        const std::optional<std::pair<std::uint64_t, std::uint64_t>>& fingerprint,
+        const std::filesystem::path& selected = {})
+    {
+        namespace fs = std::filesystem;
+        if (!recorded.is_absolute() || recorded.extension() != ".omwsave")
+            throw std::runtime_error("Recovery journal has no valid original save path");
+        std::error_code ec;
+        const auto root = fs::canonical(saves, ec);
+        if (ec || !fs::is_directory(root))
+            throw std::runtime_error("Save directory is missing or inaccessible. Restore it from your backup");
+        const auto parent = fs::canonical(recorded.parent_path(), ec);
+        if (ec || !fs::is_directory(parent))
+            throw std::runtime_error("Original character directory is missing or inaccessible. Restore it from your backup");
+        const auto base = parent / recorded.filename();
+        const auto relative = base.lexically_relative(root);
+        if (relative.empty() || relative.is_absolute() || *relative.begin() == "..")
+            throw std::runtime_error("Original save is outside the configured saves directory");
+        auto status = fs::symlink_status(base, ec);
+        if (ec && ec != std::errc::no_such_file_or_directory)
+            throw std::runtime_error("Original save cannot be inspected");
+        const bool present = fs::exists(status);
+        if (present && !fs::is_regular_file(status))
+            throw std::runtime_error("Original save is not a regular file");
+        if (!selected.empty())
+        {
+            ec.clear();
+            const auto chosen = fs::weakly_canonical(selected, ec);
+            if (ec || chosen != base)
+            {
+                ec.clear();
+                if (!present || !fs::equivalent(selected, base, ec) || ec)
+                    throw std::runtime_error("Select the original character save, not a different slot");
+            }
+        }
+        if (present)
+        {
+            if (fingerprint && recoverySaveFingerprint(base) != fingerprint)
+                throw std::runtime_error("Original save has changed. Restore the exact original from a backup; do not overwrite it with another slot");
+            return base;
+        }
+        if (!fingerprint)
+            throw std::runtime_error("Original save is missing and this journal has no fingerprint. Restore the original save manually");
+        auto backup = base;
+        backup += ".bak";
+        ec.clear();
+        const auto backupStatus = fs::symlink_status(backup, ec);
+        if (ec || !fs::is_regular_file(backupStatus) || recoverySaveFingerprint(backup) != fingerprint)
+            throw std::runtime_error("Original save is missing and no matching .bak was found. Restore the exact recorded save from a backup");
+        // Copy, never rename the backup or overwrite a newly created original.
+        // Leave both files for review on any failure. The caller still verifies
+        // native content, inventory and the authoritative server receipt.
+        ec.clear();
+        if (!fs::copy_file(backup, base, fs::copy_options::none, ec) || ec)
+            throw std::runtime_error("Could not restore the matching backup without overwriting a file");
+        if (recoverySaveFingerprint(base) != fingerprint)
+            throw std::runtime_error("Restored copy failed verification. Preserve both files for review");
+        return base;
     }
 
     inline bool recoveryDebit(ContainerOp op)

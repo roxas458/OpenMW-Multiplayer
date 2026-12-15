@@ -64,3 +64,7 @@ add_test(NAME mt-save-checkpoint-test COMMAND mt-save-checkpoint-test)
 add_executable(mt-script-revision-test script_revision_test.cpp)
 target_link_libraries(mt-script-revision-test PRIVATE morrowind-together-transport)
 add_test(NAME mt-script-revision-test COMMAND mt-script-revision-test)
+
+add_executable(mt-startup-recovery-save-test startup_recovery_save_test.cpp)
+target_link_libraries(mt-startup-recovery-save-test PRIVATE morrowind-together-transport)
+add_test(NAME mt-startup-recovery-save-test COMMAND mt-startup-recovery-save-test)

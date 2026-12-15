@@ -1093,6 +1093,16 @@ void OMW::Engine::go()
         {
             mMtSession->setTransferCheckpointHook([this, &mtSaveFence](const mwmp::ClientSession::PendingTransfer& pending) {
                 const auto& request = pending.request;
+                // Do not create a new transaction journal without a recoverable
+                // native base save. The hook runs before reservation or send.
+                const auto fingerprint = mwmp::recoverySaveFingerprint(mStateManager->lastSavegame());
+                if (!fingerprint)
+                {
+                    Log(Debug::Warning) << "MT_TRANSFER_BASE_SAVE_REQUIRED";
+                    mWindowManager->messageBox("[MT] Save your character before transferring items. "
+                        "A readable save is required for crash recovery.", MWGui::ShowInDialogueMode_Never);
+                    return false;
+                }
                 using Fence = mwmp::ClientSaveFence;
                 std::ostringstream details;
                 details.imbue(std::locale::classic());
@@ -1109,8 +1119,7 @@ void OMW::Engine::go()
                     details << "before " << Fence::hex(id) << ' ' << count << '\n';
                 for (const auto& [id, delta] : pending.plan.playerDelta)
                     details << "delta " << Fence::hex(id) << ' ' << delta << '\n';
-                if (const auto fingerprint = mwmp::recoverySaveFingerprint(mStateManager->lastSavegame()))
-                    details << "base-hash " << fingerprint->first << ' ' << fingerprint->second << '\n';
+                details << "base-hash " << fingerprint->first << ' ' << fingerprint->second << '\n';
                 const bool recorded = mtSaveFence.record(request.origin, request.sequence, request.cellRevision, details.str());
                 if (!recorded) Log(Debug::Error) << "MT_TRANSFER_CHECKPOINT_WRITE_FAILED";
                 return recorded;
@@ -1305,15 +1314,10 @@ void OMW::Engine::go()
             const auto rec = mwmp::readStartupTransferRecovery(mtRecoveryPath);
             if (!rec || rec->server != mMtSession->serverAddress() || rec->port != mMtSession->serverPort())
                 throw std::runtime_error("Journal needs review or belongs to another endpoint");
-            const auto root = std::filesystem::canonical(mCfgMgr.getUserDataPath() / "saves");
-            const auto base = std::filesystem::canonical(Files::pathFromUnicodeString(rec->baseSave));
-            const auto relative = base.lexically_relative(root);
-            if (relative.empty() || relative.is_absolute() || *relative.begin() == ".."
-                || base.extension() != ".omwsave" || !std::filesystem::is_regular_file(base)
-                || (!mSaveGameFile.empty() && !std::filesystem::equivalent(mSaveGameFile, base)))
-                throw std::runtime_error("Select the original character save");
-            if (rec->baseFingerprint && mwmp::recoverySaveFingerprint(base) != rec->baseFingerprint)
-                throw std::runtime_error("Original save fingerprint differs");
+            const auto recorded = Files::pathFromUnicodeString(rec->baseSave);
+            Log(Debug::Info) << "MT_STARTUP_RECOVERY_BASE " << rec->baseSave;
+            const auto base = mwmp::resolveStartupRecoverySave(mCfgMgr.getUserDataPath() / "saves",
+                recorded, rec->baseFingerprint, mSaveGameFile);
             mtRecoveryLoading = true;
             mStateManager->loadGame(base);
             mtRecoveryLoading = false;
@@ -1374,7 +1378,10 @@ void OMW::Engine::go()
             mWindowManager->pushGuiMode(MWGui::GM_MainMenu);
             Log(Debug::Error) << "MT_STARTUP_RECOVERY_REVIEW " << ex.what();
             mWindowManager->interactiveMessageBox(std::string("[MT] Recovery needs review: ") + ex.what()
-                + ". Original saves and journal preserved. Multiplayer gameplay is disabled for this launch.",
+                + ". See the recorded save path in openmw.log (MT_STARTUP_RECOVERY_BASE). "
+                  "Keep the original saves and mt-uncheckpointed-transfers.log. "
+                  "Restore the exact save and reconnect to the original server. "
+                  "Multiplayer is disabled for this launch.",
                 {"#{Interface:OK}"});
         }
     }
