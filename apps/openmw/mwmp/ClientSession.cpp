@@ -158,6 +158,7 @@ struct mwmp::ClientSession::Impl
     std::uint32_t dynamicNpcVisitSequence = 0;
     std::uint32_t dynamicInventorySequence = 0;
     std::uint32_t dynamicAiSequence = 0;
+    std::uint32_t dynamicAdoptionNonce = 0;
     std::map<std::uint32_t, DynamicAiMessage> dynamicAiRecovery;
     struct DynamicAdoptionClient
     {
@@ -258,6 +259,7 @@ void mwmp::ClientSession::disconnect()
     mImpl->dynamicNpcRecovery.reset(); mImpl->dynamicNpcVisitSequence = 0;
     mImpl->dynamicInventorySequence = 0;
     mImpl->dynamicAiSequence = 0;
+    mImpl->dynamicAdoptionNonce = 0;
     mImpl->dynamicAiRecovery.clear();
     mImpl->dynamicNpcBindings.clear(); mImpl->dynamicNpcAdoptions.clear(); mImpl->dynamicInventoryOffers.clear(); mImpl->dynamicInventorySent.clear(); mImpl->dynamicInventoryApplying.clear();
     mImpl->sentNpcInventories.clear(); mImpl->sharedCorpseInventories.clear(); mImpl->npcInventoryOffers.clear(); mImpl->attemptedNpcInventories.clear();
@@ -795,11 +797,12 @@ std::optional<mwmp::DynamicAiSequence> mwmp::ClientSession::takeDynamicNpcAi(
     if (pending == mImpl->dynamicNpcAdoptions.end() || pending->second.granted == std::chrono::steady_clock::time_point{})
         return std::nullopt;
     const auto& v = it->second;
-    if (v.visit != mImpl->dynamicNpcVisitSequence || v.nativeRef != nativeRef || v.state.cell != cell
-        || canonicalCellId(v.state.base) != canonicalCellId(base)) return std::nullopt;
+    if (!dynamicAiRecoveryMatches(v, pending->second.request) || v.nativeRef != nativeRef
+        || v.state.cell != cell || canonicalCellId(v.state.base) != canonicalCellId(base)) return std::nullopt;
+    const bool known = v.state.known;
     auto packages = std::move(it->second.state.packages);
     mImpl->dynamicAiRecovery.erase(it);
-    return packages;
+    return known ? std::optional<DynamicAiSequence>{std::move(packages)} : std::nullopt;
 }
 
 bool mwmp::ClientSession::publishDynamicNpcInventory(const NpcInventoryEvidence& evidence)
@@ -925,7 +928,8 @@ bool mwmp::ClientSession::requestDynamicNpcAdoption(const PlayerCell& cell, std:
         || std::none_of(archive->actors.begin(), archive->actors.end(), [id](const auto& actor) {
             return actor.reference == id;
         })) return false;
-    const DynamicNpcAdoption request{mImpl->dynamicNpcVisitSequence, id, nativeRef, cell};
+    if (mImpl->dynamicAdoptionNonce == std::numeric_limits<std::uint32_t>::max()) return false;
+    const DynamicNpcAdoption request{mImpl->dynamicNpcVisitSequence, id, nativeRef, cell, mImpl->dynamicAdoptionNonce + 1};
     if (!validDynamicNpcAdoption(request)) return false;
     const auto now = std::chrono::steady_clock::now();
     // Retire expired requests and their unattached AI payloads; a live
@@ -941,7 +945,8 @@ bool mwmp::ClientSession::requestDynamicNpcAdoption(const PlayerCell& cell, std:
     const auto prior = mImpl->dynamicNpcAdoptions.find(id);
     if (prior != mImpl->dynamicNpcAdoptions.end()
         && now - prior->second.sent < dynamicNpcAdoptionTimeout)
-        return prior->second.request == request;
+        return prior->second.request.visit == request.visit && prior->second.request.cell == cell
+            && prior->second.request.nativeRef == nativeRef;
     if (prior == mImpl->dynamicNpcAdoptions.end()
         && mImpl->dynamicNpcAdoptions.size() >= maxNpcStates) return false;
     RakNet::BitStream out;
@@ -949,6 +954,7 @@ bool mwmp::ClientSession::requestDynamicNpcAdoption(const PlayerCell& cell, std:
         || !mImpl->peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, mImpl->server, false))
         return false;
     mImpl->dynamicAiRecovery.erase(id);
+    mImpl->dynamicAdoptionNonce = request.nonce;
     mImpl->dynamicNpcAdoptions.insert_or_assign(id, Impl::DynamicAdoptionClient{request, now});
     return true;
 }
@@ -961,8 +967,8 @@ mwmp::ClientSession::DynamicNpcLocalState mwmp::ClientSession::dynamicNpcAdoptio
     const auto found = mImpl->dynamicNpcAdoptions.find(id);
     if (found == mImpl->dynamicNpcAdoptions.end()) return DynamicNpcLocalState::None;
     auto& local = found->second;
-    if (local.request != DynamicNpcAdoption{mImpl->dynamicNpcVisitSequence, id, nativeRef, cell}
-        || local.granted == std::chrono::steady_clock::time_point{}) return DynamicNpcLocalState::None;
+    if (local.request.visit != mImpl->dynamicNpcVisitSequence || local.request.id != id
+        || local.request.nativeRef != nativeRef || local.request.cell != cell || local.granted == std::chrono::steady_clock::time_point{}) return DynamicNpcLocalState::None;
     const auto now = std::chrono::steady_clock::now();
     const auto stamp = mImpl->npcReceived.find({localPlayerId(), cell});
     // A grant only allows publication while the candidate is frozen.
@@ -1743,7 +1749,7 @@ bool mwmp::ClientSession::poll()
                 {
                     DynamicAiMessage message;
                     if (packet->length <= maxDynamicAiPacketBytes && readDynamicAi(input, message)
-                        && message.state.known && message.visit == mImpl->dynamicNpcVisitSequence
+                        && message.visit == mImpl->dynamicNpcVisitSequence
                         && message.state.cell == mImpl->publishedCell
                         && hasLocalNpcAuthority(message.state.cell))
                     {
@@ -1752,9 +1758,7 @@ bool mwmp::ClientSession::poll()
                         if (pending != mImpl->dynamicNpcAdoptions.end()
                             && now >= pending->second.sent && now - pending->second.sent < dynamicNpcAdoptionTimeout
                             && pending->second.granted == std::chrono::steady_clock::time_point{}
-                            && executableDynamicAi(message.state.packages)
-                            && pending->second.request.nativeRef == message.nativeRef
-                            && pending->second.request.visit == message.visit
+                            && dynamicAiRecoveryMatches(message, pending->second.request)
                             && (mImpl->dynamicAiRecovery.contains(message.state.id)
                                 || mImpl->dynamicAiRecovery.size() < maxNpcStates))
                             mImpl->dynamicAiRecovery.insert_or_assign(message.state.id, std::move(message));
@@ -1794,7 +1798,9 @@ bool mwmp::ClientSession::poll()
                         || grant.visit != mImpl->dynamicNpcVisitSequence || !hasLocalNpcAuthority(grant.cell)) continue;
                     const auto pending = mImpl->dynamicNpcAdoptions.find(grant.id);
                     const auto now = std::chrono::steady_clock::now();
+                    const auto checkpoint = mImpl->dynamicAiRecovery.find(grant.id);
                     if (pending != mImpl->dynamicNpcAdoptions.end() && pending->second.request == grant
+                        && checkpoint != mImpl->dynamicAiRecovery.end() && dynamicAiRecoveryMatches(checkpoint->second, grant)
                         && now >= pending->second.sent && now - pending->second.sent < dynamicNpcAdoptionTimeout
                         && pending->second.granted == std::chrono::steady_clock::time_point{})
                         pending->second.granted = now;
