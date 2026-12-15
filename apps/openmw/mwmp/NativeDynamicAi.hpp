@@ -96,7 +96,8 @@ namespace mwmp
             const auto type = p->getTypeId();
             if (++count > maxDynamicAiPackages || (type != MWMechanics::AiPackageTypeId::Wander
                 && type != MWMechanics::AiPackageTypeId::Travel && type != MWMechanics::AiPackageTypeId::Follow
-                && type != MWMechanics::AiPackageTypeId::Escort)) return std::nullopt;
+                && type != MWMechanics::AiPackageTypeId::Escort
+                && type != MWMechanics::AiPackageTypeId::Activate)) return std::nullopt;
         }
         ESM::AiSequence::AiSequence native;
         sequence.writeState(native);
@@ -170,6 +171,13 @@ namespace mwmp
                 p.position = {t.mData.mX, t.mData.mY, t.mData.mZ}; p.duration = t.mData.mDuration;
                 p.remaining = t.mRemainingDuration; p.destinationCell = t.mCellId;
             }
+            else if (entry.mType == ESM::AiSequence::Ai_Activate)
+            {
+                const auto& t = static_cast<const ESM::AiSequence::AiActivate&>(*entry.mPackage);
+                if (!t.mTargetId.is<ESM::StringRefId>()) return std::nullopt;
+                p.kind = DynamicAiKind::ActivateIntent;
+                p.targetBase = t.mTargetId.getRefIdString(); p.repeat = t.mRepeat;
+            }
             else return std::nullopt;
             result.push_back(p);
         }
@@ -184,7 +192,8 @@ namespace mwmp
     bool restoreDynamicAi(const MWWorld::Ptr& ptr, const DynamicAiSequence& packages, Session& session)
     {
         if (!eligibleDynamicAi(ptr) || !ptr.getRefData().isMtObjectReplica()
-            || ptr.getRefData().hasMtDynamicNpcAuthority() || !validDynamicAiSequence(packages)) return false;
+            || ptr.getRefData().hasMtDynamicNpcAuthority() || !validDynamicAiSequence(packages)
+            || !executableDynamicAi(packages)) return false;
         ESM::AiSequence::AiSequence native;
         for (const auto& p : packages)
         {
