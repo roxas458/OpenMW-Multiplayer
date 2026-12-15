@@ -807,10 +807,15 @@ void MWState::StateManager::quickLoad()
     }
 }
 
+bool MWState::StateManager::canDeleteGame()
+{
+    return !mMtTransferGuard || !mMtTransferGuard(false);
+}
+
 void MWState::StateManager::deleteGame(const MWState::Character* character, const MWState::Slot* slot)
 {
     // Do not allow the source save to be deleted while a receipt/fence is unresolved.
-    if (mMtTransferGuard && mMtTransferGuard(false)) return;
+    if (!canDeleteGame()) return;
     const std::filesystem::path savePath = slot->mPath;
     mCharacterManager.deleteSlot(slot, character);
     if (mLastSavegame == savePath)

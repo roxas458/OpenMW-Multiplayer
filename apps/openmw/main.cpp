@@ -28,6 +28,7 @@ extern "C" __declspec(dllexport) DWORD AmdPowerXpressRequestHighPerformance = 0x
 #endif
 
 #include <filesystem>
+#include <optional>
 
 #if (defined(__APPLE__) || defined(__linux) || defined(__unix) || defined(__posix))
 #include <unistd.h>
@@ -243,6 +244,10 @@ int runApplication(int argc, char* argv[])
 
     osg::setNotifyHandler(new OSGLogHandler());
     Files::ConfigurationManager cfgMgr;
+#ifdef MT_CLIENT_INTEGRATION
+    // Declared before the engine so exceptional teardown also holds the lock.
+    std::optional<mwmp::ClientProfileLock> profileLock;
+#endif
     std::unique_ptr<OMW::Engine> engine = std::make_unique<OMW::Engine>(cfgMgr);
 
     engine->setRecastMaxLogLevel(Debug::getRecastMaxLogLevel());
@@ -253,13 +258,9 @@ int runApplication(int argc, char* argv[])
             return 1;
 
 #ifdef MT_CLIENT_INTEGRATION
-        // Keep the lock alive through engine teardown, not merely the frame loop.
-        mwmp::ClientProfileLock profileLock(cfgMgr.getUserDataPath());
-        engine->go();
-        engine.reset();
-#else
-        engine->go();
+        profileLock.emplace(cfgMgr.getUserDataPath());
 #endif
+        engine->go();
     }
 
     return 0;

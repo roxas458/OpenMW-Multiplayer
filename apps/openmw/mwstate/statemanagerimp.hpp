@@ -75,6 +75,7 @@ namespace MWState
 
         void resumeGame() override;
 
+        bool canDeleteGame() override;
         void deleteGame(const MWState::Character* character, const MWState::Slot* slot) override;
         ///< Delete a saved game slot from this character. If all save slots are deleted, the character will be deleted
         ///< too.

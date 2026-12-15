@@ -56,6 +56,7 @@ namespace MWBase
 
         virtual void resumeGame() = 0;
 
+        virtual bool canDeleteGame() { return true; }
         virtual void deleteGame(const MWState::Character* character, const MWState::Slot* slot) = 0;
 
         virtual void saveGame(std::string_view description, const MWState::Slot* slot = nullptr) = 0;

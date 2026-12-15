@@ -22,3 +22,5 @@ Launcher self-test covers separate directories, copy preservation and --user-dat
 - Missing remembered profile no longer silently falls back to the legacy profile.
 - Restrict native transaction journals to one outstanding operation because startup recovery supports one MT2 entry. After confirmed settlement, save before the next shared transfer. A failed submission or partial native rollback without a definitive outcome retains the fence and blocks checkpointing; manual review may still be required. Do not retry or discard that journal. Deleting save slots is also blocked while recovery is pending.
 - Added standalone filesystem lock and single-journal regression coverage. Full Windows compilation, native multiplayer and retail tests remain required.
+
+Additional CI fix: disable GoogleTest installation so upstream test development libraries are not pulled into the Windows candidate package. Save dialog now checks whether deletion is allowed before removing a slot from its list. Profile lock survives exceptional engine teardown as well as normal exit.
