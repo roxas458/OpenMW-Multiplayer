@@ -71,7 +71,7 @@ namespace mwmp
         const auto& stats = session.remoteStatistics();
         const auto stat = stats.find(playerId);
         if (stat != stats.end() && stat->second.values.dead) return {};
-        auto* model = MWBase::Environment::get().getWorldModel();
+        const auto model = MWBase::Environment::get().getWorldModel();
         MWWorld::Ptr result;
         for (const auto& [ref, ptr] : model->getPtrRegistryView())
         {
