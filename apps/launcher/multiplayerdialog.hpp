@@ -31,6 +31,9 @@
 #include <QFormLayout>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonParseError>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -187,27 +190,106 @@ namespace Launcher::Multiplayer
         return path;
     }
 
-    inline QString createClientProfile(const QDir& root, const QString& importSave = {})
+    inline bool validClientProfileLabel(const QString& label)
     {
+        if (label.trimmed().isEmpty() || label.size() > 80) return false;
+        for (const auto c : label)
+            if (c.unicode() < 32 || c.unicode() == 127) return false;
+        return true;
+    }
+
+    inline QByteArray clientSaveDigest(const QString& path)
+    {
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly) || file.size() <= 0)
+            throw std::runtime_error("Cannot read nonempty save for import");
+        QCryptographicHash hash(QCryptographicHash::Sha256);
+        if (!hash.addData(&file) || file.error() != QFileDevice::NoError)
+            throw std::runtime_error("Cannot hash save for import");
+        return hash.result();
+    }
+
+    inline QString clientProfileLabel(const QDir& root, const QString& id)
+    {
+        const auto directory = clientProfilePath(root, id);
+        const auto path = directory + "/client-profile.json";
+        const QFileInfo info(path);
+        if (info.isSymLink() || info.isJunction())
+            throw std::runtime_error("Linked client profile metadata is not supported");
+        if (!info.exists()) return mtTr("Isolated profile %1").arg(id.left(8));
+        QFile file(path);
+        if (!info.isFile() || !file.open(QIODevice::ReadOnly) || file.size() > 4096)
+            throw std::runtime_error("Cannot read client profile metadata");
+        QJsonParseError error{};
+        const auto doc = QJsonDocument::fromJson(file.read(4097), &error);
+        if (file.error() != QFileDevice::NoError || error.error != QJsonParseError::NoError || !doc.isObject())
+            throw std::runtime_error("Invalid client profile metadata");
+        const auto object = doc.object();
+        const auto label = object.value("label").toString();
+        if (object.value("schema").toInt() != 1 || object.value("id").toString() != id
+            || !validClientProfileLabel(label))
+            throw std::runtime_error("Invalid client profile identity or label");
+        return label;
+    }
+
+    inline void writeClientProfileLabel(const QDir& directory, const QString& id, const QString& label)
+    {
+        if (!validProfileId(id) || !validClientProfileLabel(label))
+            throw std::runtime_error("Invalid client profile name");
+        const auto path = directory.absoluteFilePath("client-profile.json");
+        const QFileInfo info(path);
+        if (info.isSymLink() || info.isJunction() || (info.exists() && !info.isFile()))
+            throw std::runtime_error("Invalid profile metadata path");
+        QSaveFile file(path);
+        const auto data = QJsonDocument(QJsonObject{{"schema", 1}, {"id", id}, {"label", label}}).toJson();
+        if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
+            throw std::runtime_error("Cannot save client profile name");
+    }
+
+    inline QString clientProfileDisplay(const QDir& root, const QString& id)
+    {
+        const auto directory = clientProfilePath(root, id);
+        QString label;
+        try { label = clientProfileLabel(root, id); }
+        catch (const std::exception&) { label = mtTr("Profile metadata needs review"); }
+        const QFileInfo journal(directory + "/mt-uncheckpointed-transfers.log");
+        if (journal.exists() || journal.isSymLink()) label += mtTr(" — recovery required");
+        return label + " [" + id.left(8) + "]";
+    }
+
+    inline QString createClientProfile(const QDir& root, const QString& importSave = {}, const QString& label = {})
+    {
+        const auto id = newWorldId();
+        const auto profileLabel = label.isEmpty() ? mtTr("Isolated profile %1").arg(id.left(8)) : label.trimmed();
+        if (!validClientProfileLabel(profileLabel)) throw std::runtime_error("Invalid client profile name");
+        QByteArray before;
         if (!importSave.isEmpty())
         {
             const QFileInfo source(importSave);
             if (!source.isFile() || source.isSymLink() || source.suffix().compare("omwsave", Qt::CaseInsensitive) != 0)
                 throw std::runtime_error("Select a regular .omwsave file");
+            before = clientSaveDigest(importSave);
         }
-        const auto id = newWorldId();
-        if (!root.mkdir("mt-client-" + id))
-            throw std::runtime_error("Cannot create new client profile");
-        const QDir profile(root.absoluteFilePath("mt-client-" + id));
+        // Publish only a complete profile. A failed copy/hash/write does not
+        // leave a selectable empty profile and never modifies the source.
+        QTemporaryDir stage(root.absoluteFilePath(".mt-client-stage-XXXXXX"));
+        if (!stage.isValid()) throw std::runtime_error("Cannot create client profile staging directory");
+        const QDir profile(stage.path());
         if (!profile.mkdir("saves"))
             throw std::runtime_error("Cannot create isolated saves directory");
         if (!importSave.isEmpty())
         {
-            // Fixed destination in a new directory; QFile::copy never overwrites.
-            if (!profile.mkdir("saves/Imported")
-                || !QFile::copy(importSave, profile.absoluteFilePath("saves/Imported/Original.omwsave")))
+            const auto destination = profile.absoluteFilePath("saves/Imported/Original.omwsave");
+            if (!profile.mkdir("saves/Imported") || !QFile::copy(importSave, destination))
                 throw std::runtime_error("Cannot copy original save; source was not modified");
+            if (clientSaveDigest(destination) != before || clientSaveDigest(importSave) != before)
+                throw std::runtime_error("Source changed during import or copy verification failed");
         }
+        writeClientProfileLabel(profile, id, profileLabel);
+        const auto destination = root.absoluteFilePath("mt-client-" + id);
+        if (!QDir().rename(stage.path(), destination))
+            throw std::runtime_error("Cannot publish completed client profile");
+        stage.setAutoRemove(false);
         return id;
     }
 
@@ -341,7 +423,7 @@ namespace Launcher::Multiplayer
             try
             {
                 clientProfilePath(root, id);
-                clientProfiles.addItem(mtTr("Isolated profile %1").arg(id.left(8)), id);
+                clientProfiles.addItem(clientProfileDisplay(root, id), id);
             }
             catch (const std::exception&) {} // Never repair or overwrite malformed profiles.
         }
@@ -358,14 +440,21 @@ namespace Launcher::Multiplayer
         }
         form.addRow(mtTr("Client save profile"), &clientProfiles);
         QPushButton freshClient(mtTr("New game profile")), importClient(mtTr("Import OpenMW save"));
+        QPushButton renameClient(mtTr("Rename client profile"));
         QHBoxLayout clientActions;
         clientActions.addWidget(&freshClient); clientActions.addWidget(&importClient);
+        clientActions.addWidget(&renameClient);
         form.addRow(&clientActions);
         auto addClientProfile = [&](const QString& source) {
             try
             {
-                const auto id = createClientProfile(root, source);
-                clientProfiles.addItem(mtTr("Isolated profile %1").arg(id.left(8)), id);
+                bool ok = false;
+                const auto initial = source.isEmpty() ? name.text() : QFileInfo(source).completeBaseName();
+                const auto label = QInputDialog::getText(&dialog, mtTr("Client save profile"), mtTr("Profile name"),
+                    QLineEdit::Normal, initial.left(80), &ok).trimmed();
+                if (!ok) return;
+                const auto id = createClientProfile(root, source, label);
+                clientProfiles.addItem(clientProfileDisplay(root, id), id);
                 clientProfiles.setCurrentIndex(clientProfiles.count() - 1);
                 prefs.setValue("clientProfile", id);
                 QMessageBox::information(&dialog, mtTr("Client save profile"), source.isEmpty()
@@ -374,6 +463,23 @@ namespace Launcher::Multiplayer
             }
             catch (const std::exception& e) { QMessageBox::warning(&dialog, mtTr("Client save profile"), QString::fromUtf8(e.what())); }
         };
+        QObject::connect(&renameClient, &QPushButton::clicked, &dialog, [&] {
+            const auto id = clientProfiles.currentData().toString();
+            if (id.isEmpty()) return;
+            try
+            {
+                const auto directory = clientProfilePath(root, id);
+                // Do not replace malformed metadata without review.
+                const auto current = clientProfileLabel(root, id);
+                bool ok = false;
+                const auto label = QInputDialog::getText(&dialog, mtTr("Rename client profile"), mtTr("Profile name"),
+                    QLineEdit::Normal, current, &ok).trimmed();
+                if (!ok) return;
+                writeClientProfileLabel(QDir(directory), id, label);
+                clientProfiles.setItemText(clientProfiles.currentIndex(), clientProfileDisplay(root, id));
+            }
+            catch (const std::exception& e) { QMessageBox::warning(&dialog, mtTr("Client save profile"), QString::fromUtf8(e.what())); }
+        });
         auto confirmIsolated = [&] {
             return QMessageBox::question(&dialog, mtTr("Client save profile"),
                 mtTr("Create an isolated client profile? Old saves and recovery journals stay unchanged. "
@@ -890,10 +996,10 @@ namespace Launcher::Multiplayer
             if (args.value(1) != "26.1.2.3" || args.value(3) != "25565" || args.value(5) != "Guest") return 4;
             const auto legacyJournal = root.absoluteFilePath("mt-uncheckpointed-transfers.log");
             createFile(legacyJournal, "unresolved legacy transaction");
-            const auto freshId = createClientProfile(root);
+            const auto freshId = createClientProfile(root, {}, "Fresh test");
             const auto sourceSave = root.absoluteFilePath("source.omwsave");
             createFile(sourceSave, "native save fixture");
-            const auto importedId = createClientProfile(root, sourceSave);
+            const auto importedId = createClientProfile(root, sourceSave, "Imported test");
             const auto freshPath = clientProfilePath(root, freshId);
             const auto importedPath = clientProfilePath(root, importedId);
             const auto isolatedArgs = clientArguments("26.1.2.3", 25565, "Guest", root, importedId);
@@ -905,6 +1011,27 @@ namespace Launcher::Multiplayer
                 || readFile(importedPath + "/saves/Imported/Original.omwsave") != readFile(sourceSave)
                 || isolatedArgs.value(isolatedArgs.size()-2) != "--user-data" || isolatedArgs.last() != importedPath)
                 return 27;
+            if (clientProfileLabel(root, freshId) != "Fresh test"
+                || clientProfileLabel(root, importedId) != "Imported test"
+                || clientSaveDigest(sourceSave) != clientSaveDigest(importedPath + "/saves/Imported/Original.omwsave"))
+                return 28;
+            writeClientProfileLabel(QDir(freshPath), freshId, "Renamed test");
+            if (clientProfileLabel(root, freshId) != "Renamed test" || !QDir(freshPath + "/saves").isEmpty())
+                return 29;
+            const auto countBefore = root.entryList({"mt-client-*"}, QDir::Dirs).size();
+            const auto emptySave = root.absoluteFilePath("empty.omwsave");
+            createFile(emptySave, {});
+            bool importRefused = false;
+            try { createClientProfile(root, emptySave, "Invalid import"); }
+            catch (const std::exception&) { importRefused = true; }
+            if (!importRefused || root.entryList({"mt-client-*"}, QDir::Dirs).size() != countBefore)
+                return 30;
+            const auto oldId = newWorldId();
+            if (!root.mkpath("mt-client-" + oldId + "/saves") || clientProfileLabel(root, oldId).isEmpty())
+                return 31;
+            createFile(freshPath + "/mt-uncheckpointed-transfers.log", "recovery test");
+            if (!clientProfileDisplay(root, freshId).contains(mtTr(" — recovery required")))
+                return 32;
             if (mwmp::validServerAddress("0.0.0.0") || validName("bad#name") || !validHostname("Private server")
                 || validHostname(" ") || validHostname("bad\nname")) return 5;
             const auto modA=parseManifest("[[\"A.esm\",1],[\"B.esp\",4294967295]]");
