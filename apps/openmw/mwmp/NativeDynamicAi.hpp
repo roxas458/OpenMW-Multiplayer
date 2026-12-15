@@ -42,6 +42,47 @@ namespace mwmp
         return candidate;
     }
 
+    // A render-only avatar is not a native AI target. Only an exact,
+    // registered native remote actor with a fresh matching session snapshot
+    // can be resolved. No actor is spawned here.
+    template<class Session>
+    MWWorld::Ptr resolveDynamicPlayerTarget(const MWWorld::Ptr& source, Session& session,
+        RemotePlayerId playerId, std::optional<ESM::RefNum> exact = {})
+    {
+        if (source.isEmpty() || !source.isInCell() || !playerId) return {};
+        const auto cell = captureCell(*source.getCell()->getCell());
+        const auto living = [&](const MWWorld::Ptr& ptr) {
+            return !ptr.isEmpty() && ptr.isInCell() && ptr.getClass().isActor()
+                && ptr.getCellRef().getCount() > 0 && ptr.getRefData().isEnabled()
+                && !ptr.getClass().getCreatureStats(ptr).isDead()
+                && ptr.getCellRef().getRefNum().isSet()
+                && (!exact || ptr.getCellRef().getRefNum() == *exact)
+                && npcCellInScope(cell, captureCell(*ptr.getCell()->getCell()));
+        };
+        if (session.isLocalPlayer(playerId))
+        {
+            const auto player = MWBase::Environment::get().getWorld()->getPlayerPtr();
+            return living(player) ? player : MWWorld::Ptr{};
+        }
+        const auto& snapshots = session.remoteSnapshots();
+        const auto snapshot = snapshots.find(playerId);
+        if (snapshot == snapshots.end() || !session.isRemotePlayerFresh(playerId)
+            || !npcCellInScope(cell, snapshot->second.cell)) return {};
+        const auto& stats = session.remoteStatistics();
+        const auto stat = stats.find(playerId);
+        if (stat != stats.end() && stat->second.values.dead) return {};
+        auto* model = MWBase::Environment::get().getWorldModel();
+        MWWorld::Ptr result;
+        for (const auto& [ref, ptr] : model->getPtrRegistryView())
+        {
+            if (ptr.isEmpty() || ptr.getRefData().getMtRemotePlayer() != playerId
+                || !living(ptr) || captureCell(*ptr.getCell()->getCell()) != snapshot->second.cell) continue;
+            if (!result.isEmpty()) return {};
+            result = ptr;
+        }
+        return result;
+    }
+
     template<class Session>
     std::optional<DynamicAiSequence> captureDynamicAi(const MWWorld::Ptr& ptr, Session& session)
     {
@@ -100,13 +141,16 @@ namespace mwmp
                 const auto& t = static_cast<const ESM::AiSequence::AiFollow&>(*entry.mPackage);
                 if (t.mCommanded) return std::nullopt;
                 const auto player = MWBase::Environment::get().getWorld()->getPlayerPtr();
-                if (!player.isEmpty() && player.isInCell() && t.mTargetActor.isSet()
+                const auto nativeTarget = t.mTargetActor.isSet()
+                    ? MWBase::Environment::get().getWorldModel()->getPtr(t.mTargetActor) : MWWorld::Ptr{};
+                const auto playerId = !player.isEmpty() && t.mTargetActor.isSet()
                     && t.mTargetActor == player.getCellRef().getRefNum()
-                    && t.mTargetId == ESM::RefId::stringRefId("player")
-                    && npcCellInScope(cell, captureCell(*player.getCell()->getCell())))
+                    ? session.localPlayerId() : (nativeTarget.isEmpty() ? RemotePlayerId{} : nativeTarget.getRefData().getMtRemotePlayer());
+                if (playerId)
                 {
-                    p.kind = DynamicAiKind::FollowPlayer; p.playerTarget = session.localPlayerId();
-                    p.targetBase = "player";
+                    if (resolveDynamicPlayerTarget(ptr, session, playerId, t.mTargetActor).isEmpty()) return std::nullopt;
+                    p.kind = DynamicAiKind::FollowPlayer; p.playerTarget = playerId;
+                    p.targetBase = "player"; // canonical network target, not a local base ID
                 }
                 else
                 {
@@ -165,13 +209,10 @@ namespace mwmp
             }
             else
             {
-                const auto target = playerDynamicAi(p)
-                    ? MWBase::Environment::get().getWorld()->getPlayerPtr()
+                const MWWorld::Ptr target = playerDynamicAi(p)
+                    ? resolveDynamicPlayerTarget(ptr, session, p.playerTarget)
                     : resolveDynamicAiTarget(ptr, session, p.targetId, p.targetBase);
                 if (target.isEmpty() || !target.isInCell()) return false;
-                if (playerDynamicAi(p) && (p.playerTarget != session.localPlayerId()
-                    || !npcCellInScope(captureCell(*ptr.getCell()->getCell()), captureCell(*target.getCell()->getCell()))
-                    || !target.getCellRef().getRefNum().isSet())) return false;
                 const auto ref = target.getCellRef().getRefNum();
                 const auto base = target.getCellRef().getRefId();
                 if (p.kind == DynamicAiKind::Follow || playerDynamicAi(p))
