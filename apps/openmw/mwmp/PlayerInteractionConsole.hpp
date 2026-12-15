@@ -108,7 +108,7 @@ namespace mwmp
             auto& chosen = follow.ids(session);
             if (arg == std::string_view::npos)
             {
-                if (stop) { chosen.clear(); follow.clearFinish(); }
+                if (stop) follow.setMode(session, QuestFollowMode::Off);
                 if (chosen.empty()) print("No quests followed.");
                 for (const auto& id : chosen) print("Following " + id);
                 return true;
@@ -117,8 +117,7 @@ namespace mwmp
             if (!validJournalId(id)) { print("Use an ID listed by /mt quests."); return true; }
             if (stop)
             {
-                chosen.erase(id);
-                follow.allowFinish(session, id, false);
+                follow.exclude(session, id);
                 print("Stopped following " + id);
                 return true;
             }

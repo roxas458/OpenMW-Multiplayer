@@ -28,6 +28,8 @@ namespace MWGui
         bool createInteractiveMessageBox(std::string_view message, const std::vector<std::string>& buttons,
             bool immediate = false, int defaultFocus = -1);
         bool isInteractiveMessageBox();
+        bool createCoopMessageBox(std::string_view message, const std::vector<std::string>& buttons);
+        int readCoopButton();
 
         std::size_t getMessagesCount();
 
@@ -52,6 +54,7 @@ namespace MWGui
 
         void onButtonPressed(int button)
         {
+            if (mCoopBox) return; // Not an MWScript MessageBox answer.
             eventButtonPressed(button);
             eventButtonPressed.clear();
         }
@@ -67,6 +70,8 @@ namespace MWGui
         float mMessageBoxSpeed;
         int mLastButtonPressed;
         bool mVisible = true;
+        bool mCoopBox = false;
+        int mCoopButton = -1;
     };
 
     class MessageBox : public Layout

@@ -32,4 +32,10 @@ local multiplayer = {}
 -- @param #number desired
 -- @param #string revision
 -- @return #boolean
+--- Read a detached, consistent snapshot of opt-in shared variables and event counters.
+-- Returns nil until ready, otherwise {revision=decimal string, authority=boolean, values=table}.
+-- Changes to the returned table do not mutate the engine. Use compareAndSetAtRevision for writes.
+-- MWScript content can use static mt_shared_mod_story_* globals; no vanilla globals are overwritten.
+-- @function [parent=#multiplayer] getSharedSnapshot
+-- @return #table
 return multiplayer

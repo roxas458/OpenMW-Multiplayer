@@ -58,6 +58,18 @@ namespace MWLua
             if (!view.ready || found == view.checkpoint.values.end() || !mwmp::modSharedGlobal(id)) return sol::nullopt;
             return found->second.value;
         };
+        api["getSharedSnapshot"] = [](sol::this_state state) -> sol::object {
+            sol::state_view l(state);
+            const auto view = mwmp::scriptSyncBridge.view();
+            if (!view.ready) return sol::make_object(l, sol::nil);
+            sol::table result(l, sol::create), values(l, sol::create);
+            for (const auto& [id, value] : view.checkpoint.values)
+                if (mwmp::modSharedGlobal(id)) values[id] = value.value;
+            result["revision"] = std::to_string(view.checkpoint.revision);
+            result["authority"] = view.owner;
+            result["values"] = values;
+            return sol::make_object(l, result);
+        };
         api["getSharedRevision"] = []() -> sol::optional<std::string> {
             const auto view = mwmp::scriptSyncBridge.view();
             if (!view.ready) return sol::nullopt;

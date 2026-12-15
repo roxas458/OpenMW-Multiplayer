@@ -1,4 +1,6 @@
 #include <components/openmw-mp/QuestStageSync.hpp>
+#include <components/openmw-mp/QuestFollowPolicy.hpp>
+#include <components/openmw-mp/GlobalSync.hpp>
 #include <components/openmw-mp/QuestRewardSync.hpp>
 #include <components/openmw-mp/QuestAuthority.hpp>
 #include <components/openmw-mp/DialogueSession.hpp>
@@ -17,6 +19,20 @@ namespace
 int main()
 {
     using namespace mwmp;
+    check(!automaticQuestSelected(QuestFollowMode::Off, false));
+    check(!automaticQuestSelected(QuestFollowMode::Off, true));
+    check(automaticQuestSelected(QuestFollowMode::Progress, false));
+    check(!automaticQuestSelected(QuestFollowMode::Progress, true));
+    check(automaticQuestSelected(QuestFollowMode::Completion, false));
+    check(automaticQuestSelected(QuestFollowMode::Completion, true));
+    check(validSharedGlobal("mt_shared_mod_story_stage", {'l', 20}));
+    check(!validSharedGlobal("mainquest", {'l', 20}));
+    const SharedGlobals story{{"mt_shared_event_story_completed", {'l', 2}}};
+    auto nextStory = story;
+    nextStory.begin()->second.value = 3;
+    check(validSharedGlobalTransition(story, nextStory));
+    nextStory.begin()->second.value = 4;
+    check(!validSharedGlobalTransition(story, nextStory));
     const std::string id = "mod quest";
     const JournalRecord first{id, "mod_a", 10}, second{id, "mod_b", 30};
     JournalValues empty, a;

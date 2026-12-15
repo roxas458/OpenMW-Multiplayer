@@ -33,6 +33,7 @@
 #include "mwmp/NativeGroundItems.hpp"
 #include "mwmp/NativeObjectActivation.hpp"
 #include "mwmp/PlayerInteractionConsole.hpp"
+#include "mwmp/CoopMenuInput.hpp"
 #endif
 #include "engine.hpp"
 
@@ -1059,6 +1060,8 @@ void OMW::Engine::go()
     mwmp::NativeDialogueGate mtDialogue;
     mwmp::NativeGroundItems mtGroundItems;
     mwmp::NativeQuestFollow mtFollow;
+    std::uint64_t mtCoopMenuSession = 0, mtCoopMenuGame = 0;
+    bool mtCoopMenuOpen = false;
     std::uint64_t mtTransferGame = 0;
     auto mtLoadedGame = mStateManager->gameGeneration();
     const auto mtRecoveryPath = mCfgMgr.getUserDataPath() / "mt-uncheckpointed-transfers.log";
@@ -1544,6 +1547,39 @@ void OMW::Engine::go()
     {
 #ifdef MT_CLIENT_INTEGRATION
         const auto mtRuntimeStart = mwmp::RuntimeClock::now();
+        mwmp::coopMenuAvailable = mMtSession && !mMtRemoteValidation && !mtRecoveryFailed
+            && mMtSession->isConnected() && mMtSession->worldReplayReady() && !mMtSession->pendingTransfer()
+            && mStateManager->getState() == MWBase::StateManager::State_Running;
+        const int coopChoice = mWindowManager->readCoopOption();
+        if (mtCoopMenuOpen && coopChoice >= 0)
+        {
+            if (mwmp::coopMenuAvailable && mtCoopMenuSession == mMtSession->sessionGeneration()
+                && mtCoopMenuGame == mStateManager->gameGeneration())
+            {
+                if (coopChoice == 1) mtFollow.setMode(*mMtSession, mwmp::QuestFollowMode::Off);
+                else if (coopChoice == 2) mtFollow.setMode(*mMtSession, mwmp::QuestFollowMode::Progress);
+                else if (coopChoice == 3) mtFollow.setMode(*mMtSession, mwmp::QuestFollowMode::Completion);
+            }
+            mtCoopMenuOpen = false;
+        }
+        if (mwmp::coopMenuRequested)
+        {
+            mwmp::coopMenuRequested = false;
+            if (mwmp::coopMenuAvailable && !mWindowManager->isGuiMode()
+                && !mWindowManager->isConsoleMode() && !mWindowManager->isInteractiveMessageBoxActive())
+            {
+                const auto mode = mtFollow.mode(*mMtSession);
+                const std::string status = mode == mwmp::QuestFollowMode::Off ? "Off"
+                    : mode == mwmp::QuestFollowMode::Progress ? "Progress" : "Progress and completion";
+                mtCoopMenuOpen = mWindowManager->showCoopOptions(
+                    "OpenMW Multiplayer - Cooperative settings\n\nAutomatic quest journal following: " + status
+                    + "\nChoose for this character and connection. Only compatible journal stages are applied."
+                      "\nNo automatic rewards, item transfers or remote scripts. Conflicts remain blocked.",
+                    {"Close", "Turn off", "Follow progress", "Include completion"});
+                mtCoopMenuSession = mMtSession->sessionGeneration();
+                mtCoopMenuGame = mStateManager->gameGeneration();
+            }
+        }
         if (mMtSession && !mtRecoveryFailed)
         {
             if (mtReconnectAfterLoad && mStateManager->getState() == MWBase::StateManager::State_Running)
@@ -2523,6 +2559,7 @@ void OMW::Engine::go()
 
     mLuaWorker->join();
 #ifdef MT_CLIENT_INTEGRATION
+    mwmp::coopMenuAvailable = mwmp::coopMenuRequested = false;
     mwmp::scriptSyncBridge.reset();
     mViewer->stopThreading();
     mWindowManager->setInteractiveConsoleHandler({});

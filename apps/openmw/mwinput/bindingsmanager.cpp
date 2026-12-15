@@ -662,6 +662,11 @@ namespace MWInput
         mInputBinder->axisMoved(deviceID, arg);
     }
 
+    bool BindingsManager::isKeyBound(SDL_Scancode key) const
+    {
+        return mInputBinder->isKeyBound(key);
+    }
+
     SDL_Scancode BindingsManager::getKeyBinding(int actionId)
     {
         return mInputBinder->getKeyBinding(mInputBinder->getControl(actionId), ICS::Control::INCREASE);

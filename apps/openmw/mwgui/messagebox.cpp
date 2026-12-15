@@ -36,6 +36,8 @@ namespace MWGui
 
     void MessageBoxManager::clear()
     {
+        mCoopBox = false;
+        mCoopButton = -1;
         if (mInterMessageBoxe)
         {
             mInterMessageBoxe->setVisible(false);
@@ -50,6 +52,8 @@ namespace MWGui
 
     void MessageBoxManager::resetInteractiveMessageBox()
     {
+        mCoopBox = false;
+        mCoopButton = -1;
         if (mInterMessageBoxe)
         {
             mInterMessageBoxe->setVisible(false);
@@ -86,7 +90,9 @@ namespace MWGui
 
         if (mInterMessageBoxe != nullptr && mInterMessageBoxe->mMarkedToDelete)
         {
-            mLastButtonPressed = mInterMessageBoxe->readPressedButton();
+            if (mCoopBox) mCoopButton = mInterMessageBoxe->readPressedButton();
+            else mLastButtonPressed = mInterMessageBoxe->readPressedButton();
+            mCoopBox = false;
             mInterMessageBoxe->setVisible(false);
             mInterMessageBoxe.reset();
             MWBase::Environment::get().getInputManager()->changeInputMode(
@@ -130,6 +136,8 @@ namespace MWGui
     bool MessageBoxManager::createInteractiveMessageBox(
         std::string_view message, const std::vector<std::string>& buttons, bool immediate, int defaultFocus)
     {
+        mCoopBox = false;
+        mCoopButton = -1;
         if (mInterMessageBoxe != nullptr)
         {
             Log(Debug::Warning) << "Warning: replacing an interactive message box that was not answered yet";
@@ -141,6 +149,22 @@ namespace MWGui
         mLastButtonPressed = -1;
 
         return true;
+    }
+
+    bool MessageBoxManager::createCoopMessageBox(std::string_view message, const std::vector<std::string>& buttons)
+    {
+        if (mInterMessageBoxe) return false;
+        mCoopButton = -1;
+        mInterMessageBoxe = std::make_unique<InteractiveMessageBox>(*this, std::string{message}, buttons, false, 0);
+        mCoopBox = true;
+        return true;
+    }
+
+    int MessageBoxManager::readCoopButton()
+    {
+        const int result = mCoopButton;
+        mCoopButton = -1;
+        return result;
     }
 
     bool MessageBoxManager::isInteractiveMessageBox()

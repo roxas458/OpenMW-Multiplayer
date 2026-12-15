@@ -286,6 +286,8 @@ namespace MWGui
         void interactiveMessageBox(std::string_view message, const std::vector<std::string>& buttons = {},
             bool block = false, int defaultFocus = -1) override;
 
+        bool showCoopOptions(std::string_view message, const std::vector<std::string>& buttons);
+        int readCoopOption();
         int readPressedButton() override; ///< returns the index of the pressed button or -1 if no button was pressed
                                           ///< (->MessageBoxmanager->InteractiveMessageBox)
 

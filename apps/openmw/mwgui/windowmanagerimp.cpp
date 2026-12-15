@@ -847,6 +847,18 @@ namespace MWGui
         mMessageBoxManager->removeStaticMessageBox();
     }
 
+    bool WindowManager::showCoopOptions(std::string_view message, const std::vector<std::string>& buttons)
+    {
+        if (!mMessageBoxManager->createCoopMessageBox(message, buttons)) return false;
+        updateVisible();
+        return true;
+    }
+
+    int WindowManager::readCoopOption()
+    {
+        return mMessageBoxManager->readCoopButton();
+    }
+
     int WindowManager::readPressedButton()
     {
         return mMessageBoxManager->readPressedButton();

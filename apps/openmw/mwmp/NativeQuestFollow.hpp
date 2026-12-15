@@ -3,6 +3,7 @@
 #include "NativeQuestStage.hpp"
 #include "QuestRewardCapture.hpp"
 #include <set>
+#include <components/openmw-mp/QuestFollowPolicy.hpp>
 
 namespace mwmp
 {
@@ -13,6 +14,8 @@ namespace mwmp
     {
         std::set<std::string> mIds;
         std::set<std::string> mFinishIds;
+        std::set<std::string> mExcludedIds;
+        QuestFollowMode mMode = QuestFollowMode::Off;
         std::uint64_t mCharacter = 0;
         std::uint64_t mSession = 0;
 
@@ -24,15 +27,32 @@ namespace mwmp
             {
                 mIds.clear();
                 mFinishIds.clear();
+                mExcludedIds.clear();
+                mMode = QuestFollowMode::Off;
                 mCharacter = rewardCaptureGeneration;
                 mSession = session.sessionGeneration();
             }
             return mIds;
         }
 
+        QuestFollowMode mode(const ClientSession& session) { ids(session); return mMode; }
+        void setMode(const ClientSession& session, QuestFollowMode mode)
+        {
+            ids(session);
+            mIds.clear(); mFinishIds.clear(); mExcludedIds.clear();
+            mMode = mode;
+        }
+        void exclude(const ClientSession& session, const std::string& id)
+        {
+            ids(session);
+            mIds.erase(id); mFinishIds.erase(id);
+            if (mMode != QuestFollowMode::Off) mExcludedIds.insert(id);
+        }
+
         void allowFinish(const ClientSession& session, const std::string& id, bool enabled)
         {
             ids(session);
+            if (mIds.contains(id)) mExcludedIds.erase(id);
             if (enabled && mIds.contains(id)) mFinishIds.insert(id);
             else mFinishIds.erase(id);
         }
@@ -43,16 +63,21 @@ namespace mwmp
         std::optional<QuestStageApply> update(const ClientSession& session, MWBase::Journal& journal,
             const JournalValues& local)
         {
-            if (ids(session).empty() || !session.worldReplayReady() || session.pendingTransfer()
+            ids(session);
+            if ((mIds.empty() && mMode == QuestFollowMode::Off) || !session.worldReplayReady() || session.pendingTransfer()
                 || !session.acknowledgedJournal().revision
                 || session.acknowledgedJournal().values != local) return std::nullopt;
-            for (const auto& id : mIds)
+            auto candidates = mIds;
+            for (const auto& [id, entry] : session.questAuthority().entries)
+                if (automaticQuestSelected(mMode, entry.finished) && !mExcludedIds.contains(id)) candidates.insert(id);
+            for (const auto& id : candidates)
             {
                 const auto authority = session.questAuthority().entries.find(id);
                 if (authority == session.questAuthority().entries.end()) continue;
                 const auto& entry = authority->second;
+                const bool finishAllowed = mFinishIds.contains(id) || automaticQuestSelected(mMode, true);
                 if (entry.status != QuestAuthorityStatus::Active || entry.rewardObserved
-                    || (entry.finished && !mFinishIds.contains(id))) continue;
+                    || (entry.finished && !finishAllowed)) continue;
                 // A stale remote presence cannot advance the local quest even
                 // if the last journal and authority records remain cached.
                 if (!session.isRemotePlayerFresh(entry.owner)) continue;
@@ -60,14 +85,14 @@ namespace mwmp
                 if (remote == session.remoteJournals().end()
                     || !session.authorizesQuestStage(entry.owner, remote->second, entry.stage, entry.finished)) continue;
                 const auto& values = remote->second.values;
-                const auto transition = followQuestTransition(local, values, entry.stage, mFinishIds.contains(id));
+                const auto transition = followQuestTransition(local, values, entry.stage, finishAllowed);
                 if (!transition) continue;
                 const auto next = prepareNativeQuestStage(journal, local, values, id, *transition);
                 if (!next || *next != entry.stage) continue;
                 const auto current = local.quests.find(id);
                 const auto result = applyNativeQuestStage(journal, values, id,
                     current == local.quests.end() ? 0 : current->second.index, next->index, *transition);
-                if (result != QuestStageApply::Applied) { mIds.clear(); mFinishIds.clear(); }
+                if (result != QuestStageApply::Applied) setMode(session, QuestFollowMode::Off);
                 return result;
             }
             return std::nullopt;

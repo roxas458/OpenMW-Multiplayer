@@ -10,7 +10,7 @@ $build = (Resolve-Path $BuildDir).Path
 $deps = (Resolve-Path $DependencyDir).Path
 if (Test-Path $OutputDir) { throw 'Output directory must not exist' }
 $out = (New-Item -ItemType Directory $OutputDir).FullName
-$name = 'OMWMP-1.0.0-rc4.13.0-Windows-x64'
+$name = 'OMWMP-1.0.0-rc4.14.0-Windows-x64'
 $stage = Join-Path $out $name
 New-Item -ItemType Directory $stage | Out-Null
 & cmake --install $build --config Release --prefix $stage
@@ -87,7 +87,7 @@ Copy-Item docs/morrowind-together/UPSTREAM-README.md (Join-Path $docs.FullName '
 Move-Item (Join-Path $stage 'CHANGELOG.txt') (Join-Path $docs.FullName 'OpenMW-CHANGELOG.txt')
 Copy-Item docs/morrowind-together/OMWMP-REBRANDING.md (Join-Path $stage 'MT-README.md')
 Copy-Item files/launcher/images/openmw.png (Join-Path $docs.FullName 'openmw.png')
-Copy-Item docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.13.0.md (Join-Path $docs.FullName 'MT-RELEASE-NOTES.md')
+Copy-Item docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.14.0.md (Join-Path $docs.FullName 'MT-RELEASE-NOTES.md')
 Copy-Item docs/morrowind-together/RELEASE-PREPARATION-1.0.0-rc4.md (Join-Path $docs.FullName 'RC4-TEST-PREPARATION.md')
 # Remove remaining empty build directory skeletons, but never touch resource,
 # plugin or notice trees (some upstream empty directories may be intentional).
@@ -101,7 +101,7 @@ Get-ChildItem -LiteralPath $stage -Directory -Force -Recurse |
     }
 $commit = (& git rev-parse HEAD).Trim()
 if ($LASTEXITCODE -ne 0 -or $commit -notmatch '^[0-9a-f]{40}$') { throw 'Missing source commit' }
-@{version='1.0.0-rc4.13.0';project='OpenMW Multiplayer';protocol=71;platform='Windows-x64';sourceCommit=$commit;channel='release-candidate'} |
+@{version='1.0.0-rc4.14.0';project='OpenMW Multiplayer';protocol=71;platform='Windows-x64';sourceCommit=$commit;channel='release-candidate'} |
     ConvertTo-Json | Set-Content (Join-Path $stage 'MT-BUILD.json') -Encoding ascii
 foreach ($required in @('openmw-mp.exe','openmw-mp-server.exe','openmw-launcher.exe','openmw-wizard.exe','openmw-iniimporter.exe','platforms/qwindows.dll','Qt6Core.dll','Qt6Widgets.dll','Qt6Network.dll','openmw.cfg','defaults.bin','gamecontrollerdb.txt','resources/version','LICENSE.txt','AUTHORS.txt','tools/prepare_local.py','tools/verify_profile.py','tools/resource_inventory.py','tools/mt_master.py','tools/start-client.cmd','MT-README.md','docs/MT-RELEASE-NOTES.md')) {
     if (-not (Test-Path (Join-Path $stage $required) -PathType Leaf)) { throw "Missing package file: $required" }
