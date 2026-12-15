@@ -504,7 +504,7 @@ namespace mwmp
         DynamicNpcRegistry adoptionRegistry;
         adoptionRegistry.records = exteriorRegistry.records;
         const NpcBatch emptyLocal{9, east, {}, true};
-        const DynamicNpcAdoption claim{7, *exteriorId, 900, east};
+        const DynamicNpcAdoption claim{7, *exteriorId, 900, east, 1};
         requireWorldStorageTest(validDynamicNpcAdoption(claim)
             && adoptionRegistry.reserveAdoption(21, claim, exteriorRecovery, emptyLocal, adoptionNow)
             && !adoptionRegistry.boundId(21, claim.nativeRef));
