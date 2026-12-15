@@ -44,5 +44,22 @@ int main()
     ++a.revision;
     n = book.respond(22,t,TradeAction::Confirm,now,check);
     if (!n || n->action != TradeAction::Cancelled) return 13;
+    PlayerInventory multiA{3, {{"a",9},{"c",2}}}, multiB{7, {{"b",6}}};
+    PlayerTrade multi{11,22,10,3,7,"a","b",4,2};
+    multi.extraGive.emplace("c",2);
+    auto basket = planPlayerTrade(multi,multiA,multiB);
+    if (!basket || basket->to.items.at("c") != 2 || basket->from.items.contains("c")) return 14;
+    TradeNotice multiNotice{TradeAction::Offer,multi};
+    RakNet::BitStream multiWire;
+    if (!writePlayerTrade(multiWire,guid,multiNotice,false) || !multiWire.Read(type)
+        || !multiWire.Read(guid) || !readPlayerTrade(multiWire,read,false) || read.trade != multi) return 15;
+    auto gift = multi; gift.receive.clear(); gift.receiveCount = 0;
+    basket = planPlayerTrade(gift,multiA,multiB);
+    if (!basket || basket->to.items.at("b") != 6 || basket->from.items.contains("b")) return 16;
+    RakNet::BitStream giftWire;
+    if (!writePlayerTrade(giftWire,guid,{TradeAction::Offer,gift},false) || !giftWire.Read(type)
+        || !giftWire.Read(guid) || !readPlayerTrade(giftWire,read,false) || read.trade != gift) return 17;
+    multi.extraGive.emplace("a",1);
+    if (validPlayerTrade(multi)) return 18;
     std::cout << "MT_PLAYER_TRADE_NEGOTIATION_OK\n";
 }

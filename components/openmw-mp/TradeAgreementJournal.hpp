@@ -28,13 +28,14 @@ namespace mwmp
         const auto& t = notice.trade;
         std::ostringstream out;
         out.imbue(std::locale::classic());
-        out << "MT-TRADE-AGREEMENT1 NO_SETTLEMENT\n" << tradeJournalHex(world) << '\n'
+        out << "MT-TRADE-AGREEMENT2 NO_SETTLEMENT\n" << tradeJournalHex(world) << '\n'
             << t.from << ' ' << t.to << ' ' << t.nonce << ' ' << t.fromRevision << ' ' << t.toRevision << '\n'
             << tradeJournalHex(t.give) << ' ' << t.giveCount << ' ' << tradeJournalHex(t.receive) << ' ' << t.receiveCount << '\n';
         const auto inventory = [&](std::string_view label, const PlayerInventory& value) {
             out << label << ' ' << value.revision << ' ' << value.items.size() << '\n';
             for (const auto& [id, count] : value.items) out << tradeJournalHex(id) << ' ' << count << '\n';
         };
+        inventory("GIVE", {1, tradeGive(t)}); inventory("RECEIVE", {1, tradeReceive(t)});
         inventory("FROM_BEFORE", from); inventory("TO_BEFORE", to);
         inventory("FROM_PLANNED", plan->from); inventory("TO_PLANNED", plan->to);
         out << "END NO_SETTLEMENT\n";

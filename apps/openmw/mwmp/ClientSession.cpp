@@ -52,6 +52,7 @@
 #include <MessageIdentifiers.h>
 #include <boost/crc.hpp>
 #include <algorithm>
+#include <iterator>
 #include <array>
 #include <charconv>
 #include <chrono>
@@ -1155,6 +1156,13 @@ const std::optional<mwmp::TradeNotice>& mwmp::ClientSession::playerTradeNotice()
 bool mwmp::ClientSession::offerPlayerTrade(std::uint16_t slot, const std::string& give, std::uint32_t giveCount,
     const std::string& receive, std::uint32_t receiveCount)
 {
+    return offerPlayerTradeBasket(slot, {{give, giveCount}}, receive.empty() && !receiveCount
+        ? InventoryItems{} : InventoryItems{{receive, receiveCount}});
+}
+
+bool mwmp::ClientSession::offerPlayerTradeBasket(std::uint16_t slot, const InventoryItems& give, const InventoryItems& receive)
+{
+    if (give.empty() || give.size() > maxTradeStacksPerSide || receive.size() > maxTradeStacksPerSide) return false;
     if (!worldReplayReady() || mImpl->transfer || mImpl->tradeNonce == std::numeric_limits<std::uint32_t>::max()
         || mImpl->sentInventory.revision != acknowledgedInventory().revision
         || (mImpl->tradeNotice && mImpl->tradeNotice->action == TradeAction::Pending)) return false;
@@ -1166,7 +1174,10 @@ bool mwmp::ClientSession::offerPlayerTrade(std::uint16_t slot, const std::string
     const auto bag = mImpl->inventories.find(person->first);
     if (bag == mImpl->inventories.end()) return false;
     PlayerTrade t{localPlayerId(), person->first, mImpl->tradeNonce + 1, acknowledgedInventory().revision,
-        bag->second.revision, give, receive, giveCount, receiveCount};
+        bag->second.revision, give.begin()->first, receive.empty() ? std::string{} : receive.begin()->first,
+        give.begin()->second, receive.empty() ? 0u : receive.begin()->second};
+    t.extraGive.insert(std::next(give.begin()), give.end());
+    if (!receive.empty()) t.extraReceive.insert(std::next(receive.begin()), receive.end());
     if (!planPlayerTrade(t, acknowledgedInventory(), bag->second)) return false;
     RakNet::BitStream out;
     if (!writePlayerTrade(out, mImpl->peer->GetMyGUID(), {TradeAction::Offer, t}, false)

@@ -16,6 +16,7 @@ namespace mwmp
         std::uint32_t nonce = 0, fromRevision = 0, toRevision = 0;
         std::string give, receive;
         std::uint32_t giveCount = 0, receiveCount = 0;
+        InventoryItems extraGive, extraReceive;
         bool operator==(const PlayerTrade&) const = default;
     };
     struct TradeNotice
@@ -25,12 +26,32 @@ namespace mwmp
         bool fromConfirmed = false, toConfirmed = false;
     };
     inline constexpr auto tradeTimeout = std::chrono::seconds(30);
+    inline constexpr std::size_t maxTradeStacksPerSide = 8;
+    inline InventoryItems tradeGive(const PlayerTrade& t)
+    {
+        auto items = t.extraGive;
+        if (!t.give.empty()) items.emplace(t.give, t.giveCount);
+        return items;
+    }
+    inline InventoryItems tradeReceive(const PlayerTrade& t)
+    {
+        auto items = t.extraReceive;
+        if (!t.receive.empty()) items.emplace(t.receive, t.receiveCount);
+        return items;
+    }
     inline bool validPlayerTrade(const PlayerTrade& t)
     {
-        return t.from && t.to && t.from != t.to && t.nonce && t.fromRevision && t.toRevision
-            && decodeItemInstance(t.give) && decodeItemInstance(t.receive)
-            && t.give != t.receive && t.giveCount && t.receiveCount
-            && t.giveCount <= maxInventoryCount && t.receiveCount <= maxInventoryCount;
+        if (!t.from || !t.to || t.from == t.to || !t.nonce || !t.fromRevision || !t.toRevision
+            || !decodeItemInstance(t.give) || !t.giveCount || t.extraGive.contains(t.give)
+            || (t.receive.empty() ? (t.receiveCount || !t.extraReceive.empty())
+                : (!decodeItemInstance(t.receive) || !t.receiveCount || t.extraReceive.contains(t.receive)))
+            || t.extraGive.size() >= maxTradeStacksPerSide || t.extraReceive.size() >= maxTradeStacksPerSide)
+            return false;
+        const auto give = tradeGive(t), receive = tradeReceive(t);
+        if (!validInventory({1, give}) || !validInventory({1, receive})) return false;
+        for (const auto& [id, count] : give)
+            if (receive.contains(id)) return false;
+        return true;
     }
     inline bool tradeParticipant(const PlayerTrade& t, RemotePlayerId id)
     { return id && (id == t.from || id == t.to); }
@@ -51,10 +72,11 @@ namespace mwmp
             if ((it->second -= count) == 0) items.erase(it);
             return true;
         };
-        if (!debit(plan.from.items, t.give, t.giveCount) || !debit(plan.to.items, t.receive, t.receiveCount))
-            return {};
-        plan.to.items[t.give] += t.giveCount;
-        plan.from.items[t.receive] += t.receiveCount;
+        const auto give = tradeGive(t), receive = tradeReceive(t);
+        for (const auto& [id, count] : give) if (!debit(plan.from.items, id, count)) return {};
+        for (const auto& [id, count] : receive) if (!debit(plan.to.items, id, count)) return {};
+        for (const auto& [id, count] : give) plan.to.items[id] += count;
+        for (const auto& [id, count] : receive) plan.from.items[id] += count;
         ++plan.from.revision; ++plan.to.revision;
         if (!validInventory(plan.from) || !validInventory(plan.to)) return {};
         return plan;

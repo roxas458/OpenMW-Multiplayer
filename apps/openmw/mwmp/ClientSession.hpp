@@ -131,6 +131,7 @@ namespace mwmp
         bool sendChat(std::string_view text);
         bool offerPlayerTrade(std::uint16_t slot, const std::string& give, std::uint32_t giveCount,
             const std::string& receive, std::uint32_t receiveCount);
+        bool offerPlayerTradeBasket(std::uint16_t slot, const InventoryItems& give, const InventoryItems& receive);
         bool respondPlayerTrade(TradeAction action);
         const std::optional<TradeNotice>& playerTradeNotice() const;
         const std::map<RemotePlayerId, PlayerIdentity>& roster() const;

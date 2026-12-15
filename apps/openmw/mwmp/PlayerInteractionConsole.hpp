@@ -16,27 +16,41 @@ namespace mwmp
 {
     // Native preflight only: ensure exact condition/charge/soul and unequipped
     // quantity. Does not remove, add, equip or reserve items.
-    inline bool nativeTradePreflight(const ClientSession& session, const std::string& give,
-        std::uint32_t count, const std::string& receive)
+    inline bool nativeTradeBasketPreflight(const ClientSession& session, const InventoryItems& give,
+        const InventoryItems& receive)
     {
         try
         {
-            if (!session.worldReplayReady() || session.pendingTransfer() || !count
+            if (!session.worldReplayReady() || session.pendingTransfer() || (give.empty() && receive.empty())
+                || give.size() > maxTradeStacksPerSide || receive.size() > maxTradeStacksPerSide
+                || !validInventory({1, give}) || !validInventory({1, receive})
                 || MWBase::Environment::get().getStateManager()->getState() != MWBase::StateManager::State_Running)
                 return false;
             const auto player = MWBase::Environment::get().getWorld()->getPlayerPtr();
-            if (player.isEmpty() || !player.isInCell() || !preflightNativeStack(give) || !preflightNativeStack(receive))
-                return false;
+            if (player.isEmpty() || !player.isInCell()) return false;
+            for (const auto& [id, count] : receive) if (!preflightNativeStack(id)) return false;
             const auto captured = captureInventory(player);
             if (!captured || *captured != session.acknowledgedInventory().items) return false;
             auto& store = player.getClass().getInventoryStore(player);
-            std::uint64_t available = 0;
-            for (const auto& item : store)
-                if (nativeStackKey(item) == give && !store.isEquipped(item) && item.getCellRef().getCount() > 0)
-                    available += static_cast<unsigned>(item.getCellRef().getCount());
-            return available >= count;
+            for (const auto& [id, count] : give)
+            {
+                if (!preflightNativeStack(id)) return false;
+                std::uint64_t available = 0;
+                for (const auto& item : store)
+                    if (nativeStackKey(item) == id && !store.isEquipped(item) && item.getCellRef().getCount() > 0)
+                        available += static_cast<unsigned>(item.getCellRef().getCount());
+                if (available < count) return false;
+            }
+            return true;
         }
         catch (const std::exception&) { return false; }
+    }
+
+    inline bool nativeTradePreflight(const ClientSession& session, const std::string& give,
+        std::uint32_t count, const std::string& receive)
+    {
+        return nativeTradeBasketPreflight(session, {{give,count}},
+            receive.empty() ? InventoryItems{} : InventoryItems{{receive,1}});
     }
 
     inline std::string describeTradeItem(const std::string& key)
@@ -49,6 +63,15 @@ namespace mwmp
         if (!item->soul.empty()) text += " [soul " + item->soul + "]";
         // Avoid interpreting mod-provided IDs as MyGUI text markup.
         for (auto& ch : text) if (ch == '#' || static_cast<unsigned char>(ch) < 32) ch = '?';
+        return text;
+    }
+
+    inline std::string describeTradeBasket(const InventoryItems& items)
+    {
+        if (items.empty()) return "Nothing (gift)";
+        std::string text;
+        for (const auto& [id, count] : items)
+            text += "\n" + std::to_string(count) + " x " + describeTradeItem(id);
         return text;
     }
 
@@ -79,6 +102,7 @@ namespace mwmp
             print("Follow journal entries with /mt questfollow <id> or stop with /mt questunfollow [id]");
             print("Quest actions: /mt questapply | /mt questfinish | /mt questrewards | /mt questauthority");
             print("Dialogue: /mt dialogues | /mt dialoguetopics | /mt dialoguechoices");
+            print("Basket/gift preview: /mt tradebasket <slot> <count> <id> ... / [<count> <id> ...]");
             print("Trade preview: /mt trade <slot> <giveCount> <giveId> <receiveCount> <receiveId> | /mt tradestatus | /mt tradeview | /mt tradeconfirm | /mt tradecancel");
         }
         else if (command == "/mt tradestatus")
@@ -92,9 +116,8 @@ namespace mwmp
                     : notice->action == TradeAction::Agreed ? "Agreed (preview only)"
                     : notice->action == TradeAction::Cancelled ? "Cancelled" : "Rejected";
                 const bool sender = session.isLocalPlayer(t.from);
-                print(std::string(state) + ": give " + std::to_string(sender ? t.giveCount : t.receiveCount)
-                    + " x " + (sender ? t.give : t.receive) + "; receive "
-                    + std::to_string(sender ? t.receiveCount : t.giveCount) + " x " + (sender ? t.receive : t.give));
+                print(std::string(state) + ": give " + describeTradeBasket(sender ? tradeGive(t) : tradeReceive(t))
+                    + "\nReceive: " + describeTradeBasket(sender ? tradeReceive(t) : tradeGive(t)));
                 print(std::string("Your confirmation: ") + ((sender ? notice->fromConfirmed : notice->toConfirmed) ? "yes" : "no")
                     + "; other player: " + ((sender ? notice->toConfirmed : notice->fromConfirmed) ? "yes" : "no"));
                 print("No items are moved. Use /mt tradeconfirm or /mt tradecancel.");
@@ -112,12 +135,27 @@ namespace mwmp
                     : notice->action == TradeAction::Agreed ? "Agreed (not transferred)"
                     : notice->action == TradeAction::Cancelled ? "Cancelled" : "Rejected";
                 const std::string message = std::string("[MT] Trade preview — ") + status
-                    + "\nGive: " + std::to_string(sender ? t.giveCount : t.receiveCount) + " x "
-                    + describeTradeItem(sender ? t.give : t.receive)
-                    + "\nReceive: " + std::to_string(sender ? t.receiveCount : t.giveCount) + " x "
-                    + describeTradeItem(sender ? t.receive : t.give)
-                    + "\nNo items are moved. Confirm or cancel using the console.";
-                ui.messageBox(message, MWGui::ShowInDialogueMode_Never);
+                    + "\nGive: " + describeTradeBasket(sender ? tradeGive(t) : tradeReceive(t))
+                    + "\nReceive: " + describeTradeBasket(sender ? tradeReceive(t) : tradeGive(t))
+                    + "\nPreview only: no items are moved.";
+                if (notice->action != TradeAction::Pending || ui.isInteractiveMessageBoxActive())
+                    ui.messageBox(message, MWGui::ShowInDialogueMode_Never);
+                else
+                {
+                    const auto terms = t;
+                    const auto generation = session.sessionGeneration();
+                    ui.interactiveMessageBox(message, {"Confirm", "Cancel offer", "Close"}, true, 2);
+                    const int button = ui.readPressedButton();
+                    const auto& current = session.playerTradeNotice();
+                    if (session.sessionGeneration() == generation && current && current->action == TradeAction::Pending
+                        && current->trade == terms)
+                    {
+                        if (button == 1) session.respondPlayerTrade(TradeAction::Cancel);
+                        if (button == 0 && nativeTradeBasketPreflight(session, sender ? tradeGive(terms) : tradeReceive(terms),
+                                sender ? tradeReceive(terms) : tradeGive(terms)))
+                            print(session.respondPlayerTrade(TradeAction::Confirm) ? "Confirmation sent." : "Confirmation refused.");
+                    }
+                }
             }
         }
         else if (command == "/mt tradeconfirm" || command == "/mt tradecancel")
@@ -128,14 +166,37 @@ namespace mwmp
             {
                 const auto& t = notice->trade;
                 const bool sender = session.isLocalPlayer(t.from);
-                if (!nativeTradePreflight(session, sender ? t.give : t.receive,
-                        sender ? t.giveCount : t.receiveCount, sender ? t.receive : t.give))
+                if (!nativeTradeBasketPreflight(session, sender ? tradeGive(t) : tradeReceive(t),
+                        sender ? tradeReceive(t) : tradeGive(t)))
                 {
                     print("Native inventory changed or item is equipped/unsupported. Unequip and synchronize before confirming.");
                     return true;
                 }
             }
             print(session.respondPlayerTrade(action) ? "Request sent. Check /mt tradestatus." : "No available proposal or request refused.");
+        }
+        else if (command.starts_with("/mt tradebasket "))
+        {
+            // Syntax: slot count id [count id...] / [count id...]
+            std::istringstream input(std::string(command.substr(16)));
+            unsigned slot{}; InventoryItems give, receive;
+            bool second = false, valid = static_cast<bool>(input >> slot) && slot <= 65535;
+            std::string token;
+            while (valid && input >> token)
+            {
+                if (token == "/" && !second) { second = true; continue; }
+                std::uint32_t count{}; std::string id;
+                const auto parsed = std::from_chars(token.data(), token.data()+token.size(), count);
+                if (parsed.ec != std::errc{} || parsed.ptr != token.data()+token.size() || !(input >> id))
+                { valid = false; break; }
+                auto& side = second ? receive : give;
+                if (!side.emplace(canonicalInventoryId(id), count).second || side.size() > maxTradeStacksPerSide)
+                    valid = false;
+            }
+            if (!valid || !second || give.empty() || !nativeTradeBasketPreflight(session,give,receive))
+                print("Usage: /mt tradebasket <slot> <count> <id> ... / [<count> <id> ...]");
+            else print(session.offerPlayerTradeBasket(static_cast<std::uint16_t>(slot), give, receive)
+                ? "Proposal sent (preview only)." : "Proposal refused.");
         }
         else if (command.starts_with("/mt trade "))
         {
