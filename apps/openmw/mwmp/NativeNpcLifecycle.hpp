@@ -85,8 +85,20 @@ namespace mwmp
                 }
                 else if (ptr.getRefData().getMtDynamicNpcId())
                 {
-                    remove(world, it->second);
-                    it = mReplicas.erase(it);
+                    // Revoke native AI immediately. Reuse the same frozen Ptr
+                    // only if the server explicitly offers this identity again
+                    // in the same cell. The next grant must restore fresh AI.
+                    ptr.getRefData().revokeMtDynamicNpc();
+                    const auto* archive = enabled ? session.dynamicNpcRecovery(cell) : nullptr;
+                    const auto* saved = archive && archive->complete ? findGeneratedNpc(*archive, it->first) : nullptr;
+                    if (saved && captureCell(*ptr.getCell()->getCell()) == cell
+                        && !saved->statistics.dead && canonicalCellId(saved->baseId) == canonicalCellId(it->second.base))
+                        ++it;
+                    else
+                    {
+                        remove(world, it->second);
+                        it = mReplicas.erase(it);
+                    }
                 }
                 else ++it;
             }
