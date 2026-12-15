@@ -982,7 +982,8 @@ void Networking::processDynamicNpcAdoption(RakNet::Packet* packet, RakNet::BitSt
     // Do not activate a follower with an unresolved or differently owned target.
     if (savedAi != aiStore.end() && savedAi->second.cell == request.cell)
     {
-        if (!dynamicAiTargetsOwned(savedAi->second, packet->guid, now)) return;
+        if (!executableDynamicAi(savedAi->second.packages)
+            || !dynamicAiTargetsOwned(savedAi->second, packet->guid, now)) return;
     }
     if (!dynamicNpcRegistry.reserveAdoption(packet->guid.g, request, offered->second, lease->second.value, now)) return;
     if (savedAi != aiStore.end() && savedAi->second.cell == request.cell)
