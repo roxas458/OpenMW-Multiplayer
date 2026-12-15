@@ -853,6 +853,61 @@ namespace mwmp
         auto orphanReceipt = receiptWorld;
         orphanReceipt.dynamicInventories.erase(*exteriorId);
         requireWorldStorageTest(!encodePersistentWorld(orphanReceipt, identity, bytes));
+        // RC4.9: Activate remains an archived intent, never a recovery grant.
+        DynamicAiPackage activateAi;
+        activateAi.kind = DynamicAiKind::ActivateIntent;
+        activateAi.targetBase = "fixture-door";
+        auto activateCheckpoint = aiCheckpoint;
+        activateCheckpoint.packages = {wanderAi, activateAi, travelAi};
+        requireWorldStorageTest(validDynamicAiCheckpoint(activateCheckpoint)
+            && !executableDynamicAi(activateCheckpoint.packages));
+        RakNet::BitStream blockedActivation;
+        requireWorldStorageTest(!writeDynamicAi(blockedActivation, server, {activateCheckpoint, 7, 11, 900}, true));
+        auto activationWorld = receiptWorld;
+        activationWorld.dynamicAi.insert_or_assign(*exteriorId, activateCheckpoint);
+        requireWorldStorageTest(validUnifiedDynamicArchive(activationWorld)
+            && encodePersistentWorld(activationWorld, identity, bytes)
+            && decodePersistentWorld(bytes, identity, loaded) == Status::Valid
+            && loaded.dynamicAi.at(*exteriorId) == activateCheckpoint);
+        bytes[worldStorageMagic.size()] = 19;
+        bytes.resize(bytes.size() - 4);
+        storageU32(bytes, worldStorageChecksum(bytes, bytes.size()));
+        requireWorldStorageTest(decodePersistentWorld(bytes, identity, loaded) == Status::Invalid);
+        requireWorldStorageTest(encodePersistentWorld(receiptWorld, identity, bytes));
+        bytes[worldStorageMagic.size()] = 19;
+        bytes.resize(bytes.size() - 4);
+        storageU32(bytes, worldStorageChecksum(bytes, bytes.size()));
+        requireWorldStorageTest(decodePersistentWorld(bytes, identity, loaded) == Status::Valid
+            && loaded.dynamicRecoveryReceipts.at(*exteriorId) == recoveryReceipt);
+        auto wrongActorKeyWorld = receiptWorld;
+        auto& wrongActorRecord = wrongActorKeyWorld.dynamicNpcs.at(*exteriorId);
+        ++wrongActorRecord.sequence;
+        requireWorldStorageTest(!validUnifiedDynamicArchive(wrongActorKeyWorld));
+        // Pure exchange planning conserves total stack counts and refuses
+        // stale revisions, equipped copies and insufficient quantities.
+        auto exchangeNpc = receiptResult;
+        exchangeNpc.contents.items.clear();
+        exchangeNpc.contents.items.emplace("gold_001", 8u);
+        exchangeNpc.equipment.fill({});
+        exchangeNpc.equipmentKnown = true;
+        PlayerInventory exchangePlayer{3, {{"gold_001", 2}}};
+        DynamicInventoryExchange exchange{*exteriorId, 3, exchangeNpc, "gold_001", 3, true};
+        const auto exchangePlan = planDynamicInventoryExchange(exchange, exchangeNpc, exchangePlayer);
+        requireWorldStorageTest(exchangePlan && exchangePlan->npc.contents.items.at("gold_001") == 5
+            && exchangePlan->player.items.at("gold_001") == 5 && exchangePlan->player.revision == 4);
+        exchange.takeFromNpc = false;
+        exchange.count = 2;
+        const auto depositPlan = planDynamicInventoryExchange(exchange, exchangeNpc, exchangePlayer);
+        requireWorldStorageTest(depositPlan && depositPlan->npc.contents.items.at("gold_001") == 10
+            && !depositPlan->player.items.contains("gold_001"));
+        ++exchange.playerRevision;
+        requireWorldStorageTest(!planDynamicInventoryExchange(exchange, exchangeNpc, exchangePlayer));
+        exchange.playerRevision = 3;
+        exchange.takeFromNpc = true;
+        exchange.count = 8;
+        exchangeNpc.equipment[0] = "gold_001";
+        exchange.expectedNpc = exchangeNpc;
+        requireWorldStorageTest(!planDynamicInventoryExchange(exchange, exchangeNpc, exchangePlayer));
         auto crowdedWorld = state;
         auto crowdedBatch = seed;
         crowdedBatch.actors.clear();
