@@ -73,3 +73,7 @@ add_executable(mt-client-profile-lock-test profile_lock_test.cpp)
 target_compile_features(mt-client-profile-lock-test PRIVATE cxx_std_20)
 target_include_directories(mt-client-profile-lock-test PRIVATE "${MT_ROOT}")
 add_test(NAME mt-client-profile-lock-test COMMAND mt-client-profile-lock-test)
+
+add_executable(mt-player-trade-test player_trade_test.cpp)
+target_link_libraries(mt-player-trade-test PRIVATE morrowind-together-transport)
+add_test(NAME mt-player-trade-test COMMAND mt-player-trade-test)

@@ -8,6 +8,7 @@
 #include <vector>
 #include <components/openmw-mp/PlayerSnapshot.hpp>
 #include <components/openmw-mp/PlayerInventory.hpp>
+#include <components/openmw-mp/PlayerTrade.hpp>
 #include <components/openmw-mp/PlayerJournal.hpp>
 #include <components/openmw-mp/QuestAuthority.hpp>
 #include <components/openmw-mp/WorldSync.hpp>
@@ -128,6 +129,10 @@ namespace mwmp
         void setNpcBindingSummary(const NpcBindingSummary& summary);
         const NpcBindingSummary& npcBindingSummary() const;
         bool sendChat(std::string_view text);
+        bool offerPlayerTrade(std::uint16_t slot, const std::string& give, std::uint32_t giveCount,
+            const std::string& receive, std::uint32_t receiveCount);
+        bool respondPlayerTrade(TradeAction action);
+        const std::optional<TradeNotice>& playerTradeNotice() const;
         const std::map<RemotePlayerId, PlayerIdentity>& roster() const;
         std::vector<InteractionEvent> takeInteractionEvents();
         bool setMuted(std::uint16_t slot, bool muted);

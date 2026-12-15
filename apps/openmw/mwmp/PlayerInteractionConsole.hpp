@@ -8,6 +8,7 @@
 #include <charconv>
 #include <algorithm>
 #include <string_view>
+#include <sstream>
 
 namespace mwmp
 {
@@ -38,6 +39,43 @@ namespace mwmp
             print("Follow journal entries with /mt questfollow <id> or stop with /mt questunfollow [id]");
             print("Quest actions: /mt questapply | /mt questfinish | /mt questrewards | /mt questauthority");
             print("Dialogue: /mt dialogues | /mt dialoguetopics | /mt dialoguechoices");
+            print("Trade preview: /mt trade <slot> <giveCount> <giveId> <receiveCount> <receiveId> | /mt tradestatus | /mt tradeconfirm | /mt tradecancel");
+        }
+        else if (command == "/mt tradestatus")
+        {
+            const auto& notice = session.playerTradeNotice();
+            if (!notice) print("No trade proposal received. This version supports negotiation only.");
+            else
+            {
+                const auto& t = notice->trade;
+                const auto state = notice->action == TradeAction::Pending ? "Pending"
+                    : notice->action == TradeAction::Agreed ? "Agreed (preview only)"
+                    : notice->action == TradeAction::Cancelled ? "Cancelled" : "Rejected";
+                const bool sender = session.isLocalPlayer(t.from);
+                print(std::string(state) + ": give " + std::to_string(sender ? t.giveCount : t.receiveCount)
+                    + " x " + (sender ? t.give : t.receive) + "; receive "
+                    + std::to_string(sender ? t.receiveCount : t.giveCount) + " x " + (sender ? t.receive : t.give));
+                print(std::string("Your confirmation: ") + ((sender ? notice->fromConfirmed : notice->toConfirmed) ? "yes" : "no")
+                    + "; other player: " + ((sender ? notice->toConfirmed : notice->fromConfirmed) ? "yes" : "no"));
+                print("No items are moved. Use /mt tradeconfirm or /mt tradecancel.");
+            }
+        }
+        else if (command == "/mt tradeconfirm" || command == "/mt tradecancel")
+        {
+            const auto action = command == "/mt tradeconfirm" ? TradeAction::Confirm : TradeAction::Cancel;
+            print(session.respondPlayerTrade(action) ? "Request sent. Check /mt tradestatus." : "No available proposal or request refused.");
+        }
+        else if (command.starts_with("/mt trade "))
+        {
+            std::istringstream input(std::string(command.substr(10)));
+            unsigned slot{}, giveCount{}, receiveCount{};
+            std::string give, receive, extra;
+            if (!(input >> slot >> giveCount >> give >> receiveCount >> receive) || (input >> extra)
+                || !slot || slot > 65535)
+                print("Usage: /mt trade <slot> <giveCount> <giveId> <receiveCount> <receiveId> (IDs without spaces)");
+            else print(session.offerPlayerTrade(static_cast<std::uint16_t>(slot), canonicalInventoryId(give), giveCount,
+                canonicalInventoryId(receive), receiveCount)
+                    ? "Proposal sent. Check /mt tradestatus; no items are moved." : "Proposal refused. Check proximity and inventory revisions.");
         }
         else if (command == "/mt disconnect")
         {
