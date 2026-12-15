@@ -22,6 +22,7 @@
 #include <csignal>
 
 #include "Networking.hpp"
+#include <components/openmw-mp/TradeAgreementJournal.hpp>
 #include <components/openmw-mp/RuntimeBudget.hpp>
 #include <components/openmw-mp/Packets/Object/ObjectAuthority.hpp>
 #include "MasterClient.hpp"
@@ -841,8 +842,21 @@ void Networking::processPlayerTrade(RakNet::Packet* packet)
     auto result = request.action == TradeAction::Offer
         ? playerTrades.offer(claimed.g, request.trade, now, check)
         : playerTrades.respond(claimed.g, request.trade, request.action, now, check);
+    if (result && result->action == TradeAction::Agreed && !worldStoragePath.empty())
+    {
+        const auto from = previewInventories.find(RakNet::RakNetGUID(result->trade.from));
+        const auto to = previewInventories.find(RakNet::RakNetGUID(result->trade.to));
+        if (from == previewInventories.end() || to == previewInventories.end()
+            || !recordTradeAgreement(worldStoragePath, worldStorageIdentity, *result, from->second.value, to->second.value))
+        {
+            result->action = TradeAction::Cancelled;
+            LOG_MESSAGE_SIMPLE(TimedLog::LOG_WARN, "MT_TRADE_AGREEMENT_JOURNAL_FAILED");
+        }
+        else LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "MT_TRADE_AGREEMENT_RECORDED_NO_SETTLEMENT");
+    }
     if (result) sendTradeNotice(*result);
-    // Agreement is advisory. No inventory update, receipt, debit or credit.
+    // Agreement is advisory. Never resume live proposals from disk and never
+    // mutate either inventory on the strength of an agreement record.
 }
 
 void Networking::processPreviewInventory(RakNet::Packet* packet)
