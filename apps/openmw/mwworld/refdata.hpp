@@ -106,6 +106,12 @@ namespace MWWorld
         {
             return isMtDynamicNpcPublishing() && mMtDynamicNpcAuthority;
         }
+        void revokeMtDynamicNpc()
+        {
+            mMtDynamicNpcId = 0;
+            mMtDynamicNpcAuthority = false;
+            mMtDynamicNpcExpires = {};
+        }
         void renewMtDynamicNpc(std::uint32_t id, bool authority)
         {
             mMtDynamicNpcId = id;
