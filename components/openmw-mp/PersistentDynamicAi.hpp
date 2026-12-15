@@ -188,7 +188,8 @@ namespace mwmp
         {
             DynamicAiPackage p;
             std::uint8_t kind{}, repeat{}, initial{};
-            if (!in.Read(kind) || kind > (allowActivate ? 5 : (allowTargets ? (disk ? 3 : 4) : 1))
+            if (!in.Read(kind) || kind > 5
+                || (kind == 5 && !allowActivate) || (kind >= 2 && kind <= 4 && !allowTargets)
                 || (disk && kind == static_cast<std::uint8_t>(DynamicAiKind::FollowPlayer)) || !in.Read(repeat) || repeat > 1
                 || !in.Read(initial) || initial > 1) return false;
             p.kind = static_cast<DynamicAiKind>(kind); p.repeat = repeat != 0; p.initialPosition = initial != 0;
