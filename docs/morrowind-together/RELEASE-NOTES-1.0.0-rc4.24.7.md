@@ -21,3 +21,10 @@ Source candidate. Manual-only build. No compilation or executed regression tests
 3. Two matching clients: F6 language overrides (including reopening and relaunch), Cyrillic HUD and long reply history, leave/rejoin and disconnect.
 4. Open ordinary barrels and chests; transfer simultaneously, save, change cell owner, restart server and verify item counts and quest rewards. Keep both client logs and server log.
 5. Verify native campaign, Tribunal and Bloodmoon separately before any stable release.
+
+## Build-request audit
+- Require complete journal history before displaying an unfinished quest as a recent goal. Add a partial-history regression.
+- Require fresh local lease grants as well as a matching live/archive snapshot before local shared-container or static pickup access. Preserve existing server authority checks.
+- Exclude active static followers from restart seed observations instead of stripping their follower flag, and mark the resulting roster incomplete. Add a mixed-resident/follower test. Native saves still own follower AI.
+- Display current observed reply text on the conversation page with wrapped lines; verify world replay and freshness before adding incoming replies to party history.
+- Explicit RC4.24.7 Windows build requested through a dedicated request file; normal source changes remain excluded. All build and runtime gates retained. Results pending.

@@ -97,15 +97,16 @@ namespace mwmp
         bool complete = observed.complete;
         for (auto actor : observed.actors)
         {
-            if (actor.contentFile < 0 || !actor.statistics.present)
+            // A live follower belongs to its native character's save. Do not
+            // turn it into an ordinary static restart seed by stripping its AI flag.
+            if (actor.contentFile < 0 || !actor.statistics.present || actor.companion || actor.summoned)
             { complete = false; continue; }
             actor.targetPlayer = 0;
             actor.combat = {};
             actor.motion = MotionGroup::Idle;
             actor.motionSpeed = 1.f;
             actor.grounded = false;
-            actor.companion = false; // only the native save owns follower AI
-            actors.emplace(Key{actor.contentFile, actor.reference}, std::move(actor));
+             actors.emplace(Key{actor.contentFile, actor.reference}, std::move(actor));
         }
         if (old != cells.end())
         {

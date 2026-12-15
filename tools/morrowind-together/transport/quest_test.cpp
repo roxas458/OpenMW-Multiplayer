@@ -214,6 +214,9 @@ int main()
     auto partialGoal = b;
     partialGoal.complete = false;
     check(!latestUnfinishedPartyQuest(partialGoal));
+    auto partialHistory = b;
+    partialHistory.historyComplete = false;
+    check(!latestUnfinishedPartyQuest(partialHistory));
     auto staleGoal = b;
     staleGoal.quests.at(id).index++;
     check(!latestUnfinishedPartyQuest(staleGoal));

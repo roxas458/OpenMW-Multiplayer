@@ -1,7 +1,11 @@
 name: OpenMW Multiplayer - 1.0.0-rc4.24.7 Windows multiplayer validation
 on:
   workflow_dispatch:
-  # Manual validation only. Source commits must not start a build or publish a release.
+  push:
+    branches: [main]
+    paths:
+      - 'tools/morrowind-together/validation/rc4.24.7.request'
+  # Explicit build request only; ordinary source commits do not trigger this workflow.
 permissions:
   contents: read
 concurrency:

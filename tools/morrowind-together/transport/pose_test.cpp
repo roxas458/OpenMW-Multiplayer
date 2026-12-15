@@ -5,6 +5,7 @@
 #include <components/openmw-mp/RemoteActorDirectory.hpp>
 #include <components/openmw-mp/NpcLifecycle.hpp>
 #include <components/openmw-mp/PersistentDynamicNpcs.hpp>
+#include <components/openmw-mp/PersistentNpcs.hpp>
 #include <iostream>
 
 int main()
@@ -74,6 +75,18 @@ int main()
         || !followerWire.Read(id) || id != ID_MT_NPC_SNAPSHOT || !followerWire.Read(sender)
         || !readNpcBatch(followerWire, decodedFollowers) || decodedFollowers.actors != followers.actors) return 15;
     if (!durableGeneratedNpc(companion) || durableGeneratedNpc(summon)) return 16;
+    auto staticFollower = companion;
+    staticFollower.contentFile = 2;
+    auto staticResident = staticFollower;
+    staticResident.reference = 25;
+    staticResident.baseId = "mod-resident";
+    staticResident.companion = false;
+    PersistentNpcCells staticArchive;
+    const NpcBatch mixed{1, cell, {staticFollower, staticResident}, true};
+    if (!validNpcBatch(mixed) || !observePersistentNpcs(staticArchive, mixed)
+        || staticArchive.at(cell).complete || staticArchive.at(cell).actors.size() != 1
+        || staticArchive.at(cell).actors.front().reference != staticResident.reference
+        || !recoverableNpcCells(staticArchive).empty()) return 22;
     auto invalidSummon = summon;
     invalidSummon.contentFile = 2;
     if (validNpcState(invalidSummon)) return 17;

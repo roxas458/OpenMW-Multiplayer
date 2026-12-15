@@ -196,7 +196,7 @@ namespace mwmp
                         if (!session.isDialogueFresh(id) || found == session.remoteDialogues().end() || !found->second.values.active)
                         { text += coopText("\nNo confirmed active conversation.", "\nНет подтверждённого разговора."); break; }
                         const auto& d = found->second.values;
-                        text += "\n" + std::string(coopText("NPC: ", "NPC: ")) + d.baseId;
+                        text += "\n" + std::string(coopText("NPC: ", "NPC: ")) + (d.preview.actor.empty() ? d.baseId : d.preview.actor);
                         text += "\n" + cellLabel(d.cell);
                         if (!d.topicId.empty()) text += "\n" + std::string(coopText("Topic: ", "Тема: ")) + d.topicId;
                         if (d.choices.awaiting)
@@ -205,7 +205,10 @@ namespace mwmp
                             text += " (" + std::to_string(d.choices.offered.size()) + ")";
                             if (!d.choices.complete) text += coopText(" [partial]", " [частично]");
                         }
-                        if (d.choices.selection) text += "\n" + std::string(coopText("Last choice ID: ", "ID последнего ответа: ")) + std::to_string(d.choices.selected);
+                        if (!d.preview.choice.empty())
+                            text += "\n" + wrapDialogueHistory(std::string(coopText("Choice: ", "Выбор: ")) + d.preview.choice);
+                        else if (d.choices.selection) text += "\n" + std::string(coopText("Last choice ID: ", "ID последнего ответа: ")) + std::to_string(d.choices.selected);
+                        if (!d.preview.response.empty()) text += "\n" + wrapDialogueHistory(d.preview.response);
                         text += coopText("\nOnly the speaking player controls the conversation.", "\nРазговором управляет только собеседник NPC.");
                     }
                     else

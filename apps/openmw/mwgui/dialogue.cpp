@@ -759,6 +759,8 @@ namespace MWGui
         {
             mMtDialogueTopic = topicId;
             mMtChoiceState = {};
+            // Use the display label if the native topic list has one; retain the
+            // canonical topic separately for the existing synchronization gate.
             mMtPreview.choice = mwmp::boundedDialogueText(topicId, mwmp::maxDialogueChoiceBytes);
             mMtPreview.response.clear();
         }

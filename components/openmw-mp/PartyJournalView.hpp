@@ -39,7 +39,7 @@ namespace mwmp
     // an inferred map destination. Partial snapshots never manufacture a goal.
     inline std::optional<JournalRecord> latestUnfinishedPartyQuest(const JournalValues& journal)
     {
-        if (!validJournal({1, journal}) || !journal.complete) return {};
+        if (!validJournal({1, journal}) || !journal.complete || !journal.historyComplete) return {};
         for (auto it = journal.history.rbegin(); it != journal.history.rend(); ++it)
         {
             const auto q = journal.quests.find(it->quest);

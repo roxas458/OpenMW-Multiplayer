@@ -17,7 +17,8 @@ namespace mwmp
             if (!options.dialogue || session.isLocalPlayer(id) || !session.isDialogueFresh(id)) continue;
             const auto person = session.roster().find(id);
             const auto dialogue = session.remoteDialogues().find(id);
-            if (person == session.roster().end() || dialogue == session.remoteDialogues().end()) continue;
+            if (person == session.roster().end() || dialogue == session.remoteDialogues().end()
+                || !dialogue->second.values.active) continue;
             const auto& preview = dialogue->second.values.preview;
             if (preview.actor.empty() && preview.choice.empty() && preview.response.empty()) continue;
             if (shown++) text += "\n\n";

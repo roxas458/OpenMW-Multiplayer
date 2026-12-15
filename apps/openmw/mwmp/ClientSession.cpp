@@ -1469,7 +1469,8 @@ const mwmp::ObjectState* mwmp::ClientSession::sharedContainer(const PlayerCell& 
     if (!saved) return nullptr;
     for (const auto& [owner, batch] : mImpl->objects)
     {
-        if (owner.second != cell || !isObjectSnapshotFresh(owner)) continue;
+        if (owner.second != cell || !isObjectSnapshotFresh(owner)
+            || (isLocalPlayer(owner.first) && !hasLocalObjectAuthority(cell))) continue;
         if (const auto* live = matchingSharedContainer(batch, *progress->second.archive, key, base))
             return live;
     }
@@ -1487,7 +1488,8 @@ const mwmp::ObjectState* mwmp::ClientSession::sharedGroundStack(const PlayerCell
     if (key.first == sharedDropFile) return saved;
     for (const auto& [owner, batch] : mImpl->objects)
     {
-        if (owner.second != cell || !isObjectSnapshotFresh(owner)) continue;
+        if (owner.second != cell || !isObjectSnapshotFresh(owner)
+            || (isLocalPlayer(owner.first) && !hasLocalObjectAuthority(cell))) continue;
         if (const auto* live = matchingSharedGroundStack(batch, *progress->second.archive, key, base))
             return live;
     }
@@ -2157,7 +2159,8 @@ bool mwmp::ClientSession::poll()
                 if (old == mImpl->dialogues.end() || old->second.revision < value.revision)
                 {
                     const auto person = mImpl->roster.find(guid.g);
-                    const bool allowed = partyReady() && mImpl->party.id && mImpl->party.members.contains(guid.g)
+                    const bool allowed = partyReady() && worldReplayReady() && mImpl->party.id
+                        && mImpl->party.members.contains(guid.g) && isRemotePlayerFresh(guid.g)
                         && person != mImpl->roster.end();
                     if (!allowed) value.values.preview = {};
                     mImpl->partyDialogueHistory.observe(guid.g, allowed ? person->second.name : std::string{}, value.values, allowed);
