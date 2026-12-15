@@ -876,7 +876,7 @@ const std::map<mwmp::NpcOwnerCell, mwmp::NpcBatch>& mwmp::ClientSession::npcSnap
 
 std::optional<std::uint32_t> mwmp::ClientSession::persistentNpcId(const PlayerCell& cell, std::uint32_t localReference) const
 {
-    if (!worldReplayReady() || !hasLocalNpcAuthority(cell)) return std::nullopt;
+    if (!worldReplayReady() || !npcCellInScope(mImpl->publishedCell, cell) || !hasLocalNpcAuthority(cell)) return std::nullopt;
     const auto mapped = mImpl->dynamicNpcBindings.find(cell);
     const auto echoed = mImpl->npcs.find({localPlayerId(), cell});
     if (mapped == mImpl->dynamicNpcBindings.end() || echoed == mImpl->npcs.end()
