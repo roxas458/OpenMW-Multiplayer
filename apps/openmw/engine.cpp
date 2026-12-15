@@ -2189,8 +2189,8 @@ void OMW::Engine::go()
                                             if (saved.valid() && saved != confirmed) return;
                                             ptr.getRefData().setMtPersistentNpcIdentity(confirmed);
                                         }
-                                        if (!ptr.getClass().getScript(ptr).empty() || ptr.getRefData().getLuaScripts()) return;
                                         mMtSession->publishDynamicNpcAi(cell, actor, mwmp::captureDynamicAi(ptr, *mMtSession));
+                                        if (!ptr.getClass().getScript(ptr).empty() || ptr.getRefData().getLuaScripts()) return;
                                         if (const auto evidence = mwmp::captureNpcInventoryEvidence(ptr, cell, actor, true))
                                         {
                                             // Restoration only for managed generated replicas. Do not
@@ -2198,7 +2198,10 @@ void OMW::Engine::go()
                                             if (ptr.getRefData().hasMtDynamicNpcAuthority())
                                                 if (const auto offer = mMtSession->takeDynamicNpcInventoryRecovery(*evidence))
                                                 {
-                                                    const bool restored = mwmp::applyNativeNpcInventoryRecovery(ptr, cell, actor, *offer, true);
+                                                    bool restored = false;
+                                                    try { restored = mwmp::applyNativeNpcInventoryRecovery(ptr, cell, actor, *offer, true); }
+                                                    catch (...) { mMtSession->finishDynamicNpcInventoryRecovery(*evidence, false); throw; }
+                                                    mMtSession->finishDynamicNpcInventoryRecovery(*evidence, restored);
                                                     Log(restored ? Debug::Info : Debug::Warning)
                                                         << "MT_DYNAMIC_NPC_INVENTORY_RESTORE " << *id << " " << restored;
                                                 }
