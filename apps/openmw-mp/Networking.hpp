@@ -120,6 +120,7 @@ namespace  mwmp
         // First evidence from each new native binding must match the checkpoint.
         std::map<std::uint32_t, std::pair<RemotePlayerId, std::uint32_t>> dynamicInventoryConfirmed;
         std::map<RakNet::RakNetGUID, std::uint32_t> dynamicInventoryWatermarks;
+        std::map<RakNet::RakNetGUID, std::chrono::steady_clock::time_point> dynamicQuoteReceived;
         std::map<std::uint32_t, std::pair<RemotePlayerId, DynamicNpcInventoryOffer>> dynamicInventoryPending;
         std::map<RakNet::RakNetGUID, NpcBatch> sentDynamicNpcRecovery;
         std::map<RakNet::RakNetGUID, std::uint32_t> dynamicNpcVisits;
