@@ -1401,7 +1401,8 @@ void OMW::Engine::go()
             if (mtSaveFence.blocked())
                 throw std::runtime_error("Recovered character checkpoint was not saved");
             Log(Debug::Info) << "MT_STARTUP_RECOVERY_COMPLETE";
-            mWindowManager->messageBox("[MT] Inventory transaction recovered and saved in a new slot.");
+            mWindowManager->messageBox(mwmp::coopText("[MT] Inventory transaction recovered and saved in a new slot.",
+                "[MT] Операция с инвентарём восстановлена и записана в новое сохранение."));
             mtLoadedGame = mStateManager->gameGeneration();
         }
         catch (const std::exception& ex)
@@ -1416,11 +1417,23 @@ void OMW::Engine::go()
             mStateManager->discardMtRecoveryWorld();
             mWindowManager->pushGuiMode(MWGui::GM_MainMenu);
             Log(Debug::Error) << "MT_STARTUP_RECOVERY_REVIEW " << ex.what();
-            mWindowManager->interactiveMessageBox(std::string("[MT] Recovery needs review: ") + ex.what()
-                + ". See the recorded save path in openmw.log (MT_STARTUP_RECOVERY_BASE). "
-                  "Keep the original saves and mt-uncheckpointed-transfers.log. "
-                  "Restore the exact save and reconnect to the original server. "
-                  "Multiplayer is disabled for this launch.",
+            const bool missingSave = dynamic_cast<const mwmp::MissingStartupRecoverySave*>(&ex) != nullptr;
+            if (missingSave)
+                Log(Debug::Info) << "MT_STARTUP_RECOVERY_SOURCE_MISSING";
+            const std::string reason = missingSave
+                ? mwmp::coopText("[MT] The original character save is missing.",
+                    "[MT] Исходное сохранение персонажа отсутствует.")
+                : mwmp::coopText("[MT] Recovery needs review. See openmw.log for the exact reason.",
+                    "[MT] Требуется проверка восстановления. Точная причина указана в openmw.log.");
+            mWindowManager->interactiveMessageBox(reason + mwmp::coopText(
+                "\nKeep the original saves and recovery journal. Restore the exact save and reconnect to the original server to continue the old campaign. "
+                "To start over, close the game and use Multiplayer > Start fresh local campaign in the launcher. "
+                "This creates a separate client profile and world; the old transaction is not cleared or replayed. "
+                "Multiplayer for the old profile remains disabled for this launch.",
+                "\nСохраните исходные файлы и журнал восстановления. Чтобы продолжить старую кампанию, восстановите точное сохранение и подключитесь к прежнему серверу. "
+                "Для новой игры закройте игру и выберите «Начать новую локальную кампанию» в меню кооператива лаунчера. "
+                "Будут созданы отдельный профиль и мир; старая операция не будет удалена или повторена. "
+                "Мультиплеер старого профиля отключён до следующего запуска."),
                 {"#{Interface:OK}"});
         }
     }

@@ -119,7 +119,8 @@ Launcher::MainDialog::MainDialog(const Files::ConfigurationManager& configuratio
                 Multiplayer::mtTr("Some configured files are missing or differ from the selected load order. Check Data Files before hosting or joining."));
             return;
         }
-        if (Multiplayer::showDialog(this, paths, false, mLauncherSettings.getCurrentContentListName()))
+        if (Multiplayer::showDialog(this, paths, false, mLauncherSettings.getCurrentContentListName(), {},
+                Files::pathToQString(mCfgMgr.getUserDataPath())))
             enableDataPage();
     });
     buttonBox->button(QDialogButtonBox::Ok)->setText(Multiplayer::mtTr("Play offline"));

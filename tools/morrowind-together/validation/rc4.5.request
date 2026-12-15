@@ -28,3 +28,5 @@ RC4.24.0 explicit Windows validation: source baseline c0bc12fbbe40953fdb20591614
 RC4.24.0 retry 1: fix C1083 in PartyProfile.hpp (Boost.UUID headers are absent from the pinned Windows dependency set). Use standard-library random_device with UUID v4 formatting and preserve existing credentials. Transport suite passed in run 49498793227; rebuild without skipping any validation steps.
 
 RC4.24.0 retry 2: run 49501284574 compiled server, game and launcher, passed all ten transport tests and server smoke test; restart probe exited 89. The recovered quest fixture has a durable stage-20 reward, even when replacement owner reports no rewards. Assert rewardObserved remains true after exact-path handoff, retain stale-path rejection and archive reward/receipt checks, print recovery conditions and logs on failure. No runtime safeguards removed.
+
+RC4.24.1 explicit Windows validation: distinguish missing recovery saves without clearing the old fence; verify fresh isolated local campaign and journal archive, localized warnings, launcher binding, transport, world restart and upstream regression suites. Preserve protocol 77 / MTW v24. Package only on success.

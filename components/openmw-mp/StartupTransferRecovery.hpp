@@ -62,6 +62,23 @@ namespace mwmp
         return std::pair{size, hash};
     }
 
+    // A missing source is distinct from an inaccessible or mismatched save.
+    // It is a UI diagnosis only: the original fence must remain blocked.
+    class MissingStartupRecoverySave : public std::runtime_error
+    {
+    public:
+        using std::runtime_error::runtime_error;
+    };
+
+    inline bool definitelyMissingRecoveryPath(const std::filesystem::path& path)
+    {
+        std::error_code ec;
+        const auto status = std::filesystem::symlink_status(path, ec);
+        return (status.type() == std::filesystem::file_type::not_found
+                && (!ec || ec == std::errc::no_such_file_or_directory))
+            || (status.type() == std::filesystem::file_type::none && ec == std::errc::no_such_file_or_directory);
+    }
+
     // Resolve only the recorded native save or its exact verified sibling backup.
     // The fingerprint is the existing local integrity check, not authentication.
     // Never use the newest save as a substitute and never overwrite a file.
@@ -74,12 +91,25 @@ namespace mwmp
         if (!recorded.is_absolute() || recorded.extension() != ".omwsave")
             throw std::runtime_error("Recovery journal has no valid original save path");
         std::error_code ec;
+        // Classify definite absence only for a path lexically contained in this
+        // profile. The canonical containment and fingerprint checks below remain
+        // mandatory for any actual recovery.
+        const auto lexical = recorded.lexically_normal().lexically_relative(saves.lexically_normal());
+        const bool inside = !lexical.empty() && !lexical.is_absolute() && *lexical.begin() != "..";
         const auto root = fs::canonical(saves, ec);
         if (ec || !fs::is_directory(root))
+        {
+            if (inside && definitelyMissingRecoveryPath(saves))
+                throw MissingStartupRecoverySave("Original saves directory is missing");
             throw std::runtime_error("Save directory is missing or inaccessible. Restore it from your backup");
+        }
         const auto parent = fs::canonical(recorded.parent_path(), ec);
         if (ec || !fs::is_directory(parent))
+        {
+            if (inside && definitelyMissingRecoveryPath(recorded.parent_path()))
+                throw MissingStartupRecoverySave("Original character directory is missing");
             throw std::runtime_error("Original character directory is missing or inaccessible. Restore it from your backup");
+        }
         const auto base = parent / recorded.filename();
         const auto relative = base.lexically_relative(root);
         if (relative.empty() || relative.is_absolute() || *relative.begin() == "..")
@@ -114,11 +144,13 @@ namespace mwmp
             return base;
         }
         if (!fingerprint)
-            throw std::runtime_error("Original save is missing and this journal has no fingerprint. Restore the original save manually");
+            throw MissingStartupRecoverySave("Original save is missing and this journal has no fingerprint. Restore the original save manually");
         auto backup = base;
         backup += ".bak";
         ec.clear();
         const auto backupStatus = fs::symlink_status(backup, ec);
+        if (definitelyMissingRecoveryPath(backup))
+            throw MissingStartupRecoverySave("Original save and its sibling backup are missing");
         if (ec || !fs::is_regular_file(backupStatus) || recoverySaveFingerprint(backup) != fingerprint)
             throw std::runtime_error("Original save is missing and no matching .bak was found. Restore the exact recorded save from a backup");
         // Copy, never rename the backup or overwrite a newly created original.

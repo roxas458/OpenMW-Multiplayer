@@ -107,6 +107,12 @@ namespace Launcher::Multiplayer
         bool active() const { return process.state() != QProcess::NotRunning; }
         bool isReady() const { return active() && ready && !stopping; }
         bool isStopping() const { return stopping; }
+        QString worldIdentity() const
+        {
+            const auto args = process.arguments();
+            const auto index = args.indexOf("--world-save-id");
+            return index < 0 ? QString{} : args.value(index + 1);
+        }
         QString address() const { return hostAddress; }
         int port() const { return hostPort; }
         QString players() const { return playerCount; }

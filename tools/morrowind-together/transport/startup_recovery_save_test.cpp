@@ -61,6 +61,26 @@ try
     refused([&]{ mwmp::resolveStartupRecoverySave(root, base, fp); });
     refused([&]{ mwmp::resolveStartupRecoverySave(root, dir/"outside.omwsave", fp); });
     refused([&]{ mwmp::resolveStartupRecoverySave(root, root/"missing"/"Quicksave.omwsave", fp); });
+    // A manually deleted character must be diagnosed, not silently unblocked.
+    const auto journal = dir / "mt-uncheckpointed-transfers.log";
+    write(journal, "unresolved transaction");
+    const mwmp::ClientSaveFence originalFence(journal);
+    const auto journalFingerprint = mwmp::recoverySaveFingerprint(journal);
+    check(journalFingerprint.has_value() && originalFence.blocked());
+    bool missingCharacter = false;
+    try { mwmp::resolveStartupRecoverySave(root, root/"deleted"/"Quicksave.omwsave", fp); }
+    catch (const mwmp::MissingStartupRecoverySave&) { missingCharacter = true; }
+    check(missingCharacter && originalFence.blocked()
+        && mwmp::recoverySaveFingerprint(journal) == journalFingerprint);
+    bool missingSave = false;
+    try { mwmp::resolveStartupRecoverySave(root, base, std::nullopt); }
+    catch (const mwmp::MissingStartupRecoverySave&) { missingSave = true; }
+    check(missingSave && originalFence.blocked());
+    const auto freshRoot = dir / "fresh";
+    fs::create_directories(freshRoot/"saves");
+    const mwmp::ClientSaveFence freshFence(freshRoot/"mt-uncheckpointed-transfers.log");
+    check(!freshFence.blocked() && originalFence.blocked()
+        && mwmp::recoverySaveFingerprint(journal) == journalFingerprint);
     // Symlink privileges differ between platforms; exercise where supported.
     write(other, "original");
     const auto linked = character / "Linked.omwsave";

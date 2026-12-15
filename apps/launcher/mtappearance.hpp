@@ -25,6 +25,11 @@ namespace Launcher::Multiplayer
     {
         if (activeLanguage()!="ru") return QString::fromUtf8(source);
         static const QHash<QString,QString> dictionary{
+            {QString::fromUtf8("Start fresh local campaign"),QString::fromUtf8("Начать новую локальную кампанию")},
+            {QString::fromUtf8("A fresh local campaign keeps the old profile and world intact and archives its recovery journal. Stop the old server first."),QString::fromUtf8("Новая локальная кампания сохраняет старый профиль и мир и архивирует журнал восстановления. Сначала остановите старый сервер.")},
+            {QString::fromUtf8("Close all old clients first. Create an empty client profile and an independent local world? The old saves and world remain in place; the recovery journal is copied to an archive. This is not a recovery of the old transaction."),QString::fromUtf8("Сначала закройте все старые клиенты. Создать пустой профиль и отдельный локальный мир? Старые сохранения и мир останутся на месте; журнал восстановления будет скопирован в архив. Старая операция не будет восстановлена.")},
+            {QString::fromUtf8("Fresh campaign prepared. Start the new server, then choose Join My Server and New Game."),QString::fromUtf8("Новая кампания подготовлена. Запустите новый сервер, затем выберите «Войти на свой сервер» и «Новая игра».")},
+            {QString::fromUtf8("This fresh campaign profile requires its own new local world. Start that server and use Join My Server."),QString::fromUtf8("Для этого профиля новой кампании нужен собственный локальный мир. Запустите его сервер и выберите «Войти на свой сервер».")},
             {QString::fromUtf8("Rename client profile"),QString::fromUtf8("Переименовать профиль")},
             {QString::fromUtf8("Profile metadata needs review"),QString::fromUtf8("Требуется проверка метаданных профиля")},
             {QString::fromUtf8(" — recovery required"),QString::fromUtf8(" — требуется восстановление")},

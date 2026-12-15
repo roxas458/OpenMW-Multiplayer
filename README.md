@@ -15,9 +15,9 @@ Independent open-source multiplayer project based on OpenMW 0.51.0 and TES3MP, p
 
 | Component | Current state |
 | --- | --- |
-| Development candidate | 1.0.0 RC4.24.0 cooperative NPC and companion snapshots (source candidate; validation pending) |
+| Development candidate | 1.0.0 RC4.24.1 startup recovery and fresh local campaigns (source candidate; validation pending) |
 | Engine | OpenMW 0.51.0 |
-| Network protocol | 77 (matching RC4.24.0 client/server required) |
+| Network protocol | 77 (matching RC4.24.1 client/server required) |
 | World archive | MTW v24 (reads v23 and older supported archives; back up before upgrade) |
 | Windows x64 | Last verified: [RC4.11.2 validation](https://github.com/roxas458/OpenMW-Multiplayer/actions/runs/49473670840) |
 | Public stable release | Not yet published |
@@ -45,6 +45,8 @@ RC4.7 changes the multiplayer client and server to `openmw-mp.exe` and `openmw-m
 
 During connected gameplay, press F6 (if not bound) for the native MyGUI window with Overview, Players, Quests, World and Settings tabs. Create a party, invite another player and have them accept. Compatible journal progress defaults to on for party members; simple completion is opt-in. Party membership and quest archives can be restored using a private per-profile, per-endpoint credential on configured persistent servers. The existing transport is not encrypted: use trusted servers only, keep identity files and world archives private. Completion consent remains session-local. The cooperative menu key can be rebound in Controls; menu language follows preferred locales. Console commands remain diagnostic. Party HUD shows last-known dynamic statistics, distance in engine units and active dialogue status. Toggle HUD, local/global-map markers, distance and journal/dialogue notifications via F6 → Settings → HUD options. Appearance provides nameplates, compass direction, size and opacity. F6 → World → Waypoints: leader creates or moves numbered points at their current server-observed position, selects a goal or deletes points. All members see the party points and selected goal. Double-click the local map and choose Share with party to explicitly publish a user note; regular OK remains private. First line is a name (64 UTF-8 bytes), rest is description (128 bytes). Leader can enable member creation and change categories in Waypoints → Manage. No automatic quest markers.
 
+If startup recovery reports a deleted character, do not remove the journal to rejoin the old world. Close the game and stop the managed server, then use Multiplayer → Start fresh local campaign. The launcher creates an empty client profile and an independent local world, copies the previous recovery journal into a diagnostic archive, and retains the original saves and server data in place. Start the new server and choose Join My Server → New Game. The original profile remains fenced until exact recovery is possible; use the Saves tab for a separate verified server snapshot.
+
 ## Documentation
 
 - [Installation and two-player checks](docs/morrowind-together/RELEASE-PREPARATION-1.0.0-rc4.md)
@@ -53,6 +55,7 @@ During connected gameplay, press F6 (if not bound) for the native MyGUI window w
 - [Mod compatibility](docs/morrowind-together/RC4.6.3-MOD-COMPATIBILITY.md)
 - [Lua multiplayer API](docs/morrowind-together/RC4.6.4-LUA-SYNC.md)
 - [Modded world validation](docs/morrowind-together/RC4.6.5-MODDED-WORLD.md)
+- [RC4.24.1 startup recovery and fresh campaigns](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.24.1.md)
 - [RC4.24.0 cooperative NPC and companion snapshots](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.24.0.md)
 - [RC4.23.0 cooperative journal and dialogue observations](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.23.0.md)
 - [RC4.22.0 manual map notes and journal notifications](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.22.0.md)

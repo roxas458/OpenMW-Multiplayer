@@ -257,11 +257,87 @@ namespace Launcher::Multiplayer
         return label + " [" + id.left(8) + "]";
     }
 
-    inline QString createClientProfile(const QDir& root, const QString& importSave = {}, const QString& label = {})
+    struct FreshCampaignArchive
+    {
+        QString sourceDirectory, previousWorld, worldId, worldIdentity;
+    };
+
+    // An archive is diagnostic only. Never copy credentials, modify a source
+    // profile, replay the journal, or use the archive as a live recovery fence.
+    inline QByteArray readRecoveryArchiveBytes(const QString& path)
+    {
+        constexpr qint64 limit = 1024 * 1024;
+        const QFileInfo info(path);
+        QFile file(path);
+        if (!info.isFile() || info.isSymLink() || info.isJunction()
+            || !file.open(QIODevice::ReadOnly) || file.size() > limit)
+            throw std::runtime_error("Cannot safely archive recovery journal");
+        const auto bytes = file.read(limit + 1);
+        if (file.error() != QFileDevice::NoError || bytes.size() > limit || !file.atEnd())
+            throw std::runtime_error("Recovery journal archive read failed");
+        return bytes;
+    }
+
+    inline void writeFreshCampaignArchive(const QDir& profile, const FreshCampaignArchive& archive)
+    {
+        if (!validProfileId(archive.worldId) || archive.worldIdentity.isEmpty()
+            || archive.sourceDirectory.isEmpty() || !QDir::isAbsolutePath(archive.sourceDirectory))
+            throw std::runtime_error("Invalid fresh campaign archive");
+        const QFileInfo original(archive.sourceDirectory);
+        if (original.isSymLink() || original.isJunction() || (original.exists() && !original.isDir()))
+            throw std::runtime_error("Original client profile directory requires review");
+        if (!profile.mkdir("recovery-archive"))
+            throw std::runtime_error("Cannot create recovery archive");
+        const QDir output(profile.absoluteFilePath("recovery-archive"));
+        const auto source = QDir(archive.sourceDirectory).absoluteFilePath("mt-uncheckpointed-transfers.log");
+        const QFileInfo journal(source);
+        const bool present = journal.exists() || journal.isSymLink() || journal.isJunction();
+        if (present)
+        {
+            const auto bytes = readRecoveryArchiveBytes(source);
+            const auto copy = output.absoluteFilePath("mt-uncheckpointed-transfers.log");
+            createFile(copy, bytes);
+            if (readRecoveryArchiveBytes(copy) != bytes || readRecoveryArchiveBytes(source) != bytes)
+                throw std::runtime_error("Recovery journal changed while archiving; close the original client");
+        }
+        createFile(output.absoluteFilePath("archive.json"), QJsonDocument(QJsonObject{
+            {"schema", 1}, {"originalProfile", archive.sourceDirectory}, {"previousWorld", archive.previousWorld},
+            {"worldId", archive.worldId}, {"worldIdentity", archive.worldIdentity}, {"journalCopied", present}
+        }).toJson());
+    }
+
+    inline QString requiredFreshCampaignWorld(const QDir& root, const QString& profileId)
+    {
+        if (profileId.isEmpty()) return {};
+        const auto directory = clientProfilePath(root, profileId) + "/recovery-archive";
+        const QFileInfo info(directory);
+        if (!info.exists() && !info.isSymLink() && !info.isJunction()) return {};
+        if (!info.isDir() || info.isSymLink() || info.isJunction())
+            throw std::runtime_error("Invalid fresh campaign archive directory");
+        const auto path = directory + "/archive.json";
+        const QFileInfo metadata(path);
+        if (!metadata.isFile() || metadata.isSymLink() || metadata.isJunction() || metadata.size() > 32768)
+            throw std::runtime_error("Fresh campaign archive metadata requires review");
+        const auto doc = QJsonDocument::fromJson(readFile(path));
+        const auto object = doc.object();
+        const auto id = object.value("worldId").toString();
+        if (!doc.isObject() || object.value("schema").toInt() != 1 || !validProfileId(id))
+            throw std::runtime_error("Invalid fresh campaign world binding");
+        const auto settings = readServerProfile(root, id);
+        const auto identity = namedWorldIdentity(id, settings.contentId);
+        if (object.value("worldIdentity").toString() != identity)
+            throw std::runtime_error("Fresh campaign world binding differs");
+        return identity;
+    }
+
+    inline QString createClientProfile(const QDir& root, const QString& importSave = {}, const QString& label = {},
+        const FreshCampaignArchive* archive = nullptr)
     {
         const auto id = newWorldId();
         const auto profileLabel = label.isEmpty() ? mtTr("Isolated profile %1").arg(id.left(8)) : label.trimmed();
         if (!validClientProfileLabel(profileLabel)) throw std::runtime_error("Invalid client profile name");
+        if (archive && !importSave.isEmpty())
+            throw std::runtime_error("Fresh campaign cannot import an old character");
         QByteArray before;
         if (!importSave.isEmpty())
         {
@@ -286,11 +362,28 @@ namespace Launcher::Multiplayer
                 throw std::runtime_error("Source changed during import or copy verification failed");
         }
         writeClientProfileLabel(profile, id, profileLabel);
+        if (archive) writeFreshCampaignArchive(profile, *archive);
         const auto destination = root.absoluteFilePath("mt-client-" + id);
         if (!QDir().rename(stage.path(), destination))
             throw std::runtime_error("Cannot publish completed client profile");
         stage.setAutoRemove(false);
         return id;
+    }
+
+    inline QString createFreshCampaign(const QDir& root, const QStringList& paths, const ServerProfileSettings& settings,
+        const QString& previousClientDirectory, const QString& previousWorld)
+    {
+        if (!validProfileSettings(settings) || QFileInfo::exists(namedProfileDirectory(root, settings.id)))
+            throw std::runtime_error("Invalid or already existing fresh world");
+        const auto world = prepareProfile(root, paths, settings.address, settings.port, settings.id);
+        if (world.contentId != settings.contentId)
+            throw std::runtime_error("Content changed during fresh campaign creation");
+        const FreshCampaignArchive archive{previousClientDirectory, previousWorld, settings.id, world.identity};
+        const auto clientId = createClientProfile(root, {}, settings.label.left(80), &archive);
+        // Only publish the new server selection after the isolated client and
+        // its archive are complete. Old client and world files stay in place.
+        writeServerProfile(root, settings);
+        return clientId;
     }
 
     inline QStringList clientArguments(const QString& address, int port, const QString& name, const QDir& root,
@@ -303,7 +396,7 @@ namespace Launcher::Multiplayer
     }
 
     inline bool showDialog(QWidget* parent, const QStringList& paths, bool smokeTest = false,
-        const QString& profileName = {}, const QString& languageOverride = {})
+        const QString& profileName = {}, const QString& languageOverride = {}, const QString& legacyClientDirectory = {})
     {
         // Never open or write the real game's profile settings during a smoke test.
         std::unique_ptr<QTemporaryDir> testRoot;
@@ -445,6 +538,9 @@ namespace Launcher::Multiplayer
         clientActions.addWidget(&freshClient); clientActions.addWidget(&importClient);
         clientActions.addWidget(&renameClient);
         form.addRow(&clientActions);
+        QPushButton freshCampaign(mtTr("Start fresh local campaign"));
+        form.addRow(&freshCampaign);
+        pageHint(joinPage, mtTr("A fresh local campaign keeps the old profile and world intact and archives its recovery journal. Stop the old server first."));
         auto addClientProfile = [&](const QString& source) {
             try
             {
@@ -724,6 +820,39 @@ namespace Launcher::Multiplayer
                 throw std::runtime_error("Stored profile manifest does not match its identity");
             return {dir,namedWorldIdentity(id,p.contentId),p.contentId};
         };
+        QObject::connect(&freshCampaign, &QPushButton::clicked, &dialog, [&] {
+            if (controller.active()) return;
+            if (QMessageBox::question(&dialog, mtTr("Start fresh local campaign"),
+                mtTr("Close all old clients first. Create an empty client profile and an independent local world? The old saves and world remain in place; the recovery journal is copied to an archive. This is not a recovery of the old transaction."))
+                != QMessageBox::Yes) return;
+            bool ok = false;
+            const auto label = QInputDialog::getText(&dialog, mtTr("Start fresh local campaign"), mtTr("Profile name"),
+                QLineEdit::Normal, name.text().left(80), &ok).trimmed();
+            if (!ok || !validClientProfileLabel(label)) return;
+            try
+            {
+                const auto oldId = clientProfiles.currentData().toString();
+                const auto source = oldId.isEmpty()
+                    ? (smokeTest ? root.absolutePath() : legacyClientDirectory)
+                    : clientProfilePath(root, oldId);
+                QString previousWorld = worlds.currentText();
+                try { previousWorld = selectedWorld().directory; }
+                catch (const std::exception&) {} // Missing/damaged worlds remain untouched.
+                QByteArray script;
+                const auto manifest = contentManifest(paths, script);
+                const auto worldId = newWorldId();
+                const auto settings = captureSettings(worldId, label, QString::fromLatin1(contentIdentity(manifest)), profileName);
+                const auto clientId = createFreshCampaign(root, paths, settings, source, previousWorld);
+                clientProfiles.addItem(clientProfileDisplay(root, clientId), clientId);
+                clientProfiles.setCurrentIndex(clientProfiles.count() - 1);
+                prefs.setValue("clientProfile", clientId);
+                refreshWorlds(worldId);
+                prefs.sync();
+                tabs.setCurrentIndex(1);
+                status.setText(mtTr("Fresh campaign prepared. Start the new server, then choose Join My Server and New Game."));
+            }
+            catch (const std::exception& e) { QMessageBox::warning(&dialog, mtTr("Start fresh local campaign"), QString::fromUtf8(e.what())); }
+        });
         auto refreshSaveList=[&] {
             backupList.clear();
             selectedSaveWorld.setText(mtTr("Selected world: %1").arg(worlds.currentText()));
@@ -880,6 +1009,17 @@ namespace Launcher::Multiplayer
         });
         auto joinGame = [&] {
             if (!validate()) return;
+            try
+            {
+                const auto required = requiredFreshCampaignWorld(root, clientProfiles.currentData().toString());
+                if (!required.isEmpty() && (!controller.isReady() || controller.worldIdentity() != required
+                    || address.text() != controller.address() || port.value() != controller.port()))
+                {
+                    status.setText(mtTr("This fresh campaign profile requires its own new local world. Start that server and use Join My Server."));
+                    return;
+                }
+            }
+            catch (const std::exception& e) { status.setText(QString::fromUtf8(e.what())); return; }
             if (controller.active() && address.text() == controller.address() && port.value() == controller.port() && !controller.isReady())
             { status.setText(mtTr("Your server is not ready yet.")); return; }
             try
@@ -927,6 +1067,7 @@ namespace Launcher::Multiplayer
         auto updateServer = [&] {
             const bool active = controller.active();
             host.setEnabled(!active);
+            freshCampaign.setEnabled(!active);
             hostGroup.setEnabled(!active);
             backupWorld.setEnabled(!active); restoreWorld.setEnabled(!active); refreshBackups.setEnabled(!active);
             saveWorld.setEnabled(!active && !worlds.currentData().toString().isEmpty());
@@ -1032,6 +1173,29 @@ namespace Launcher::Multiplayer
             createFile(freshPath + "/mt-uncheckpointed-transfers.log", "recovery test");
             if (!clientProfileDisplay(root, freshId).contains(mtTr(" — recovery required")))
                 return 32;
+            ServerProfileSettings freshSettings = saved;
+            freshSettings.id = newWorldId();
+            freshSettings.label = "Recovery fresh campaign";
+            freshSettings.port = 25565;
+            const auto freshCampaignId = createFreshCampaign(root, {fixture}, freshSettings, root.absolutePath(), p.directory);
+            const auto campaignDir = clientProfilePath(root, freshCampaignId);
+            const auto archiveDir = campaignDir + "/recovery-archive/";
+            const auto freshWorld = namedProfileDirectory(root, freshSettings.id);
+            if (readFile(legacyJournal) != "unresolved legacy transaction"
+                || readFile(archiveDir + "mt-uncheckpointed-transfers.log") != readFile(legacyJournal)
+                || QFileInfo::exists(campaignDir + "/mt-uncheckpointed-transfers.log")
+                || !QDir(campaignDir + "/saves").isEmpty()
+                || QFileInfo::exists(campaignDir + "/mt-party-identity.txt")
+                || freshWorld == p.directory || QFileInfo::exists(freshWorld + "/world.mtw")
+                || readFile(p.directory + "/world.mtw") != "save sentinel"
+                || requiredFreshCampaignWorld(root, freshCampaignId) != namedWorldIdentity(freshSettings.id, freshSettings.contentId)
+                || !requiredFreshCampaignWorld(root, importedId).isEmpty()) return 33;
+            bool freshImportRefused = false;
+            const FreshCampaignArchive testArchive{root.absolutePath(), p.directory, freshSettings.id,
+                namedWorldIdentity(freshSettings.id, freshSettings.contentId)};
+            try { createClientProfile(root, sourceSave, "Invalid fresh import", &testArchive); }
+            catch (const std::exception&) { freshImportRefused = true; }
+            if (!freshImportRefused || readFile(legacyJournal) != "unresolved legacy transaction") return 34;
             if (mwmp::validServerAddress("0.0.0.0") || validName("bad#name") || !validHostname("Private server")
                 || validHostname(" ") || validHostname("bad\nname")) return 5;
             const auto modA=parseManifest("[[\"A.esm\",1],[\"B.esp\",4294967295]]");
