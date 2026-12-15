@@ -16,7 +16,7 @@ namespace mwmp
     // Native MyGUI window backed by session-scoped, server-validated actions.
     class NativeCoopMenu
     {
-        enum class Page { Closed, Home, Players, Quests, World, Settings, Invite, Transfer, Kick, HudSettings, HudAppearance };
+        enum class Page { Closed, Home, Players, Quests, World, Settings, Invite, Transfer, Kick, HudSettings, HudAppearance, Waypoints };
         Page mPage = Page::Closed;
         std::uint64_t mSession = 0, mGame = 0, mParty = 0;
         RemotePlayerId mTarget = 0, mLeader = 0, mInvitation = 0;
@@ -26,7 +26,11 @@ namespace mwmp
         std::map<RemotePlayerId, DialogueValues> mObservedDialogues;
         bool mDialogueNoticeInitialized = false;
         std::chrono::steady_clock::time_point mNextDialogueNotice{};
-        std::size_t mInviteIndex = 0;
+        std::size_t mInviteIndex = 0, mWaypointIndex = 0;
+        std::uint64_t mWaypointTarget = 0;
+        std::uint32_t mWaypointRevision = 0;
+        std::uint64_t mNoticeParty = 0;
+        std::uint32_t mNoticeWaypointRevision = 0;
         std::chrono::steady_clock::time_point mRefresh{};
         PartyHudOptions mHudOptions;
         std::filesystem::path mHudPreference;
@@ -141,7 +145,33 @@ namespace mwmp
                     text += std::string(coopText("Shared world\nWorld revision: ", "Общий мир\nРевизия мира: ")) + std::to_string(session.sharedWorld().revision)
                         + coopText("\nTracked cells: ", "\nОтслеживаемые ячейки: ") + std::to_string(session.cellProgress().size())
                         + coopText("\nWeather and physical world are shared across the server.", "\nПогода и физическое состояние мира общие для сервера.");
+                    if (group.id && session.partyReady()) buttons.push_back(coopText("Waypoints", "Путевые точки"));
                     break;
+                case Page::Waypoints:
+                {
+                    const auto& book = group.waypoints;
+                    mWaypointRevision = book.revision; mWaypointTarget = 0;
+                    text += std::string(coopText("Shared waypoints: ", "Общие точки: ")) + std::to_string(book.points.size()) + "/8";
+                    if (!book.points.empty())
+                    {
+                        mWaypointIndex %= book.points.size();
+                        auto point = book.points.begin(); std::advance(point, mWaypointIndex);
+                        mWaypointTarget = point->first;
+                        text += "\n" + std::string(coopText("Point #", "Точка №")) + std::to_string(point->first)
+                            + (book.active == point->first ? coopText(" [active]", " [цель]") : "");
+                        text += "\n" + cellLabel(point->second.cell);
+                        text += "\n" + std::to_string(static_cast<int>(point->second.position[0])) + ", "
+                            + std::to_string(static_cast<int>(point->second.position[1]));
+                    }
+                    if (session.partyReady() && group.id && session.isLocalPlayer(group.leader))
+                    {
+                        buttons = {coopText("Back", "Назад"), coopText("Create here", "Создать здесь")};
+                        if (mWaypointTarget) { buttons.push_back(coopText("Next", "Далее")); buttons.push_back(coopText("Set goal", "Выбрать цель"));
+                            buttons.push_back(coopText("Move here", "Перенести сюда")); buttons.push_back(coopText("Remove", "Удалить")); }
+                    }
+                    else if (mWaypointTarget) buttons.push_back(coopText("Next", "Далее"));
+                    break;
+                }
                 case Page::Settings:
                     { const auto mode = follow.mode(session);
                       text += std::string(coopText("Quest synchronization\n", "Синхронизация квестов\n")) + std::string(mode == QuestFollowMode::Off ? coopText("Disabled", "Выключено")
@@ -173,7 +203,7 @@ namespace mwmp
             }
             const std::array<std::string, 5> tabs{coopText("Overview", "Обзор"), coopText("Players", "Игроки"),
                 coopText("Quests", "Квесты"), coopText("World", "Мир"), coopText("Settings", "Настройки")};
-            const int selected = (page == Page::HudSettings || page == Page::HudAppearance) ? 4 : page >= Page::Home && page <= Page::Settings ? static_cast<int>(page) - 1 : 1;
+            const int selected = page == Page::Waypoints ? 3 : (page == Page::HudSettings || page == Page::HudAppearance) ? 4 : page >= Page::Home && page <= Page::Settings ? static_cast<int>(page) - 1 : 1;
             if (ui.showCoopPanel(text, buttons, tabs, selected, refresh))
             {
                 mPage = page; mSession = session.sessionGeneration(); mGame = game; mParty = group.id;
@@ -220,7 +250,7 @@ namespace mwmp
             const bool request = coopMenuRequested;
             coopMenuRequested = false;
             if (!session) { ui.closeCoopPanel(); mPage = Page::Closed; mNotifiedInvitation = 0;
-                mObservedDialogues.clear(); mDialogueNoticeInitialized = false; return; }
+                mObservedDialogues.clear(); mDialogueNoticeInitialized = false; mNoticeParty = 0; mNoticeWaypointRevision = 0; return; }
             if (mNotificationSession != session->sessionGeneration())
             { mNotificationSession = session->sessionGeneration(); mNotifiedInvitation = 0;
                 mObservedDialogues.clear(); mDialogueNoticeInitialized = false; }
@@ -229,6 +259,14 @@ namespace mwmp
                 ui.messageBox(std::string(coopText("[MT] Party invitation from ", "[MT] Приглашение в отряд от "))
                     + name(*session, invitation) + coopText(". Open cooperative menu.", ". Откройте меню кооператива."), MWGui::ShowInDialogueMode_Never);
             mNotifiedInvitation = invitation;
+            if (session->partyReady())
+            {
+                const auto& group = session->party();
+                if (group.id && mNoticeParty == group.id && mNoticeWaypointRevision
+                    && mNoticeWaypointRevision != group.waypoints.revision && mHudOptions.notices)
+                    ui.messageBox(coopText("[MT] Party waypoints updated.", "[MT] Путевые точки отряда обновлены."), MWGui::ShowInDialogueMode_Never);
+                mNoticeParty = group.id; mNoticeWaypointRevision = group.waypoints.revision;
+            }
             if (mDialogueNoticeParty != session->party().id || mDialogueNoticeGame != game || !session->partyReady())
             {
                 mDialogueNoticeParty = session->party().id; mDialogueNoticeGame = game;
@@ -276,7 +314,25 @@ namespace mwmp
                 else if (page != Page::Closed)
                 {
                     const auto& group = session->party();
-                    if (page == Page::HudAppearance)
+                    if (page == Page::World && choice == 1 && group.id && session->partyReady())
+                    { mWaypointIndex = 0; open(Page::Waypoints, *session, ui, follow, game); }
+                    else if (page == Page::Waypoints)
+                    {
+                        if (choice == 0) { open(Page::World, *session, ui, follow, game); return; }
+                        const bool leader = session->isLocalPlayer(group.leader) && session->partyReady();
+                        if ((!leader && choice == 1) || (leader && choice == 2))
+                        { ++mWaypointIndex; open(Page::Waypoints, *session, ui, follow, game); return; }
+                        if (!leader || group.waypoints.revision != mWaypointRevision) return;
+                        PartyAction action;
+                        if (choice == 1) action = PartyAction::WaypointCreate;
+                        else if (choice == 3 && mWaypointTarget) action = PartyAction::WaypointSelect;
+                        else if (choice == 4 && mWaypointTarget) action = PartyAction::WaypointMove;
+                        else if (choice == 5 && mWaypointTarget) action = PartyAction::WaypointRemove;
+                        else return;
+                        if (!session->requestWaypoint(action, choice == 1 ? 0 : mWaypointTarget, group.id, mWaypointRevision))
+                            ui.messageBox(coopText("[MT] Waypoint request not sent.", "[MT] Запрос точки не отправлен."), MWGui::ShowInDialogueMode_Never);
+                    }
+                    else if (page == Page::HudAppearance)
                     {
                         if (choice == 0) { open(Page::HudSettings, *session, ui, follow, game); return; }
                         if (choice == 1) mHudOptions.scale = mHudOptions.scale >= 125 ? 75 : mHudOptions.scale + 25;

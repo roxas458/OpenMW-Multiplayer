@@ -69,6 +69,7 @@ namespace mwmp
         PlayerCell cell;
         std::array<float, 3> position{};
         bool hasPosition = false;
+        bool waypoint = false, activeGoal = false;
         bool operator==(const PartyHudRow&) const = default;
     };
     struct PartyHudOptions

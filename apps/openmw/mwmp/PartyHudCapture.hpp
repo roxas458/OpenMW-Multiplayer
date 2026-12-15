@@ -63,6 +63,27 @@ namespace mwmp
             row.label = name + coopText(" [offline]", " [не в сети]");
             rows.push_back(std::move(row));
         }
+        // Keep the selected goal at the top of the HUD, and all points on the maps.
+        for (const auto& [id, point] : group.waypoints.points)
+        {
+            PartyHudRow row;
+            row.waypoint = true; row.activeGoal = group.waypoints.active == id;
+            row.cell = point.cell; row.position = point.position; row.hasPosition = true;
+            row.label = std::string(coopText("Goal #", "Цель №")) + std::to_string(id);
+            if (options.distance)
+            {
+                const auto distance = partyDistance(local, position, row.cell, row.position);
+                row.label += distance ? " · " + std::to_string(static_cast<unsigned>(*distance)) + coopText(" u", " ед.")
+                    : coopText(" · other area", " · другая область");
+            }
+            if (options.direction && samePartySpace(local, row.cell))
+                if (const auto dir = partyDirection(position, row.position))
+                {
+                    const std::array<const char*, 8> names{coopText("N", "С"), coopText("NE", "СВ"), coopText("E", "В"), coopText("SE", "ЮВ"), coopText("S", "Ю"), coopText("SW", "ЮЗ"), coopText("W", "З"), coopText("NW", "СЗ")};
+                    row.label += std::string(" · ") + names[*dir];
+                }
+            rows.push_back(std::move(row));
+        }
         return rows;
     }
 }

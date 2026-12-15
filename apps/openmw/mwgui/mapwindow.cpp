@@ -357,6 +357,9 @@ namespace MWGui
                 marker->setDepth(Local_MarkerAboveFogLayer);
                 marker->setNeedMouseFocus(false);
             }
+            const auto colour = row.waypoint ? (row.activeGoal ? MyGUI::Colour(1.f, .75f, .20f) : MyGUI::Colour(.65f, .45f, .85f))
+                : MyGUI::Colour(.35f, .8f, .45f);
+            marker->setNormalColour(colour); marker->setHoverColour(colour);
             marker->setCoord(coord);
             marker->setVisible(true);
         }
@@ -1371,6 +1374,8 @@ namespace MWGui
                 marker->setNeedMouseFocus(false);
                 marker->setDepth(Global_MarkerLayer);
             }
+            marker->setColour(row.waypoint ? (row.activeGoal ? MyGUI::Colour(1.f, .75f, .20f) : MyGUI::Colour(.65f, .45f, .85f))
+                : MyGUI::Colour(.35f, .8f, .45f));
             marker->setCoord(coord);
             marker->setVisible(true);
         }

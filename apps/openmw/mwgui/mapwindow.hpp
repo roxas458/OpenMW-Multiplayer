@@ -155,7 +155,7 @@ namespace MWGui
         std::vector<MarkerWidget*> mInteriorDoorMarkerWidgets;
         std::vector<MyGUI::Widget*> mMagicMarkerWidgets;
         std::vector<MyGUI::Widget*> mCustomMarkerWidgets;
-        std::array<MarkerWidget*, 7> mPartyMarkers{};
+        std::array<MarkerWidget*, 15> mPartyMarkers{};
         std::vector<MarkerWidget*> mDoorMarkersToRecycle;
 
         std::vector<MarkerWidget*>& currentDoorMarkersWidgets();
@@ -319,7 +319,7 @@ namespace MWGui
         MyGUI::Button* mEventBoxGlobal;
         MyGUI::Button* mEventBoxLocal;
 
-        std::array<MyGUI::Widget*, 7> mGlobalPartyMarkers{};
+        std::array<MyGUI::Widget*, 15> mGlobalPartyMarkers{};
         std::vector<mwmp::PartyHudRow> mGlobalPartyRows;
         float mGlobalMapZoom = 1.0f;
         std::unique_ptr<MWRender::GlobalMap> mGlobalMapRender;

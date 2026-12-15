@@ -861,7 +861,13 @@ namespace MWGui
         const std::vector<mwmp::PartyHudRow> empty;
         if (mHud)
         {
-            mHud->setPartyHud(options.panel && mHudEnabled && !isGuiMode() ? rows : empty, options);
+            std::vector<mwmp::PartyHudRow> panel;
+            if (options.panel && mHudEnabled && !isGuiMode())
+            {
+                for (const auto& row : rows) if (row.activeGoal) panel.push_back(row);
+                for (const auto& row : rows) if (!row.waypoint) panel.push_back(row);
+            }
+            mHud->setPartyHud(panel, options);
             mHud->setPartyMarkers(options.map && mHudEnabled ? rows : empty);
         }
         if (mMap)
