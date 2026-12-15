@@ -18,6 +18,19 @@ namespace mwmp
         std::uint32_t revision = 0;
         InventoryItems items;
     };
+    // A retransmission must be byte-equivalent at the logical snapshot level.
+    // Reusing a revision for different counts would break transfer CAS.
+    inline bool sameInventorySnapshot(const PlayerInventory& a, const PlayerInventory& b)
+    {
+        return a.revision != 0 && a.revision == b.revision && a.items == b.items;
+    }
+
+    inline bool inventoryReadyForTransfer(const PlayerInventory& sent, const PlayerInventory& accepted,
+        const InventoryItems& native)
+    {
+        return sameInventorySnapshot(sent, accepted) && accepted.items == native;
+    }
+
     inline constexpr std::size_t maxInventoryEntries = 128;
     inline constexpr std::uint32_t maxInventoryCount = 1000000;
     inline constexpr std::uint64_t maxInventoryTotal = 10000000;

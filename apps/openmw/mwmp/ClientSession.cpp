@@ -502,6 +502,9 @@ bool mwmp::ClientSession::publishSnapshot(const PlayerCell& cell, const std::arr
         mImpl->awaitingCombatConfirmation.reset();
         mImpl->pruneNpcOwner(mImpl->peer->GetMyGUID().g, cell);
         mImpl->pruneObjectOwner(mImpl->peer->GetMyGUID().g, cell);
+        // Do not execute queued interactions against the previous cell after
+        // a transition. A fresh request can be sent against the new lease.
+        mImpl->doorRequests.clear();
         std::erase_if(mImpl->objectGrantedAt, [&](const auto& entry) { return !npcCellInScope(cell, entry.first); });
         std::erase_if(mImpl->objectSentAt, [&](const auto& entry) { return !npcCellInScope(cell, entry.second.first); });
         std::erase_if(mImpl->npcSent, [&](const auto& entry) { return !npcCellInScope(cell, entry.first); });
@@ -1504,7 +1507,7 @@ bool mwmp::ClientSession::requestNpcLoot(const NpcInventoryEvidence& corpse, Con
     const auto saved = mImpl->progress.find(corpse.cell);
     if (!canonical || *canonical != corpse || saved == mImpl->progress.end()) return false;
     const auto& inv = mImpl->acceptedInventory;
-    if (!inv.revision || inv.items != current || mImpl->sentInventory.revision != inv.revision)
+    if (!inventoryReadyForTransfer(mImpl->sentInventory, inv, current))
     {
         publishInventory(current);
         return false;
@@ -1537,7 +1540,7 @@ bool mwmp::ClientSession::requestContainerTransfer(const PlayerCell& cell, const
         ? sharedGroundStack(cell, objectKey(box), box.baseId) : sharedContainer(cell, objectKey(box), box.baseId);
     if (!live || (op == ContainerOp::GroundTake ? live->count != box.count : live->container != box.container)) return false;
     const auto& inv = mImpl->acceptedInventory;
-    if (!inv.revision || inv.items != current || mImpl->sentInventory.revision != inv.revision)
+    if (!inventoryReadyForTransfer(mImpl->sentInventory, inv, current))
     {
         publishInventory(current);
         return false;
@@ -1599,11 +1602,15 @@ bool mwmp::ClientSession::publishInventory(const InventoryItems& items)
     if (mImpl->transfer) return false;
     if (!mImpl->connected || !mImpl->peer || !mImpl->sequence) return false;
     const auto now = std::chrono::steady_clock::now();
-    if (mImpl->sentInventory.revision && items == mImpl->sentInventory.items
-        && mImpl->acceptedInventory.revision == mImpl->sentInventory.revision) return true;
+    const bool awaitingAck = mImpl->sentInventory.revision
+        && !sameInventorySnapshot(mImpl->sentInventory, mImpl->acceptedInventory);
+    if (!awaitingAck && mImpl->sentInventory.revision && items == mImpl->sentInventory.items) return true;
     if (now - mImpl->lastInventorySend < std::chrono::milliseconds(500)) return true;
-    if (mImpl->sentInventory.revision == std::numeric_limits<std::uint32_t>::max()) return false;
-    PlayerInventory value{mImpl->sentInventory.revision + 1, items};
+    if (!awaitingAck && mImpl->sentInventory.revision == std::numeric_limits<std::uint32_t>::max()) return false;
+    // At most one outstanding revision. If native counts change in the meantime,
+    // the next call after its echo will publish the newer complete snapshot.
+    PlayerInventory value = awaitingAck ? mImpl->sentInventory
+        : PlayerInventory{mImpl->sentInventory.revision + 1, items};
     RakNet::BitStream out;
     if (!writeInventory(out, mImpl->peer->GetMyGUID(), value)) return false;
     if (!mImpl->peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, mImpl->server, false))
@@ -2170,7 +2177,8 @@ bool mwmp::ClientSession::poll()
             if (!readInventory(input, value)) continue;
             if (guid == mImpl->peer->GetMyGUID())
             {
-                if (value.revision > mImpl->acceptedInventory.revision && value.revision <= mImpl->sentInventory.revision)
+                if (value.revision > mImpl->acceptedInventory.revision
+                    && sameInventorySnapshot(value, mImpl->sentInventory))
                     mImpl->acceptedInventory = std::move(value);
             }
             else if (mImpl->remote.contains(guid.g))

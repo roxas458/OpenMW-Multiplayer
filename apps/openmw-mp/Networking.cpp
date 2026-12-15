@@ -963,8 +963,20 @@ void Networking::processPreviewInventory(RakNet::Packet* packet)
     const auto existing = previewInventories.find(packet->guid);
     if (existing != previewInventories.end())
     {
-        if (value.revision <= existing->second.value.revision
-            || now - existing->second.received < std::chrono::milliseconds(100)) return;
+        if (now - existing->second.received < std::chrono::milliseconds(100)) return;
+        if (value.revision <= existing->second.value.revision)
+        {
+            // Recover a missing acknowledgement without changing counts,
+            // revision, or the inventory seen by other players.
+            if (sameInventorySnapshot(value, existing->second.value))
+            {
+                RakNet::BitStream echo;
+                if (writeInventory(echo, packet->guid, existing->second.value))
+                    peer->Send(&echo, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, packet->guid, false);
+                existing->second.received = now;
+            }
+            return;
+        }
     }
     // Complete replacement makes repeated counts idempotent rather than additive.
     previewInventories.insert_or_assign(packet->guid, InventoryEntry{value, now});
@@ -1901,7 +1913,11 @@ bool Networking::commitContainerTransfer(const ContainerTransfer& request, RakNe
         if (stats != previewStatistics.end() && stats->second.value.values.dead) return false;
     }
     auto plan = planTransfer(request, cell->second, owner->second.value, inventory->second.value);
-    if (!plan) return false;
+    if (!plan)
+    {
+        LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "MT_TRANSFER_STATE_CONFLICT sequence=%u", request.sequence);
+        return false;
+    }
     auto staged = cell->second;
     auto live = owner->second.value;
     RakNet::BitStream progressPacket, inventoryPacket;
@@ -2029,7 +2045,13 @@ void Networking::processDoorRequest(RakNet::Packet* packet)
         if (!std::isfinite(distanceSquared) || distanceSquared > 512.f * 512.f) return;
         // Forward only the requested intent and the authority's known identity.
         auto approved = *match;
-        if (request.interaction == WorldInteraction::None) approved.door.motion = wanted.door.motion;
+        if (request.interaction == WorldInteraction::None)
+        {
+            // Reject stale reversal intents rather than reinterpret them as
+            // another toggle against a more recent owner snapshot.
+            if (wanted.door.motion != nextDoorMotion(match->door)) return;
+            approved.door.motion = wanted.door.motion;
+        }
         else approved.container = {};
         request.objects = {approved};
         RakNet::BitStream out;

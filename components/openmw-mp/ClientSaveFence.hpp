@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <fstream>
 #include <locale>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -18,6 +19,24 @@ namespace mwmp
         std::filesystem::path mPath;
         bool mTouched = false;
         static constexpr std::uintmax_t maxJournalBytes = 1024 * 1024;
+
+        // Read bounded evidence without following a symlink. Exact readback
+        // is necessary before clearing the only live recovery marker.
+        static std::optional<std::string> readEvidence(const std::filesystem::path& path,
+            std::uintmax_t limit)
+        {
+            std::error_code ec;
+            if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(path, ec)) || ec)
+                return std::nullopt;
+            const auto size = std::filesystem::file_size(path, ec);
+            if (ec || size > limit) return std::nullopt;
+            std::ifstream in(path, std::ios::binary);
+            if (!in) return std::nullopt;
+            std::string bytes(static_cast<std::size_t>(size), '\0');
+            if (!in.read(bytes.data(), static_cast<std::streamsize>(bytes.size()))
+                || in.peek() != std::char_traits<char>::eof() || in.bad()) return std::nullopt;
+            return bytes;
+        }
 
     public:
         explicit ClientSaveFence(std::filesystem::path path) : mPath(std::move(path)) {}
@@ -125,8 +144,12 @@ namespace mwmp
                 if (!native.eof() || native.bad() || !size) return false;
                 if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(mPath))
                     || std::filesystem::file_size(mPath) > maxJournalBytes) return false;
-                std::ifstream journal(mPath, std::ios::binary);
-                if (!journal) return false;
+                const auto journal = readEvidence(mPath, maxJournalBytes);
+                if (!journal || journal->empty()) return false;
+                std::ostringstream header;
+                header.imbue(std::locale::classic());
+                header << "MT-CHECKPOINT1 " << size << ' ' << hash << '\n';
+                const auto evidence = header.str() + *journal;
                 for (unsigned i = 0; i < 1024; ++i)
                 {
                     auto archive = save;
@@ -143,11 +166,10 @@ namespace mwmp
                     }
                     std::ofstream out(archive, std::ios::binary | std::ios::trunc);
                     if (!out) return false;
-                    out.imbue(std::locale::classic());
-                    out << "MT-CHECKPOINT1 " << size << ' ' << hash << '\n' << journal.rdbuf();
+                    out.write(evidence.data(), static_cast<std::streamsize>(evidence.size()));
                     out.flush(); out.close();
-                    if (!out || journal.bad()) return false;
-                    journal.close();
+                    if (!out || readEvidence(archive, maxJournalBytes + 128) != evidence
+                        || readEvidence(mPath, maxJournalBytes) != journal) return false;
                     return checkpointSaved();
                 }
             }

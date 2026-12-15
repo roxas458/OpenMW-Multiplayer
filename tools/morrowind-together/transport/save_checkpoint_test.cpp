@@ -82,6 +82,12 @@ int main()
     check(read(journal) == "MT2 101 5 11 6f74686572\n");
     check(live.checkpointSaved(path));
     check(read(MWState::saveSibling(path, ".mt-checkpoint.1")).ends_with("MT2 101 5 11 6f74686572\n"));
+    check(read(evidence).ends_with("MT2 101 4 10 6265666f7265206974656d20320a\n"));
+    // An empty or damaged live journal must not be cleared as a valid checkpoint.
+    const auto emptyJournal = dir.path / "empty-journal";
+    { std::ofstream out(emptyJournal); }
+    mwmp::ClientSaveFence emptyFence(emptyJournal);
+    check(emptyFence.adoptRecoveredJournal() && !emptyFence.checkpointSaved(path) && emptyFence.blocked());
     // Symlink creation may be unavailable on Windows without privileges.
     const auto link = dir.path / "linked-journal";
     const auto missingTarget = dir.path / "never-created";

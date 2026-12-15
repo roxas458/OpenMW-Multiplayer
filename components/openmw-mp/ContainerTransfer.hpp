@@ -228,9 +228,8 @@ namespace mwmp
             if (!validInventory(pickup.inventory)) return std::nullopt;
             return pickup;
         }
-        const auto* box = findContainer(live, t.key, t.base);
-        const auto* saved = findContainer(*progress.archive, t.key, t.base);
-        if (!box || !saved || saved->container != box->container) return std::nullopt;
+        const auto* box = matchingSharedContainer(live, *progress.archive, t.key, t.base);
+        if (!box) return std::nullopt;
         ContainerPlan plan{box->container, inventory, {}};
         auto move = [&](const std::string& id, std::uint32_t count, bool take) {
             auto& source = take ? plan.contents.items : plan.inventory.items;

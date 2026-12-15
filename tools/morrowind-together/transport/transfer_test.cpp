@@ -24,6 +24,15 @@ int main()
     check(registry.observe(live) != nullptr);
     auto& progress = registry.cells.at(cell);
     PlayerInventory bag{1, {{"a", 2}}};
+    check(sameInventorySnapshot(bag, bag) && inventoryReadyForTransfer(bag, bag, bag.items));
+    auto mismatchedAck = bag;
+    mismatchedAck.items["a"] = 3;
+    check(!sameInventorySnapshot(bag, mismatchedAck)
+        && !inventoryReadyForTransfer(bag, mismatchedAck, bag.items));
+    ++mismatchedAck.revision;
+    check(!inventoryReadyForTransfer(bag, mismatchedAck, bag.items));
+    check(!inventoryReadyForTransfer(bag, bag, mismatchedAck.items));
+    check(!sameInventorySnapshot(PlayerInventory{}, PlayerInventory{}));
     ContainerTransfer take{44, 1, cell, objectKey(chest), chest.baseId, progress.revision, bag.revision,
         ContainerOp::Take, "a", 3};
     auto other = take;
@@ -48,6 +57,11 @@ int main()
         && live.objects == stale.objects);
     check(stageTransfer(take, *plan, progress, live));
     check(!planTransfer(other, progress, live, bag));
+    // A second player must refresh the cell revision before taking again.
+    auto refreshedGuest = other;
+    refreshedGuest.cellRevision = progress.revision;
+    const auto guestPlan = planTransfer(refreshedGuest, progress, live, bag);
+    check(guestPlan && guestPlan->contents.items.at("a") == 3);
     check(!planTransfer(take, progress, live, bag));
     check(!stageTransfer(take, *plan, progress, live));
     const TransferReceipt receipt{take, TransferStatus::Accepted, {}};
@@ -376,6 +390,9 @@ int main()
     check(instanceRegistry.observe(unlock) != nullptr);
     variantPut.cellRevision = instanceProgress.revision;
     check(planTransfer(variantPut, instanceProgress, unlock, instanceBag).has_value());
+    auto mismatchedLock = unlock;
+    mismatchedLock.objects.front().door.lockLevel = -31;
+    check(!planTransfer(variantPut, instanceProgress, mismatchedLock, instanceBag));
     ContainerTransfer variantDrop{92, 3, cell, {sharedDropFile, static_cast<std::uint32_t>(instanceProgress.revision + 1)},
         *wornKey, instanceProgress.revision, instanceBag.revision, ContainerOp::GroundDrop, *wornKey, 1};
     const auto variantDropPlan = planTransfer(variantDrop, instanceProgress, unlock, instanceBag);

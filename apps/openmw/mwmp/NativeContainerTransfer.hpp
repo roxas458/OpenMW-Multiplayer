@@ -81,8 +81,8 @@ namespace mwmp
             return refuse("OpenMW Multiplayer: container is no longer in the current cell.");
         const auto box = captureObjectState(ptr, cell);
         const auto inventory = captureInventory(player);
-        if (!box || !inventory || box->container != authoritative->container)
-            return refuse("OpenMW Multiplayer: inventory changed or unsupported. Check the contents again.");
+        if (!box || !inventory || box->container != authoritative->container || box->door != authoritative->door)
+            return refuse("OpenMW Multiplayer: inventory or lock state changed. Check the contents again.");
         const auto op = action == Action::TakeAll ? ContainerOp::TakeAll
             : action == Action::Put ? ContainerOp::Put : ContainerOp::Take;
         std::string id;
@@ -204,6 +204,10 @@ namespace mwmp
             static_cast<std::uint32_t>(count), *inventory, reserve);
         if (!sent && reserved > 0 && !addNativeStack(store, id, reserved))
             throw std::runtime_error("[MT] Failed to restore reserved drop instance");
+        // Failed/partial native reservations must not silently look settled.
+        // The checkpoint hook retains its journal until confirmed recovery.
+        if (!sent && reserved > 0 && captureInventory(player) != inventory)
+            throw std::runtime_error("[MT] Drop reservation rollback differs from original inventory");
         if (reserved > 0) MWBase::Environment::get().getWindowManager()->inventoryUpdated(player);
         if (!sent) return refuse("[MT] Drop unavailable. Wait for synchronization or choose another location.");
         return true;
