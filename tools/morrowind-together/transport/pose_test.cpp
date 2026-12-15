@@ -8,6 +8,24 @@ int main()
     using namespace mwmp;
     if (!npcPoseTimelineSelfTest() || !interpolationSelfTest() || !playerSnapshotTrafficTest()) return 1;
     const auto cell = PlayerCell::interior("mt-steps");
+    using namespace std::chrono;
+    const auto time = steady_clock::time_point{} + seconds(1);
+    const auto otherCell = PlayerCell::interior("mt-other");
+    if (playerPublicationDue(time, time + milliseconds(50), time, cell, cell)
+        || !playerPublicationDue(time, time + milliseconds(50), time, otherCell, cell)
+        || playerPublicationDue(time, time, time + playerSnapshotRetryInterval, otherCell, cell)
+        || !playerPublicationDue(time + playerSnapshotRetryInterval, time, time + playerSnapshotRetryInterval, otherCell, cell))
+        return 10;
+    PlayerMotion from, to;
+    from.headYaw = 3.13f; to.headYaw = -3.13f;
+    to.headPitch = 1.f; to.bodyPitch = -1.f; to.group = MotionGroup::WalkForward;
+    to.speed = 1.5f; to.grounded = true;
+    const auto smoothed = smoothPlayerPresentationMotion(from, to, 0.016f);
+    if (std::abs(shortestRotationDelta(from.headYaw, smoothed.headYaw)) > 0.023f
+        || smoothed.headPitch <= 0.f || smoothed.headPitch >= 1.f || smoothed.bodyPitch >= 0.f
+        || smoothed.group != to.group || smoothed.speed != to.speed || !smoothed.grounded
+        || smoothPlayerPresentationMotion(from, to, -1.f).headPitch != from.headPitch)
+        return 11;
     PlayerSnapshot player{1, cell};
     player.appearance.scale = 1.15f;
     player.motion.grounded = true;

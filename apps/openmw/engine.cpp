@@ -4,6 +4,7 @@
 #include <components/openmw-mp/ModCompatibility.hpp>
 #include "mwmp/RemotePlayerView.hpp"
 #include <components/openmw-mp/NetworkInterpolation.hpp>
+#include <components/openmw-mp/PlayerSnapshotTraffic.hpp>
 #include <components/openmw-mp/RuntimeBudget.hpp>
 #include <components/openmw-mp/ClientSaveFence.hpp>
 #include <sstream>
@@ -1440,6 +1441,7 @@ void OMW::Engine::go()
  #ifdef MT_CLIENT_INTEGRATION
     unsigned int mtRenderedFrames = 0;
     auto mtNextSnapshot = std::chrono::steady_clock::now();
+    auto mtSnapshotRetryAt = mtNextSnapshot;
     auto mtPreviousFrame = mtNextSnapshot;
     auto mtNextInventory = mtNextSnapshot;
     auto mtNextJournal = mtNextSnapshot;
@@ -1598,7 +1600,7 @@ void OMW::Engine::go()
                 mtObjectBindingCell = {};
                 mtLastPublishedCell = {};
                 mtNextSnapshot = mtNextInventory = mtNextJournal = mtNextWorld = mtNextWeather = mtNextGlobals = mtNextStatistics = mtNextNpc = mtNextNpcInventory = mtNextObject = std::chrono::steady_clock::now();
-                mtPreviousFrame = mtNextSnapshot;
+                mtPreviousFrame = mtSnapshotRetryAt = mtNextSnapshot;
                 mtInventoryWarning = mtStatisticsWarning = false;
                 mtWasConnected = connected;
             }
@@ -1660,7 +1662,7 @@ void OMW::Engine::go()
                     haveLocal = visibility.local.kind != mwmp::CellKind::Unavailable;
                     // Capture equipment and animation only when a player snapshot is due.
                     if (haveLocal && mMtSession->isConnected()
-                        && (now >= mtNextSnapshot || visibility.local != mtLastPublishedCell))
+                        && mwmp::playerPublicationDue(now, mtNextSnapshot, mtSnapshotRetryAt, visibility.local, mtLastPublishedCell))
                     {
                         const auto* animation = mWorld->getAnimation(player);
                         appearance = mwmp::captureAppearance(player, animation);
@@ -2060,269 +2062,275 @@ void OMW::Engine::go()
             }
             if (mMtSession->isConnected()
                 && (haveLocal || (mtPublishedLocation && mtLastPublishedCell.kind != mwmp::CellKind::Unavailable))
-                && (now >= mtNextSnapshot || cell != mtLastPublishedCell))
+                && mwmp::playerPublicationDue(now, mtNextSnapshot, mtSnapshotRetryAt, cell, mtLastPublishedCell))
             {
                 if (!mMtSession->publishSnapshot(cell, position, rotation, appearance, motion))
+                {
                     Log(Debug::Warning) << "OpenMW Multiplayer: player snapshot not sent";
+                    // No dependent publication for a cell the server has not
+                    // accepted into the outgoing ordered stream. Retry bounded.
+                    mtSnapshotRetryAt = now + mwmp::playerSnapshotRetryInterval;
+                }
                 else
                 {
                     mtPublishedLocation = true;
                     mtLastPublishedCell = cell;
-                }
-                if (!mMtRemoteValidation && !mtDialogue.pending())
-                    mMtSession->publishDialogue(haveLocal ? mwmp::captureDialogue(mWindowManager->mtDialogueActor(), cell, mWindowManager->mtDialogueTopic(), mWindowManager->mtDialogueChoices()) : mwmp::DialogueValues{});
-                if (haveLocal && !mMtRemoteValidation && !mMtSession->pendingTransfer() && now >= mtNextInventory)
-                {
-                    const auto inventory = mwmp::captureInventory(mWorld->getPlayerPtr());
-                    const bool ok = inventory && mMtSession->publishInventory(*inventory);
-                    if (!ok && !mtInventoryWarning)
-                        Log(Debug::Warning) << "MT inventory snapshot unavailable: unsupported ID, size or transport";
-                    mtInventoryWarning = !ok;
-                    mtNextInventory = now + std::chrono::milliseconds(500);
-                }
-                if (haveLocal && !mMtRemoteValidation && mMtSession->worldReplayReady() && cell.kind == mwmp::CellKind::Exterior && now >= mtNextWeather)
-                {
-                    const auto player = mWorld->getPlayerPtr();
-                    const auto& region = player.getCell()->getCell()->getRegion();
-                    if (region.is<ESM::StringRefId>())
+                    mtSnapshotRetryAt = now;
+                    if (!mMtRemoteValidation && !mtDialogue.pending())
+                        mMtSession->publishDialogue(haveLocal ? mwmp::captureDialogue(mWindowManager->mtDialogueActor(), cell, mWindowManager->mtDialogueTopic(), mWindowManager->mtDialogueChoices()) : mwmp::DialogueValues{});
+                    if (haveLocal && !mMtRemoteValidation && !mMtSession->pendingTransfer() && now >= mtNextInventory)
                     {
-                        const auto id = mwmp::canonicalCellId(region.getRefIdString());
-                        if (mwmp::validJournalId(id))
-                        {
-                            const auto& states = mMtSession->regionalWeather();
-                            const auto known = states.find(id);
-                            const bool follow = known != states.end()
-                                && (!known->second.owner || !mMtSession->isLocalPlayer(known->second.owner));
-                            if (follow && !mWorld->getTimeManager()->isPaused())
-                                mWorld->mtApplyRegionWeather(region, static_cast<unsigned>(known->second.target));
-                            const auto target = mWorld->mtRegionWeatherTarget(region);
-                            if (mwmp::validRegionWeatherTarget(target))
-                                mMtSession->publishRegionWeather(cell, id, target);
-                        }
+                        const auto inventory = mwmp::captureInventory(mWorld->getPlayerPtr());
+                        const bool ok = inventory && mMtSession->publishInventory(*inventory);
+                        if (!ok && !mtInventoryWarning)
+                            Log(Debug::Warning) << "MT inventory snapshot unavailable: unsupported ID, size or transport";
+                        mtInventoryWarning = !ok;
+                        mtNextInventory = now + std::chrono::milliseconds(500);
                     }
-                    mtNextWeather = now + std::chrono::milliseconds(500);
-                }
-                if (haveLocal && !mMtRemoteValidation && now >= mtNextWorld)
-                {
-                    if (const auto world = mwmp::captureWorld(*mWorld)) mMtSession->publishWorld(*world);
-                    mtNextWorld = now + std::chrono::milliseconds(500);
-                }
-                if (haveLocal && !mMtRemoteValidation && mMtSession->worldReplayReady() && now >= mtNextGlobals
-                    && !mWorld->getTimeManager()->isPaused())
-                {
-                    const auto& shared = mMtSession->sharedGlobals();
-                    const bool localWorldOwner = mMtSession->sharedWorld().owner
-                        && mMtSession->isLocalPlayer(mMtSession->sharedWorld().owner);
-                    const bool localGlobalsOwner = shared.owner && mMtSession->isLocalPlayer(shared.owner);
-                    bool compatible = true;
-                    if (shared.revision && (!localWorldOwner || !localGlobalsOwner))
-                        compatible = mwmp::applyGlobals(*mWorld, shared.values);
-                    const auto scriptLocal = mwmp::captureGlobals(*mWorld);
-                    const bool scriptReady = shared.revision && compatible && scriptLocal
-                        && mwmp::sameGlobalSchema(*scriptLocal, shared.values);
-                    const bool scriptOwner = scriptReady && localWorldOwner && localGlobalsOwner;
-                    if (const auto change = mwmp::scriptSyncBridge.take(shared, scriptOwner))
+                    if (haveLocal && !mMtRemoteValidation && mMtSession->worldReplayReady() && cell.kind == mwmp::CellKind::Exterior && now >= mtNextWeather)
                     {
-                        const auto local = mwmp::captureGlobals(*mWorld);
-                        if (local && *local == shared.values)
+                        const auto player = mWorld->getPlayerPtr();
+                        const auto& region = player.getCell()->getCell()->getRegion();
+                        if (region.is<ESM::StringRefId>())
                         {
-                            const MWWorld::GlobalVariableName name(change->id);
-                            if (change->desired.type == 'f') mWorld->setGlobalFloat(name, static_cast<float>(change->desired.value));
-                            else mWorld->setGlobalInt(name, static_cast<int>(change->desired.value));
-                        }
-                    }
-                    if (localWorldOwner && compatible && (!shared.owner || localGlobalsOwner))
-                    {
-                        const auto values = mwmp::captureGlobals(*mWorld);
-                        if (values && !values->empty()) mMtSession->publishGlobals(*values);
-                    }
-                    mwmp::scriptSyncBridge.publish(scriptReady, scriptOwner, shared);
-                    mtNextGlobals = now + std::chrono::milliseconds(500);
-                }
-                if (haveLocal && !mMtRemoteValidation && now >= mtNextJournal)
-                {
-                    const auto journal = MWBase::Environment::get().getJournal();
-                    auto journalValues = mwmp::captureJournal(*journal);
-                    mwmp::rewardLedger.attach(journalValues);
-                    if (!mWindowManager->isGuiMode() && !mWindowManager->isInteractiveMessageBoxActive()
-                        && !mtDialogue.pending() && !mMtSession->pendingTransfer())
-                    {
-                        if (const auto result = mtFollow.update(*mMtSession, *journal, journalValues))
-                        {
-                            if (*result != mwmp::QuestStageApply::Applied)
-                                mWindowManager->messageBox("[MT] Journal follow stopped. Check your journal.",
-                                    MWGui::ShowInDialogueMode_Never);
-                            journalValues = mwmp::captureJournal(*journal);
-                            mwmp::rewardLedger.attach(journalValues);
-                        }
-                    }
-                    mMtSession->publishJournal(journalValues);
-                    mtNextJournal = now + std::chrono::seconds(1);
-                }
-                if (haveLocal && !mMtRemoteValidation && now >= mtNextStatistics)
-                {
-                    const auto stats = mwmp::captureStatistics(mWorld->getPlayerPtr());
-                    const bool ok = stats && mMtSession->publishStatistics(*stats);
-                    if (!ok && !mtStatisticsWarning)
-                        Log(Debug::Warning) << "MT statistics snapshot unavailable: invalid values or transport";
-                    mtStatisticsWarning = !ok;
-                    mtNextStatistics = now + std::chrono::milliseconds(250);
-                }
-                if (haveLocal && !mMtRemoteValidation && mMtSession->worldReplayReady() && now >= mtNextNpc)
-                {
-                    const auto player = mWorld->getPlayerPtr();
-                    for (const auto& [npcCell, store] : mwmp::activeNpcCells(player, mWorld->getWorldScene()))
-                    {
-                        if (mMtSession->hasRemoteNpcAuthority(npcCell)) continue;
-                        if (const auto seed = mMtSession->takeNpcRecoverySeed(npcCell))
-                        {
-                            try
+                            const auto id = mwmp::canonicalCellId(region.getRefIdString());
+                            if (mwmp::validJournalId(id))
                             {
-                                if (mwmp::applyNativeNpcRecovery(*mWorld, *mMechanicsManager, player, store, *seed))
-                                    Log(Debug::Info) << "MT_NPC_RECOVERY_APPLIED " << npcCell.id;
-                                else Log(Debug::Warning) << "MT_NPC_RECOVERY_REVIEW " << npcCell.id;
-                            }
-                            catch (const std::exception& e)
-                            {
-                                Log(Debug::Error) << "MT_NPC_RECOVERY_FAILED " << e.what();
+                                const auto& states = mMtSession->regionalWeather();
+                                const auto known = states.find(id);
+                                const bool follow = known != states.end()
+                                    && (!known->second.owner || !mMtSession->isLocalPlayer(known->second.owner));
+                                if (follow && !mWorld->getTimeManager()->isPaused())
+                                    mWorld->mtApplyRegionWeather(region, static_cast<unsigned>(known->second.target));
+                                const auto target = mWorld->mtRegionWeatherTarget(region);
+                                if (mwmp::validRegionWeatherTarget(target))
+                                    mMtSession->publishRegionWeather(cell, id, target);
                             }
                         }
-                        bool complete = false;
-                        mwmp::DynamicNpcSavedHints savedHints;
-                        const auto actors = mwmp::captureNpcs(*mWorld, player, store, complete,
-                            mMtSession->localPlayerId(), &savedHints);
-                        mMtSession->publishNpcs(npcCell, actors, complete, savedHints);
+                        mtNextWeather = now + std::chrono::milliseconds(500);
                     }
-                    mtNextNpc = now + mwmp::npcPublicationInterval;
-                }
-                if (haveLocal && !mMtRemoteValidation && mMtSession->worldReplayReady() && now >= mtNextNpcInventory)
-                {
-                    const auto player = mWorld->getPlayerPtr();
-                    if (!player.isEmpty() && player.isInCell() && mMtSession->hasLocalNpcAuthority(cell))
+                    if (haveLocal && !mMtRemoteValidation && now >= mtNextWorld)
                     {
-                        const auto found = mMtSession->npcSnapshots().find({mMtSession->localPlayerId(), cell});
-                        if (found != mMtSession->npcSnapshots().end())
+                        if (const auto world = mwmp::captureWorld(*mWorld)) mMtSession->publishWorld(*world);
+                        mtNextWorld = now + std::chrono::milliseconds(500);
+                    }
+                    if (haveLocal && !mMtRemoteValidation && mMtSession->worldReplayReady() && now >= mtNextGlobals
+                        && !mWorld->getTimeManager()->isPaused())
+                    {
+                        const auto& shared = mMtSession->sharedGlobals();
+                        const bool localWorldOwner = mMtSession->sharedWorld().owner
+                            && mMtSession->isLocalPlayer(mMtSession->sharedWorld().owner);
+                        const bool localGlobalsOwner = shared.owner && mMtSession->isLocalPlayer(shared.owner);
+                        bool compatible = true;
+                        if (shared.revision && (!localWorldOwner || !localGlobalsOwner))
+                            compatible = mwmp::applyGlobals(*mWorld, shared.values);
+                        const auto scriptLocal = mwmp::captureGlobals(*mWorld);
+                        const bool scriptReady = shared.revision && compatible && scriptLocal
+                            && mwmp::sameGlobalSchema(*scriptLocal, shared.values);
+                        const bool scriptOwner = scriptReady && localWorldOwner && localGlobalsOwner;
+                        if (const auto change = mwmp::scriptSyncBridge.take(shared, scriptOwner))
                         {
-                            mwmp::bindGeneratedNativeNpcs(player, player.getCell(), found->second,
-                                [&](const MWWorld::Ptr& ptr, const mwmp::NpcState& actor) {
-                                    try
-                                    {
-                                        const auto id = mMtSession->persistentNpcId(cell, actor.reference);
-                                        if (!id) return;
-                                        if (!ptr.getRefData().isMtObjectReplica())
+                            const auto local = mwmp::captureGlobals(*mWorld);
+                            if (local && *local == shared.values)
+                            {
+                                const MWWorld::GlobalVariableName name(change->id);
+                                if (change->desired.type == 'f') mWorld->setGlobalFloat(name, static_cast<float>(change->desired.value));
+                                else mWorld->setGlobalInt(name, static_cast<int>(change->desired.value));
+                            }
+                        }
+                        if (localWorldOwner && compatible && (!shared.owner || localGlobalsOwner))
+                        {
+                            const auto values = mwmp::captureGlobals(*mWorld);
+                            if (values && !values->empty()) mMtSession->publishGlobals(*values);
+                        }
+                        mwmp::scriptSyncBridge.publish(scriptReady, scriptOwner, shared);
+                        mtNextGlobals = now + std::chrono::milliseconds(500);
+                    }
+                    if (haveLocal && !mMtRemoteValidation && now >= mtNextJournal)
+                    {
+                        const auto journal = MWBase::Environment::get().getJournal();
+                        auto journalValues = mwmp::captureJournal(*journal);
+                        mwmp::rewardLedger.attach(journalValues);
+                        if (!mWindowManager->isGuiMode() && !mWindowManager->isInteractiveMessageBoxActive()
+                            && !mtDialogue.pending() && !mMtSession->pendingTransfer())
+                        {
+                            if (const auto result = mtFollow.update(*mMtSession, *journal, journalValues))
+                            {
+                                if (*result != mwmp::QuestStageApply::Applied)
+                                    mWindowManager->messageBox("[MT] Journal follow stopped. Check your journal.",
+                                        MWGui::ShowInDialogueMode_Never);
+                                journalValues = mwmp::captureJournal(*journal);
+                                mwmp::rewardLedger.attach(journalValues);
+                            }
+                        }
+                        mMtSession->publishJournal(journalValues);
+                        mtNextJournal = now + std::chrono::seconds(1);
+                    }
+                    if (haveLocal && !mMtRemoteValidation && now >= mtNextStatistics)
+                    {
+                        const auto stats = mwmp::captureStatistics(mWorld->getPlayerPtr());
+                        const bool ok = stats && mMtSession->publishStatistics(*stats);
+                        if (!ok && !mtStatisticsWarning)
+                            Log(Debug::Warning) << "MT statistics snapshot unavailable: invalid values or transport";
+                        mtStatisticsWarning = !ok;
+                        mtNextStatistics = now + std::chrono::milliseconds(250);
+                    }
+                    if (haveLocal && !mMtRemoteValidation && mMtSession->worldReplayReady() && now >= mtNextNpc)
+                    {
+                        const auto player = mWorld->getPlayerPtr();
+                        for (const auto& [npcCell, store] : mwmp::activeNpcCells(player, mWorld->getWorldScene()))
+                        {
+                            if (mMtSession->hasRemoteNpcAuthority(npcCell)) continue;
+                            if (const auto seed = mMtSession->takeNpcRecoverySeed(npcCell))
+                            {
+                                try
+                                {
+                                    if (mwmp::applyNativeNpcRecovery(*mWorld, *mMechanicsManager, player, store, *seed))
+                                        Log(Debug::Info) << "MT_NPC_RECOVERY_APPLIED " << npcCell.id;
+                                    else Log(Debug::Warning) << "MT_NPC_RECOVERY_REVIEW " << npcCell.id;
+                                }
+                                catch (const std::exception& e)
+                                {
+                                    Log(Debug::Error) << "MT_NPC_RECOVERY_FAILED " << e.what();
+                                }
+                            }
+                            bool complete = false;
+                            mwmp::DynamicNpcSavedHints savedHints;
+                            const auto actors = mwmp::captureNpcs(*mWorld, player, store, complete,
+                                mMtSession->localPlayerId(), &savedHints);
+                            mMtSession->publishNpcs(npcCell, actors, complete, savedHints);
+                        }
+                        mtNextNpc = now + mwmp::npcPublicationInterval;
+                    }
+                    if (haveLocal && !mMtRemoteValidation && mMtSession->worldReplayReady() && now >= mtNextNpcInventory)
+                    {
+                        const auto player = mWorld->getPlayerPtr();
+                        if (!player.isEmpty() && player.isInCell() && mMtSession->hasLocalNpcAuthority(cell))
+                        {
+                            const auto found = mMtSession->npcSnapshots().find({mMtSession->localPlayerId(), cell});
+                            if (found != mMtSession->npcSnapshots().end())
+                            {
+                                mwmp::bindGeneratedNativeNpcs(player, player.getCell(), found->second,
+                                    [&](const MWWorld::Ptr& ptr, const mwmp::NpcState& actor) {
+                                        try
                                         {
-                                            const ESM::MultiplayerNpcIdentity confirmed{
-                                                *id, mMtSession->persistentNpcWorld(cell, actor.reference)};
-                                            const auto& saved = ptr.getRefData().getMtPersistentNpcIdentity();
-                                            // A conflicting world/ID must never silently replace a saved claim.
-                                            if (saved.valid() && saved != confirmed) return;
-                                            ptr.getRefData().setMtPersistentNpcIdentity(confirmed);
-                                        }
-                                        mMtSession->publishDynamicNpcAi(cell, actor, mwmp::captureDynamicAi(ptr, *mMtSession));
-                                        if (!ptr.getClass().getScript(ptr).empty() || ptr.getRefData().getLuaScripts()) return;
-                                        if (const auto evidence = mwmp::captureNpcInventoryEvidence(ptr, cell, actor, true))
-                                        {
-                                            // Restoration only for managed generated replicas. Do not
-                                            // overwrite a player's pre-existing native save inventory.
-                                            if (ptr.getRefData().hasMtDynamicNpcAuthority())
-                                                if (const auto offer = mMtSession->takeDynamicNpcInventoryRecovery(*evidence))
-                                                {
-                                                    bool restored = false;
-                                                    try { restored = mwmp::applyNativeNpcInventoryRecovery(ptr, cell, actor, *offer, true); }
-                                                    catch (...) { mMtSession->finishDynamicNpcInventoryRecovery(*evidence, false); throw; }
-                                                    mMtSession->finishDynamicNpcInventoryRecovery(*evidence, restored);
-                                                    Log(restored ? Debug::Info : Debug::Warning)
-                                                        << "MT_DYNAMIC_NPC_INVENTORY_RESTORE " << *id << " " << restored;
-                                                }
-                                            if (const auto after = mwmp::captureNpcInventoryEvidence(ptr, cell, actor, true))
-                                                mMtSession->publishDynamicNpcInventory(*after);
-                                        }
-                                    }
-                                    catch (const std::exception& ex)
-                                    { Log(Debug::Warning) << "MT_DYNAMIC_NPC_INVENTORY_SKIPPED " << ex.what(); }
-                                });
-                            mwmp::bindNativeNpcs(player, player.getCell(), found->second,
-                                [&](const MWWorld::Ptr& ptr, const mwmp::NpcState& actor) {
-                                    try
-                                    {
-                                        if (const auto evidence = mwmp::captureNpcInventoryEvidence(ptr, cell, actor))
-                                        {
-                                            if (const auto offer = mMtSession->takeNpcInventoryRecovery(*evidence))
+                                            const auto id = mMtSession->persistentNpcId(cell, actor.reference);
+                                            if (!id) return;
+                                            if (!ptr.getRefData().isMtObjectReplica())
                                             {
-                                                const bool restored = mwmp::applyNativeNpcInventoryRecovery(ptr, cell, actor, *offer);
-                                                Log(restored ? Debug::Info : Debug::Warning)
-                                                    << (restored ? "MT_NPC_INVENTORY_RECOVERY_APPLIED " : "MT_NPC_INVENTORY_RECOVERY_REVIEW ")
-                                                    << actor.baseId;
-                                                if (const auto after = mwmp::captureNpcInventoryEvidence(ptr, cell, actor))
-                                                    mMtSession->publishNpcInventoryEvidence(*after);
+                                                const ESM::MultiplayerNpcIdentity confirmed{
+                                                    *id, mMtSession->persistentNpcWorld(cell, actor.reference)};
+                                                const auto& saved = ptr.getRefData().getMtPersistentNpcIdentity();
+                                                // A conflicting world/ID must never silently replace a saved claim.
+                                                if (saved.valid() && saved != confirmed) return;
+                                                ptr.getRefData().setMtPersistentNpcIdentity(confirmed);
                                             }
-                                            else mMtSession->publishNpcInventoryEvidence(*evidence);
+                                            mMtSession->publishDynamicNpcAi(cell, actor, mwmp::captureDynamicAi(ptr, *mMtSession));
+                                            if (!ptr.getClass().getScript(ptr).empty() || ptr.getRefData().getLuaScripts()) return;
+                                            if (const auto evidence = mwmp::captureNpcInventoryEvidence(ptr, cell, actor, true))
+                                            {
+                                                // Restoration only for managed generated replicas. Do not
+                                                // overwrite a player's pre-existing native save inventory.
+                                                if (ptr.getRefData().hasMtDynamicNpcAuthority())
+                                                    if (const auto offer = mMtSession->takeDynamicNpcInventoryRecovery(*evidence))
+                                                    {
+                                                        bool restored = false;
+                                                        try { restored = mwmp::applyNativeNpcInventoryRecovery(ptr, cell, actor, *offer, true); }
+                                                        catch (...) { mMtSession->finishDynamicNpcInventoryRecovery(*evidence, false); throw; }
+                                                        mMtSession->finishDynamicNpcInventoryRecovery(*evidence, restored);
+                                                        Log(restored ? Debug::Info : Debug::Warning)
+                                                            << "MT_DYNAMIC_NPC_INVENTORY_RESTORE " << *id << " " << restored;
+                                                    }
+                                                if (const auto after = mwmp::captureNpcInventoryEvidence(ptr, cell, actor, true))
+                                                    mMtSession->publishDynamicNpcInventory(*after);
+                                            }
                                         }
-                                    }
-                                    catch (const std::exception& e)
-                                    { Log(Debug::Warning) << "MT_NPC_INVENTORY_EVIDENCE_SKIPPED " << e.what(); }
-                                });
+                                        catch (const std::exception& ex)
+                                        { Log(Debug::Warning) << "MT_DYNAMIC_NPC_INVENTORY_SKIPPED " << ex.what(); }
+                                    });
+                                mwmp::bindNativeNpcs(player, player.getCell(), found->second,
+                                    [&](const MWWorld::Ptr& ptr, const mwmp::NpcState& actor) {
+                                        try
+                                        {
+                                            if (const auto evidence = mwmp::captureNpcInventoryEvidence(ptr, cell, actor))
+                                            {
+                                                if (const auto offer = mMtSession->takeNpcInventoryRecovery(*evidence))
+                                                {
+                                                    const bool restored = mwmp::applyNativeNpcInventoryRecovery(ptr, cell, actor, *offer);
+                                                    Log(restored ? Debug::Info : Debug::Warning)
+                                                        << (restored ? "MT_NPC_INVENTORY_RECOVERY_APPLIED " : "MT_NPC_INVENTORY_RECOVERY_REVIEW ")
+                                                        << actor.baseId;
+                                                    if (const auto after = mwmp::captureNpcInventoryEvidence(ptr, cell, actor))
+                                                        mMtSession->publishNpcInventoryEvidence(*after);
+                                                }
+                                                else mMtSession->publishNpcInventoryEvidence(*evidence);
+                                            }
+                                        }
+                                        catch (const std::exception& e)
+                                        { Log(Debug::Warning) << "MT_NPC_INVENTORY_EVIDENCE_SKIPPED " << e.what(); }
+                                    });
+                            }
                         }
+                        // Reconcile supported corpse states on host and guests, without
+                        // granting items. GUI listeners may defer application until close.
+                        if (!player.isEmpty() && player.isInCell())
+                            for (const auto& [owner, batch] : mMtSession->npcSnapshots())
+                            {
+                                if (batch.cell != cell || !mMtSession->isNpcSnapshotFresh(owner)) continue;
+                                mwmp::bindNativeNpcs(player, player.getCell(), batch,
+                                    [&](const MWWorld::Ptr& ptr, const mwmp::NpcState& actor) {
+                                        if (!actor.statistics.present || !actor.statistics.dead
+                                            || !ptr.getClass().getCreatureStats(ptr).isDead()) return;
+                                        try
+                                        {
+                                            const auto* target = mMtSession->sharedCorpseInventory(cell, {actor.contentFile, actor.reference});
+                                            const auto before = mwmp::captureNpcInventoryEvidence(ptr, cell, actor);
+                                            if (target && before && *before != *target)
+                                                mwmp::applyNativeNpcInventoryRecovery(ptr, cell, actor, {*before, *target});
+                                        }
+                                        catch (const std::exception& e)
+                                        { Log(Debug::Error) << "MT_NPC_LOOT_SYNC_FAILED " << e.what(); }
+                                    });
+                            }
+                        mtNextNpcInventory = now + std::chrono::seconds(5);
                     }
-                    // Reconcile supported corpse states on host and guests, without
-                    // granting items. GUI listeners may defer application until close.
-                    if (!player.isEmpty() && player.isInCell())
-                        for (const auto& [owner, batch] : mMtSession->npcSnapshots())
-                        {
-                            if (batch.cell != cell || !mMtSession->isNpcSnapshotFresh(owner)) continue;
-                            mwmp::bindNativeNpcs(player, player.getCell(), batch,
-                                [&](const MWWorld::Ptr& ptr, const mwmp::NpcState& actor) {
-                                    if (!actor.statistics.present || !actor.statistics.dead
-                                        || !ptr.getClass().getCreatureStats(ptr).isDead()) return;
-                                    try
-                                    {
-                                        const auto* target = mMtSession->sharedCorpseInventory(cell, {actor.contentFile, actor.reference});
-                                        const auto before = mwmp::captureNpcInventoryEvidence(ptr, cell, actor);
-                                        if (target && before && *before != *target)
-                                            mwmp::applyNativeNpcInventoryRecovery(ptr, cell, actor, {*before, *target});
-                                    }
-                                    catch (const std::exception& e)
-                                    { Log(Debug::Error) << "MT_NPC_LOOT_SYNC_FAILED " << e.what(); }
-                                });
-                        }
-                    mtNextNpcInventory = now + std::chrono::seconds(5);
-                }
-                if (haveLocal && !mMtRemoteValidation && mMtSession->worldReplayReady() && now >= mtNextObject)
-                {
-                    const auto player = mWorld->getPlayerPtr();
-                    for (const auto& [objectCell, store] : mwmp::activeNpcCells(player, mWorld->getWorldScene()))
+                    if (haveLocal && !mMtRemoteValidation && mMtSession->worldReplayReady() && now >= mtNextObject)
                     {
-                        if (mMtSession->hasRemoteObjectAuthority(objectCell)) continue;
-                        const auto archive = mMtSession->cellProgress().find(objectCell);
-                        if (!mMtSession->hasLocalObjectAuthority(objectCell)
-                            && archive != mMtSession->cellProgress().end() && archive->second.archive)
+                        const auto player = mWorld->getPlayerPtr();
+                        for (const auto& [objectCell, store] : mwmp::activeNpcCells(player, mWorld->getWorldScene()))
                         {
-                            // Reconcile only identity-matched static references before requesting a lease.
-                            // Missing references and unsupported stores remain subject to the server fence.
-                            mwmp::ObjectCellClaims claims;
-                            claims.add(*archive->second.archive);
-                            mwmp::bindNativeObjects(store, *archive->second.archive, claims,
-                                [&](const MWWorld::Ptr& ptr, const mwmp::ObjectState& saved) {
-                                    mwmp::applyNativeContainerLock(ptr, objectCell, saved);
-                                    if (saved.kind == mwmp::ObjectKind::Door && saved.door.present && mwmp::nativeSecurityObject(ptr))
-                                        mwmp::applyNativeDoor(*mWorld, ptr, objectCell, saved, 0.05f);
-                                    if (saved.container.present && mwmp::shareableContainerLock(ptr)
-                                        && mwmp::applyNativeContainer(ptr, objectCell, saved))
-                                        MWBase::Environment::get().getWindowManager()->inventoryUpdated(ptr);
-                                    mwmp::applyStaticGroundItem(*mWorld, ptr, objectCell, saved);
-                                    return false;
-                                });
+                            if (mMtSession->hasRemoteObjectAuthority(objectCell)) continue;
+                            const auto archive = mMtSession->cellProgress().find(objectCell);
+                            if (!mMtSession->hasLocalObjectAuthority(objectCell)
+                                && archive != mMtSession->cellProgress().end() && archive->second.archive)
+                            {
+                                // Reconcile only identity-matched static references before requesting a lease.
+                                // Missing references and unsupported stores remain subject to the server fence.
+                                mwmp::ObjectCellClaims claims;
+                                claims.add(*archive->second.archive);
+                                mwmp::bindNativeObjects(store, *archive->second.archive, claims,
+                                    [&](const MWWorld::Ptr& ptr, const mwmp::ObjectState& saved) {
+                                        mwmp::applyNativeContainerLock(ptr, objectCell, saved);
+                                        if (saved.kind == mwmp::ObjectKind::Door && saved.door.present && mwmp::nativeSecurityObject(ptr))
+                                            mwmp::applyNativeDoor(*mWorld, ptr, objectCell, saved, 0.05f);
+                                        if (saved.container.present && mwmp::shareableContainerLock(ptr)
+                                            && mwmp::applyNativeContainer(ptr, objectCell, saved))
+                                            MWBase::Environment::get().getWindowManager()->inventoryUpdated(ptr);
+                                        mwmp::applyStaticGroundItem(*mWorld, ptr, objectCell, saved);
+                                        return false;
+                                    });
+                            }
+                            bool complete = false;
+                            const auto objects = mwmp::captureObjects(store, complete,
+                                [&](const MWWorld::Ptr& ptr) { return mtGroundItems.isReplica(ptr); },
+                                mMtSession->hasLocalObjectAuthority(objectCell));
+                            mMtSession->publishObjects(objectCell, objects, complete, true);
                         }
-                        bool complete = false;
-                        const auto objects = mwmp::captureObjects(store, complete,
-                            [&](const MWWorld::Ptr& ptr) { return mtGroundItems.isReplica(ptr); },
-                            mMtSession->hasLocalObjectAuthority(objectCell));
-                        mMtSession->publishObjects(objectCell, objects, complete, true);
+                        mtNextObject = now + std::chrono::milliseconds(500);
                     }
-                    mtNextObject = now + std::chrono::milliseconds(500);
+                    ++mtFixtureSequence;
+                    mtNextSnapshot = now + mwmp::playerSnapshotInterval;
                 }
-                ++mtFixtureSequence;
-                mtNextSnapshot = now + std::chrono::milliseconds(100);
             }
             if (mtNativeActorProbe.enabled())
             {

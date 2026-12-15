@@ -41,6 +41,9 @@ namespace mwmp
                 if (authority == session.questAuthority().entries.end()) continue;
                 const auto& entry = authority->second;
                 if (entry.status != QuestAuthorityStatus::Active || entry.finished || entry.rewardObserved) continue;
+                // A stale remote presence cannot advance the local quest even
+                // if the last journal and authority records remain cached.
+                if (!session.isRemotePlayerFresh(entry.owner)) continue;
                 const auto remote = session.remoteJournals().find(entry.owner);
                 if (remote == session.remoteJournals().end()
                     || !session.authorizesQuestStage(entry.owner, remote->second, entry.stage, false)) continue;

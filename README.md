@@ -15,7 +15,7 @@ Independent open-source multiplayer project based on OpenMW 0.51.0 and TES3MP, p
 
 | Component | Current state |
 | --- | --- |
-| Development candidate | 1.0.0 RC4.9.5 named client profiles and verified save import (source candidate; validation pending) |
+| Development candidate | 1.0.0 RC4.10.0 cooperative gameplay and native player integration (source candidate; validation pending) |
 | Engine | OpenMW 0.51.0 |
 | Network protocol | 71 |
 | World archive | MTW v20 (reads v19; back up before upgrade) |
@@ -51,6 +51,7 @@ RC4.7 changes the multiplayer client and server to `openmw-mp.exe` and `openmw-m
 - [Mod compatibility](docs/morrowind-together/RC4.6.3-MOD-COMPATIBILITY.md)
 - [Lua multiplayer API](docs/morrowind-together/RC4.6.4-LUA-SYNC.md)
 - [Modded world validation](docs/morrowind-together/RC4.6.5-MODDED-WORLD.md)
+- [RC4.10.0 cooperative gameplay and native player integration](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.10.0.md)
 - [RC4.9.5 named client profiles and verified save import](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.9.5.md)
 - [RC4.9.4 fresh start and native save compatibility](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.9.4.md)
 - [RC4.9.3 feature parity and mod integration](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.9.3.md)

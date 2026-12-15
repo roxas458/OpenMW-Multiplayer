@@ -2115,9 +2115,16 @@ bool mwmp::ClientSession::poll()
         const auto old = mImpl->remote.find(guid.g);
         if (old == mImpl->remote.end() || old->second.sequence < value.sequence)
         {
-            // A resumed presence must not make NPC data from a previous lease fresh again.
+            // A fresh player position cannot renew an expired NPC/object or
+            // quest/dialogue lease. Require independent new state packets.
             if (old != mImpl->remote.end() && !isRemotePlayerFresh(guid.g))
+            {
                 mImpl->pruneNpcOwner(guid.g, {});
+                mImpl->pruneObjectOwner(guid.g, {});
+                mImpl->journalReceived.erase(guid.g);
+                mImpl->dialogueReceived.erase(guid.g);
+                std::erase_if(mImpl->doorRequests, [&](const auto& queued) { return queued.sender == guid.g; });
+            }
             if (old != mImpl->remote.end() && old->second.cell != value.cell)
             {
                 mImpl->pruneNpcOwner(guid.g, value.cell);
@@ -2126,7 +2133,11 @@ bool mwmp::ClientSession::poll()
                 if (dialogue != mImpl->dialogues.end() && !npcCellInScope(value.cell, dialogue->second.values.cell))
                     mImpl->dialogueReceived.erase(guid.g);
             }
-            if (value.cell.kind == CellKind::Unavailable) mImpl->journalReceived.erase(guid.g);
+            if (value.cell.kind == CellKind::Unavailable)
+            {
+                mImpl->journalReceived.erase(guid.g);
+                mImpl->dialogueReceived.erase(guid.g);
+            }
             mImpl->remote.insert_or_assign(guid.g, std::move(value));
             mImpl->remoteReceived.insert_or_assign(guid.g, std::chrono::steady_clock::now());
         }

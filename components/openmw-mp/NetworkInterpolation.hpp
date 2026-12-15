@@ -92,6 +92,21 @@ namespace mwmp
         return result;
     }
 
+    // Smooth only cosmetic body angles. Locomotion, combat segment and
+    // authoritative snapshots remain unchanged; never interpolate gameplay state.
+    inline PlayerMotion smoothPlayerPresentationMotion(const PlayerMotion& previous,
+        const PlayerMotion& target, float elapsed)
+    {
+        auto result = target;
+        const float alpha = 1.f - std::exp(-18.f * interpolationFrameTime(elapsed));
+        result.headYaw = smoothNetworkAngle(previous.headYaw, target.headYaw, alpha);
+        result.headPitch = std::lerp(previous.headPitch, target.headPitch, alpha);
+        result.upperBodyYaw = smoothNetworkAngle(previous.upperBodyYaw, target.upperBodyYaw, alpha);
+        result.legsYaw = smoothNetworkAngle(previous.legsYaw, target.legsYaw, alpha);
+        result.bodyPitch = std::lerp(previous.bodyPitch, target.bodyPitch, alpha);
+        return result;
+    }
+
     // Render-only interpolation between the current visible pose and a new authoritative
     // target. No prediction, no extrapolation, no wire timestamps or clock synchronization.
     class PlayerPoseInterpolator

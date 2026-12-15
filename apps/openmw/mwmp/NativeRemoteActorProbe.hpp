@@ -105,6 +105,7 @@ namespace mwmp
                 const auto ptr = resolve(it->first);
                 const auto stats = statistics.find(it->first);
                 if (state == snapshots.end() || !fresh(it->first) || state->second.cell != cell
+                    || !state->second.sequence || !npcPositionInCell(cell, state->second.position)
                     || (stats != statistics.end() && stats->second.values.dead)
                     || it->second.cell != cell || ptr.isEmpty() || ptr.getCell() != player.getCell())
                 {
@@ -180,8 +181,11 @@ namespace mwmp
                     {current.rot[0], current.rot[1], current.rot[2]}};
                 if (poseDistanceSquared(local, pose) > 0.01f)
                     world.moveObject(ptr, ptr.getCell(), osg::Vec3f(pose.position[0], pose.position[1], pose.position[2]), true);
-                if (local.rotation != pose.rotation)
-                    world.rotateObject(ptr, osg::Vec3f(pose.rotation[0], pose.rotation[1], pose.rotation[2]));
+                // Moving a native reference can invalidate the original Ptr.
+                // Re-resolve the registered reference before applying rotation.
+                const auto moved = resolve(id);
+                if (!moved.isEmpty() && moved.getCell() == player.getCell() && local.rotation != pose.rotation)
+                    world.rotateObject(moved, osg::Vec3f(pose.rotation[0], pose.rotation[1], pose.rotation[2]));
             }
             // Observe a stable candidate among bound fixture proxies only.
             // This does not start combat or change the native AI package stack.

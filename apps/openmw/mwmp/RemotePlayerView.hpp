@@ -94,9 +94,11 @@ namespace mwmp
                 entry.node->setAttitude(osg::Quat(pose.rotation[2], osg::Vec3d(0, 0, -1)));
                 entry.collisionYaw = pose.rotation[2];
                 entry.visualMotion = (snapped || isDead)
-                    ? state.motion : alignedPlayerMotion(entry.visualMotion, state.motion,
-                        entry.interpolation.remainingHorizontalSquared());
+                    ? state.motion : smoothPlayerPresentationMotion(entry.visualMotion,
+                        alignedPlayerMotion(entry.visualMotion, state.motion,
+                            entry.interpolation.remainingHorizontalSquared()), dt);
                 const auto now = std::chrono::steady_clock::now();
+                bool rebuilt = false;
                 if ((entry.rebuildAppearance || entry.appearance != state.appearance) && now >= entry.nextAppearanceAttempt)
                 {
                     if (!entry.rebuildAppearance && entry.native && entry.native->matchesIdentity(state.appearance))
@@ -118,14 +120,18 @@ namespace mwmp
                             Log(Debug::Warning) << "MT remote equipment update failed: " << e.what();
                         }
                     }
-                    else if (applyAppearance(entry, state.appearance)) ++changes.nativeAppearance;
+                    else if (applyAppearance(entry, state.appearance))
+                    {
+                        rebuilt = true;
+                        ++changes.nativeAppearance;
+                    }
                 }
                 if (entry.native && now >= entry.nextMotionAttempt)
                 {
                     try
                     {
-                        if (entry.native->updateMotion(entry.visualMotion, dt, isDead, newSnapshot,
-                            snapped)) ++changes.animated;
+                        if (entry.native->updateMotion(entry.visualMotion, dt, isDead, newSnapshot || rebuilt,
+                            snapped || rebuilt)) ++changes.animated;
                         entry.nextMotionAttempt = {};
                     }
                     catch (const std::exception& e)

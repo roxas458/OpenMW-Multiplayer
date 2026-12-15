@@ -6,6 +6,14 @@ namespace mwmp
 {
     // Exact equality only: no loss of small movements, equipment or animation changes.
     inline constexpr auto playerSnapshotHeartbeat = std::chrono::milliseconds(500);
+    inline constexpr auto playerSnapshotInterval = std::chrono::milliseconds(100);
+    inline constexpr auto playerSnapshotRetryInterval = std::chrono::milliseconds(100);
+    inline bool playerPublicationDue(std::chrono::steady_clock::time_point now,
+        std::chrono::steady_clock::time_point regular, std::chrono::steady_clock::time_point retry,
+        const PlayerCell& observed, const PlayerCell& published)
+    {
+        return now >= retry && (now >= regular || observed != published);
+    }
     inline bool samePlayerSnapshotState(const PlayerSnapshot& a, const PlayerSnapshot& b)
     {
         const auto& x = a.motion;
