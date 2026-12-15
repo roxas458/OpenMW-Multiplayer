@@ -109,6 +109,7 @@ namespace  mwmp
         QuestAuthorityRegistry questAuthority;
         CoopPartyRegistry coopParties;
         PartyIdentityDirectory partyDirectory;
+        std::map<RemotePlayerId, PartyState> partySent;
         std::map<RemotePlayerId, std::chrono::steady_clock::time_point> partyInviteDeadlines;
         std::map<RemotePlayerId, std::uint32_t> partySequences;
         std::map<RemotePlayerId, std::chrono::steady_clock::time_point> partyRequests;

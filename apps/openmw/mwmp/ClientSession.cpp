@@ -1747,8 +1747,8 @@ bool mwmp::ClientSession::poll()
         if (type == ID_MT_COOP_PARTY)
         {
             PartyState state;
-            if (guid == packet->guid && readPartyState(input, state) && state.acknowledged <= mImpl->partySequence
-                && state.acknowledged >= mImpl->party.acknowledged && (!state.id || state.members.contains(localPlayerId())))
+            if (guid == packet->guid && readPartyState(input, state)
+                && acceptsPartyState(mImpl->party, state, localPlayerId(), mImpl->partySequence))
                 mImpl->party = std::move(state);
             continue;
         }

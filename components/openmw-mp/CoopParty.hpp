@@ -83,6 +83,23 @@ namespace mwmp
             if (entry.status == QuestAuthorityStatus::Active && !s.members.contains(entry.owner)) return false;
         return true;
     }
+    inline bool samePartyState(const PartyState& a, const PartyState& b)
+    {
+        return a.acknowledged == b.acknowledged && a.id == b.id && a.leader == b.leader
+            && a.invitation == b.invitation && a.members == b.members && a.identity == b.identity
+            && a.offline == b.offline && a.quests.revision == b.quests.revision
+            && a.quests.entries == b.quests.entries;
+    }
+    // A session must not silently switch identity or accept a roster belonging to someone else.
+    inline bool acceptsPartyState(const PartyState& previous, const PartyState& next,
+        RemotePlayerId local, std::uint32_t sentSequence)
+    {
+        return validPartyState(next) && local && next.acknowledged <= sentSequence
+            && next.acknowledged >= previous.acknowledged
+            && (!previous.identity || next.identity == previous.identity)
+            && (!next.identity ? !next.id && !next.invitation : next.acknowledged != 0)
+            && (!next.id || (next.identity && next.members.contains(local)));
+    }
     inline bool partyAllows(const PartyState& s, RemotePlayerId local, RemotePlayerId remote)
     {
         return s.id && local && remote && local != remote && s.members.contains(local) && s.members.contains(remote);

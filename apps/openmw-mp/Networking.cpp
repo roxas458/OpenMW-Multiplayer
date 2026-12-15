@@ -555,9 +555,13 @@ void Networking::sendCoopParty(RakNet::RakNetGUID target)
     auto state = partyDirectory.wireState(coopParties, target.g);
     const auto seq = partySequences.find(target.g);
     if (seq != partySequences.end()) state.acknowledged = seq->second;
+    const auto previous = partySent.find(target.g);
+    if (previous != partySent.end() && samePartyState(previous->second, state)) return;
     RakNet::BitStream out;
-    if (writePartyState(out, peer->GetMyGUID(), state))
-        peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, target, false);
+    if (writePartyState(out, peer->GetMyGUID(), state)
+        && peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, target, false))
+        partySent.insert_or_assign(target.g, std::move(state));
+    else partySent.erase(target.g);
 }
 
 void Networking::refreshCoopParties()
@@ -636,6 +640,10 @@ void Networking::processCoopParty(RakNet::Packet* packet)
     const auto stable = partyDirectory.identity(player);
     if (!stable) { sendCoopParty(packet->guid); return; }
     const auto targetStable = action == PartyAction::KickOffline ? target : partyDirectory.identity(target);
+    // Invitations/leadership handoff require a currently available, bound peer.
+    if ((action == PartyAction::Invite || action == PartyAction::TransferLeader || action == PartyAction::Accept)
+        && (!target || !authorityParticipant(RakNet::RakNetGUID(target), now)))
+    { sendCoopParty(packet->guid); return; }
     if (target && (!targetStable || (action == PartyAction::KickOffline && partyDirectory.live(targetStable))))
     { sendCoopParty(packet->guid); return; }
     // An invite cannot be accepted after the deadline, even between refresh ticks.
@@ -2045,7 +2053,7 @@ void Networking::removePreviewSnapshot(RakNet::RakNetGUID guid)
     previewInventories.erase(guid);
     previewJournals.erase(guid);
     previewDialogues.erase(guid);
-    partySequences.erase(guid.g); partyRequests.erase(guid.g);
+    partySequences.erase(guid.g); partyRequests.erase(guid.g); partySent.erase(guid.g);
     const auto stable = partyDirectory.identity(guid.g);
     if (stable)
     {
