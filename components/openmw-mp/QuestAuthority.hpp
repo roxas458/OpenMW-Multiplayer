@@ -239,8 +239,8 @@ namespace mwmp
                 }
                 // After a handoff, the new owner's journal may omit a reward
                 // already observed and persisted by the previous owner. Never
-                // enable automatic following of that unfinished stage.
-                if (entry.status == QuestAuthorityStatus::Active && !entry.finished)
+                // enable automatic following of a rewarded or disputed stage, including completion.
+                if (entry.status == QuestAuthorityStatus::Active)
                 {
                     if (!track.evidenceConsistent)
                     {

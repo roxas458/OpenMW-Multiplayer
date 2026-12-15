@@ -37,6 +37,14 @@ int main()
     invalid.quests[id].finished = true;
     check(!followQuestTransition(a, invalid, second));
     check(planQuestStage(a, invalid, id, second, QuestTransition::Complete) == second);
+    check(followQuestTransition(a, invalid, second, true) == QuestTransition::Complete);
+    check(!followQuestTransition(empty, invalid, second, true));
+    check(!followQuestTransition(invalid, invalid, second, true));
+    invalid.rewards.push_back({second, {{"mod item", 1}}});
+    check(!followQuestTransition(a, invalid, second, true));
+    invalid.rewards.clear();
+    invalid.rewardHistoryComplete = false;
+    check(!followQuestTransition(a, invalid, second, true));
     invalid = b;
     invalid.rewards.push_back({second, {{"mod item", 1}}});
     check(!followQuestTransition(a, invalid, second));
@@ -73,6 +81,24 @@ int main()
     check(registry.refresh({{34, &replacement}}));
     check(registry.snapshot.entries.at(id).status == QuestAuthorityStatus::Conflict
         && !registry.snapshot.entries.at(id).journalRevision && validQuestAuthority(registry.snapshot));
+
+    // A final-stage reward survives owner handoff and persistence.
+    QuestAuthorityRegistry completed;
+    PlayerJournal finisher{1, b};
+    finisher.values.quests[id].finished = true;
+    finisher.values.rewards.push_back({second, {{"mod item", 1}}});
+    check(completed.refresh({{33, &finisher}}));
+    QuestAuthorityRegistry restored;
+    check(restored.restore(completed.persistentQuests()));
+    PlayerJournal guest{1, finisher.values};
+    guest.values.rewards.clear();
+    check(restored.refresh({{34, &guest}}));
+    check(restored.snapshot.entries.at(id).finished && restored.snapshot.entries.at(id).rewardObserved);
+    guest.values.rewards.push_back({second, {{"mod item", 2}}});
+    ++guest.revision;
+    check(restored.refresh({{34, &guest}}));
+    check(restored.snapshot.entries.at(id).status == QuestAuthorityStatus::Conflict);
+    check(validQuestAuthority(restored.snapshot));
 
     DialogueValues actor{true, PlayerCell::interior("inn"), 7, 23, "actor"};
     auto caseVariant = actor;

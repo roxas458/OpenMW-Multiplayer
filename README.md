@@ -15,11 +15,11 @@ Independent open-source multiplayer project based on OpenMW 0.51.0 and TES3MP, p
 
 | Component | Current state |
 | --- | --- |
-| Development candidate | 1.0.0 RC4.11.2 performance optimization and memory stability (source candidate; validation pending) |
+| Development candidate | 1.0.0 RC4.12.0 cooperative quest synchronization (source candidate; validation pending) |
 | Engine | OpenMW 0.51.0 |
 | Network protocol | 71 |
 | World archive | MTW v20 (reads v19; back up before upgrade) |
-| Windows x64 | Last verified: [RC4.9.4 validation](https://github.com/roxas458/OpenMW-Multiplayer/actions/runs/49455786128) |
+| Windows x64 | Last verified: [RC4.11.2 validation](https://github.com/roxas458/OpenMW-Multiplayer/actions/runs/49473670840) |
 | Public stable release | Not yet published |
 
 ## Features
@@ -51,6 +51,7 @@ RC4.7 changes the multiplayer client and server to `openmw-mp.exe` and `openmw-m
 - [Mod compatibility](docs/morrowind-together/RC4.6.3-MOD-COMPATIBILITY.md)
 - [Lua multiplayer API](docs/morrowind-together/RC4.6.4-LUA-SYNC.md)
 - [Modded world validation](docs/morrowind-together/RC4.6.5-MODDED-WORLD.md)
+- [RC4.12.0 cooperative quest synchronization](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.12.0.md)
 - [RC4.11.2 performance optimization and memory stability](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.11.2.md)
 - [RC4.11.1 deep code audit and vanilla compatibility](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.11.1.md)
 - [RC4.11.0 vanilla gameplay parity and cooperative stability](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.11.0.md)

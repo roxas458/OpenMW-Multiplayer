@@ -36,10 +36,10 @@ namespace mwmp
         return next;
     }
 
-    // Applies only to a locally opted-in journal. Automatic changes never
-    // finish a quest, replay a reward, or fill a gap in either history.
+    // Applies only to a locally opted-in journal. Completion requires explicit
+    // consent; no transition replays a reward or fills a gap in either history.
     inline std::optional<QuestTransition> followQuestTransition(const JournalValues& local,
-        const JournalValues& remote, const JournalRecord& next)
+        const JournalValues& remote, const JournalRecord& next, bool allowCompletion = false)
     {
         if (!local.complete || !remote.complete || !local.rewardHistoryComplete || !remote.rewardHistoryComplete
             || local.history.size() >= maxJournalHistory || (!local.quests.contains(next.quest)
@@ -47,7 +47,11 @@ namespace mwmp
         for (const auto* journal : {&local, &remote})
             for (const auto& reward : journal->rewards)
                 if (reward.stage.quest == next.quest && reward.stage.index >= next.index) return std::nullopt;
-        const auto transition = local.quests.contains(next.quest) ? QuestTransition::Advance : QuestTransition::Start;
+        const auto target = remote.quests.find(next.quest);
+        if (target == remote.quests.end()) return std::nullopt;
+        if (target->second.finished && (!allowCompletion || !local.quests.contains(next.quest))) return std::nullopt;
+        const auto transition = target->second.finished ? QuestTransition::Complete
+            : local.quests.contains(next.quest) ? QuestTransition::Advance : QuestTransition::Start;
         if (!planQuestStage(local, remote, next.quest, next, transition)) return std::nullopt;
         return transition;
     }

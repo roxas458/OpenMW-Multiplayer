@@ -35,7 +35,8 @@ namespace mwmp
             print("World: /mt world | /mt weather | /mt globals | /mt cells | /mt recovery");
             print("Entities: /mt npcs | /mt npcstatus | /mt objects | /mt objectstatus | /mt netstats");
             print("Quests: /mt quests | /mt journal | /mt topics | /mt queststages | /mt questcompletions");
-            print("Follow journal entries with /mt questfollow <id> or stop with /mt questunfollow [id]");
+            print("Follow journal entries with /mt questfollow <id> or /mt questfollowfinish <id> (includes simple completion).");
+            print("Stop with /mt questunfollow [id].");
             print("Quest actions: /mt questapply | /mt questfinish | /mt questrewards | /mt questauthority");
             print("Dialogue: /mt dialogues | /mt dialoguetopics | /mt dialoguechoices");
         }
@@ -98,14 +99,16 @@ namespace mwmp
                 + ", despawned: " + std::to_string(lifecycle[2]) + ", conflicts: " + std::to_string(lifecycle[3]));
         }
         else if (command == "/mt questfollow" || command.starts_with("/mt questfollow ")
+            || command.starts_with("/mt questfollowfinish ")
             || command == "/mt questunfollow" || command.starts_with("/mt questunfollow "))
         {
             const bool stop = command.starts_with("/mt questunfollow");
+            const bool finish = command.starts_with("/mt questfollowfinish ");
             const auto arg = command.find(' ', 4);
             auto& chosen = follow.ids(session);
             if (arg == std::string_view::npos)
             {
-                if (stop) chosen.clear();
+                if (stop) { chosen.clear(); follow.clearFinish(); }
                 if (chosen.empty()) print("No quests followed.");
                 for (const auto& id : chosen) print("Following " + id);
                 return true;
@@ -115,6 +118,7 @@ namespace mwmp
             if (stop)
             {
                 chosen.erase(id);
+                follow.allowFinish(session, id, false);
                 print("Stopped following " + id);
                 return true;
             }
@@ -123,11 +127,12 @@ namespace mwmp
             { print("Load a character and wait for world synchronization."); return true; }
             const auto store = MWBase::Environment::get().getESMStore();
             const auto* record = store->get<ESM::Dialogue>().search(ESM::RefId::stringRefId(id));
-            if (!record || record->mType != ESM::Dialogue::Journal || chosen.size() >= maxJournalQuests)
+            if (!record || record->mType != ESM::Dialogue::Journal || (!chosen.contains(id) && chosen.size() >= maxJournalQuests))
             { print("Unknown journal ID or too many followed quests."); return true; }
             chosen.insert(id);
+            follow.allowFinish(session, id, finish);
             print("Following " + id + " for this character and session. Simple journal entries only."
-                " Finish manually. No item or script replay.");
+                + std::string(finish ? " Simple final entries enabled." : " Finish manually.") + " No item or script replay.");
         }
         else if (command == "/mt quests")
         {
@@ -158,7 +163,10 @@ namespace mwmp
                 for (const auto& [id, progress] : snapshot.values.quests)
                 {
                     const auto next = prepareNativeQuestStage(*journal, local, snapshot.values, id, transition);
-                    if (!next || !session.authorizesQuestStage(owner, snapshot, *next, finishing)) continue;
+                    const auto authority = session.questAuthority().entries.find(id);
+                    if (!next || followQuestTransition(local, snapshot.values, *next, finishing) != transition
+                        || authority == session.questAuthority().entries.end() || authority->second.rewardObserved
+                        || !session.authorizesQuestStage(owner, snapshot, *next, finishing)) continue;
                     ++proposals;
                     print(std::string(finishing ? "/mt questfinish " : "/mt questapply ") + std::to_string(person->second.slot) + " "
                         + std::to_string(snapshot.revision) + " " + std::to_string(local.quests.at(id).index)
@@ -202,8 +210,13 @@ namespace mwmp
                 if (person == session.roster().end() || person->second.slot != slot) continue;
                 if (snapshot.revision != revision) { print("Remote journal changed; refresh the proposal list."); return true; }
                 const auto journal = MWBase::Environment::get().getJournal();
-                const auto next = prepareNativeQuestStage(*journal, captureJournal(*journal), snapshot.values, id, transition);
-                if (!next || next->index != to || !session.authorizesQuestStage(owner, snapshot, *next, finishing))
+                const auto local = captureJournal(*journal);
+                const auto next = prepareNativeQuestStage(*journal, local, snapshot.values, id, transition);
+                const auto authority = session.questAuthority().entries.find(id);
+                if (!session.acknowledgedJournal().revision || session.acknowledgedJournal().values != local
+                    || !next || next->index != to || followQuestTransition(local, snapshot.values, *next, finishing) != transition
+                    || authority == session.questAuthority().entries.end() || authority->second.rewardObserved
+                    || !session.authorizesQuestStage(owner, snapshot, *next, finishing))
                 { print("Server authority unavailable, stale or conflicted; refresh the proposal list."); return true; }
                 const auto result = applyNativeQuestStage(*MWBase::Environment::get().getJournal(), snapshot.values, id, from, to, transition);
                 print(result == QuestStageApply::Applied ? (finishing ? "Quest completed in local journal." : "Quest journal stage advanced.")
