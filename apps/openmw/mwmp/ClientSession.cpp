@@ -1774,7 +1774,11 @@ bool mwmp::ClientSession::poll()
             PartyState state;
             if (guid == packet->guid && readPartyState(input, state)
                 && acceptsPartyState(mImpl->party, state, localPlayerId(), mImpl->partySequence))
+            {
+                if (state.id != mImpl->party.id || state.members != mImpl->party.members)
+                    for (auto& [id, dialogue] : mImpl->dialogues) dialogue.values.preview = {};
                 mImpl->party = std::move(state);
+            }
             continue;
         }
         if (type == ID_MT_QUEST_AUTHORITY)
@@ -3868,6 +3872,12 @@ namespace
     {
         using namespace mwmp;
         DialogueSession value{1, {true, PlayerCell::interior("mt-probe-cell"), 0, 42, "fixture-npc", "little advice", {true, true, {0, 7, -2}, 1, -3}}};
+        value.values.preview = {"Fixture NPC", "Да", "Ответ NPC"};
+        if (!validDialogueSession(value) || dialoguePreviewForRecipient(value.values.preview, false) != DialoguePreview{}
+            || dialoguePreviewForRecipient(value.values.preview, true) != value.values.preview) return false;
+        auto invalidPreview = value;
+        invalidPreview.values.preview.response = std::string(maxDialogueResponseBytes + 1, 'a');
+        if (validDialogueSession(invalidPreview) || boundedDialogueText("Я", 1) != "") return false;
         RakNet::BitStream packet;
         if (!writeDialogueSession(packet, RakNet::RakNetGUID{}, value)) return false;
         unsigned char type{}; RakNet::RakNetGUID guid; DialogueSession decoded;

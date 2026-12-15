@@ -6,6 +6,28 @@
 
 namespace mwmp
 {
+    inline std::string capturePartyDialogue(const ClientSession& session, const PartyHudOptions& options)
+    {
+        if (!options.dialogue || !session.partyReady() || !session.worldReplayReady() || !session.party().id) return {};
+        std::string text;
+        unsigned shown = 0;
+        for (auto id : session.party().members)
+        {
+            if (session.isLocalPlayer(id) || !session.isDialogueFresh(id)) continue;
+            const auto person = session.roster().find(id);
+            const auto dialogue = session.remoteDialogues().find(id);
+            if (person == session.roster().end() || dialogue == session.remoteDialogues().end()) continue;
+            const auto& preview = dialogue->second.values.preview;
+            if (preview.actor.empty() && preview.choice.empty() && preview.response.empty()) continue;
+            if (shown++) text += "\n\n";
+            text += person->second.name + " — " + (preview.actor.empty() ? dialogue->second.values.baseId : preview.actor);
+            if (!preview.choice.empty()) text += "\n" + std::string(coopText("Choice: ", "Выбор: ")) + preview.choice;
+            if (!preview.response.empty()) text += "\n" + preview.response;
+            if (shown == 2) break;
+        }
+        return text;
+    }
+
     inline std::vector<PartyHudRow> capturePartyHud(const ClientSession& session, const PlayerCell& local,
         const std::array<float, 3>& position, const PartyHudOptions& options)
     {

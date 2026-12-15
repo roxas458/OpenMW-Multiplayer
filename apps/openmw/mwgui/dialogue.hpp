@@ -152,6 +152,7 @@ namespace MWGui
         MWWorld::Ptr mtDialogueActor() const { return mPtr; }
         const std::string& mtDialogueTopic() const { return mMtDialogueTopic; }
         mwmp::DialogueChoiceState mtDialogueChoices() const;
+        const mwmp::DialoguePreview& mtDialoguePreview() const { return mMtPreview; }
 
         /// @return true if stale keywords were updated successfully
         bool setKeywords(const std::list<std::string>& keyWord);
@@ -161,7 +162,7 @@ namespace MWGui
         void addMessageBox(std::string_view text);
 
         void onFrame(float dt) override;
-        void clear() override { mMtDialogueTopic.clear(); mMtChoiceState = {}; resetReference(); }
+        void clear() override { mMtDialogueTopic.clear(); mMtChoiceState = {}; mMtPreview = {}; resetReference(); }
 
         void updateTopics();
 
@@ -198,6 +199,7 @@ namespace MWGui
 
         std::string mMtDialogueTopic;
         mwmp::DialogueChoiceState mMtChoiceState;
+        mwmp::DialoguePreview mMtPreview;
         bool mIsCompanion;
         std::list<std::string> mKeywords;
 

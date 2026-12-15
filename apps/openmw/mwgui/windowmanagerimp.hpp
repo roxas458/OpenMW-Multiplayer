@@ -172,6 +172,7 @@ namespace MWGui
         MWWorld::Ptr mtDialogueActor() const;
         std::string mtDialogueTopic() const;
         mwmp::DialogueChoiceState mtDialogueChoices() const;
+        mwmp::DialoguePreview mtDialoguePreview() const;
 
         bool isGuiMode() const override;
 
@@ -296,6 +297,7 @@ namespace MWGui
         bool isCoopPanelVisible() const;
         void closeCoopPanel();
         void updatePartyHud(const std::vector<mwmp::PartyHudRow>& rows, const mwmp::PartyHudOptions& options);
+        void updatePartyDialogue(const std::string& text, const mwmp::PartyHudOptions& options);
         void setPartyMapContext(mwmp::PartyMapContext context);
         void setPartyMapShare(std::function<bool(const mwmp::PartyMapContext&, const mwmp::PartyWaypoint&)> handler);
         void updatePartyNameplates(const std::vector<mwmp::PartyNameplate>& plates);

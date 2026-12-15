@@ -8,6 +8,7 @@
 #include <MyGUI_ScrollView.h>
 #include <MyGUI_TextBox.h>
 #include <MyGUI_TextIterator.h>
+#include <MyGUI_ISubWidgetText.h>
 
 #include <components/esm3/loadgmst.hpp>
 #include <components/esm3/loadmgef.hpp>
@@ -628,6 +629,26 @@ namespace MWGui
         }
     }
 
+    void HUD::setPartyDialogue(const std::string& text, const mwmp::PartyHudOptions& options)
+    {
+        const auto view = MyGUI::RenderManager::getInstance().getViewSize();
+        if (text.empty() || view.width < 600 || view.height < 360)
+        { if (mPartyDialogue) mPartyDialogue->setVisible(false); return; }
+        if (!mPartyDialogue)
+        {
+            mPartyDialogue = mMainWidget->createWidget<MyGUI::TextBox>("SandText",
+                MyGUI::IntCoord(0, 0, 320, 180), MyGUI::Align::Default);
+            mPartyDialogue->setNeedMouseFocus(false);
+            mPartyDialogue->setTextAlign(MyGUI::Align::Left | MyGUI::Align::Top);
+            if (auto* sub = mPartyDialogue->getSubWidgetText()) sub->setWordWrap(true);
+        }
+        const int width = std::clamp(view.width / 3, 280, 540);
+        mPartyDialogue->setCoord(view.width - width - 18, 30, width, std::max(120, view.height * 2 / 5));
+        mPartyDialogue->setAlpha(static_cast<float>(std::clamp(options.opacity, 25u, 100u)) / 100.f);
+        mPartyDialogue->setCaption(MyGUI::UString(MyGUI::TextIterator::toTagsString(text)));
+        mPartyDialogue->setVisible(true);
+    }
+
     void HUD::setPartyNameplates(const std::vector<mwmp::PartyNameplate>& plates)
     {
         const auto view = MyGUI::RenderManager::getInstance().getViewSize();
@@ -662,6 +683,7 @@ namespace MWGui
     void HUD::clear()
     {
         setPartyHud({});
+        setPartyDialogue({});
         setPartyNameplates({});
         setPartyMarkers({});
         mEnemyActor = {};

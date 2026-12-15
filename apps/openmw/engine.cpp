@@ -1612,6 +1612,7 @@ void OMW::Engine::go()
         if (!partyHudAvailable && mtPartyHudActive)
         {
             mWindowManager->updatePartyHud({}, mtCoopMenu.hudOptions());
+            mWindowManager->updatePartyDialogue({}, mtCoopMenu.hudOptions());
             mtPartyHudActive = false;
         }
         if (partyHudAvailable && std::chrono::steady_clock::now() >= mtNextPartyHud)
@@ -1626,6 +1627,7 @@ void OMW::Engine::go()
                     {pos.pos[0], pos.pos[1], pos.pos[2]}, mtCoopMenu.hudOptions());
             }
             mWindowManager->updatePartyHud(rows, mtCoopMenu.hudOptions());
+            mWindowManager->updatePartyDialogue(mwmp::capturePartyDialogue(*mMtSession, mtCoopMenu.hudOptions()), mtCoopMenu.hudOptions());
             mtPartyHudActive = true;
             mtNextPartyHud = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
         }
@@ -2174,7 +2176,7 @@ void OMW::Engine::go()
                             Log(Debug::Info) << "MT_OBJECT_CELL_TRANSITION kind=" << static_cast<int>(cell.kind);
                     }
                     if (!mMtRemoteValidation && !mtDialogue.pending())
-                        mMtSession->publishDialogue(haveLocal ? mwmp::captureDialogue(mWindowManager->mtDialogueActor(), cell, mWindowManager->mtDialogueTopic(), mWindowManager->mtDialogueChoices()) : mwmp::DialogueValues{});
+                        mMtSession->publishDialogue(haveLocal ? mwmp::captureDialogue(mWindowManager->mtDialogueActor(), cell, mWindowManager->mtDialogueTopic(), mWindowManager->mtDialogueChoices(), mWindowManager->mtDialoguePreview()) : mwmp::DialogueValues{});
                     if (haveLocal && !mMtRemoteValidation && !mMtSession->pendingTransfer() && now >= mtNextInventory)
                     {
                         const auto inventory = mwmp::captureInventory(mWorld->getPlayerPtr());

@@ -877,6 +877,11 @@ namespace MWGui
         }
     }
 
+    void WindowManager::updatePartyDialogue(const std::string& text, const mwmp::PartyHudOptions& options)
+    {
+        if (mHud) mHud->setPartyDialogue(options.dialogue && mHudEnabled && !isGuiMode() ? text : std::string{}, options);
+    }
+
     void WindowManager::setPartyMapContext(mwmp::PartyMapContext context)
     { if (mMap) mMap->setPartyMapContext(context); }
     void WindowManager::setPartyMapShare(std::function<bool(const mwmp::PartyMapContext&, const mwmp::PartyWaypoint&)> handler)
@@ -1871,6 +1876,11 @@ namespace MWGui
     mwmp::DialogueChoiceState WindowManager::mtDialogueChoices() const
     {
         return mDialogueWindow && containsMode(GM_Dialogue) ? mDialogueWindow->mtDialogueChoices() : mwmp::DialogueChoiceState{};
+    }
+
+    mwmp::DialoguePreview WindowManager::mtDialoguePreview() const
+    {
+        return mDialogueWindow && containsMode(GM_Dialogue) ? mDialogueWindow->mtDialoguePreview() : mwmp::DialoguePreview{};
     }
 
     bool WindowManager::containsMode(GuiMode mode) const

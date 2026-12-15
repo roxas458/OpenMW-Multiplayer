@@ -376,8 +376,13 @@ void Networking::processPreviewSnapshot(RakNet::Packet* packet)
             RakNet::BitStream out;
             if (entry.value.values.active && dialogueFresh(entry.received, now) && player != previewPlayers.end()
                 && npcCellInScope(player->second.value.cell, entry.value.values.cell)
-                && writeDialogueSession(out, guid, entry.value))
-                peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, packet->guid, false);
+                )
+            {
+                auto redacted = entry.value;
+                redacted.values.preview = {};
+                if (writeDialogueSession(out, guid, redacted))
+                    peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, packet->guid, false);
+            }
         }
         for (const auto& [guid, entry] : previewJournals)
         {
@@ -538,8 +543,16 @@ void Networking::processDialogueSession(RakNet::Packet* packet)
     RakNet::BitStream out;
     if (!writeDialogueSession(out, packet->guid, value)) return;
     previewDialogues.insert_or_assign(packet->guid, DialogueEntry{value, now});
+    const auto party = partyDirectory.wireState(coopParties, packet->guid.g);
+    auto redacted = value;
+    redacted.values.preview = dialoguePreviewForRecipient(value.values.preview, false);
+    RakNet::BitStream metadata;
+    if (!writeDialogueSession(metadata, packet->guid, redacted)) return;
     for (const auto& [guid, entry] : previewPlayers)
-        peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, guid, false);
+    {
+        const bool mayRead = guid == packet->guid || (party.id && party.members.contains(guid.g));
+        peer->Send(mayRead ? &out : &metadata, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, guid, false);
+    }
     if (changed) LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, value.values.active ? "MT_DIALOGUE_OPEN" : "MT_DIALOGUE_CLOSED");
 }
 

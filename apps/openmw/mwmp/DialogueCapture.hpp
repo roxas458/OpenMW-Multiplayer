@@ -9,7 +9,7 @@
 namespace mwmp
 {
     // Observe the actual native dialogue window's reference; never open a remote conversation.
-    inline DialogueValues captureDialogue(const MWWorld::Ptr& actor, const PlayerCell& playerCell, std::string_view topic = {}, const DialogueChoiceState& choices = {})
+    inline DialogueValues captureDialogue(const MWWorld::Ptr& actor, const PlayerCell& playerCell, std::string_view topic = {}, const DialogueChoiceState& choices = {}, const DialoguePreview& preview = {})
     {
         if (actor.isEmpty() || !actor.isInCell() || !actor.getClass().isActor()
             || actor.getRefData().getMtRemotePlayer() || actor.getRefData().isMtObjectReplica()
@@ -24,6 +24,7 @@ namespace mwmp
         const auto canonicalTopic = canonicalInventoryId(topic);
         if (validJournalId(canonicalTopic)) value.topicId = canonicalTopic;
         value.choices = choices;
+        value.preview = preview;
         return validDialogueSession({1, value}) && npcCellInScope(playerCell, value.cell) ? value : DialogueValues{};
     }
 }

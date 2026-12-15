@@ -96,6 +96,7 @@ namespace mwmp
         bool panel = true, map = true, distance = true, notices = true;
         bool nameplates = true, direction = true;
         unsigned scale = 100, opacity = 100;
+        bool dialogue = true;
         bool operator==(const PartyHudOptions&) const = default;
     };
 }

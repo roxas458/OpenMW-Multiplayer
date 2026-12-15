@@ -24,6 +24,50 @@ namespace mwmp
         if (!c.complete && c.offered.size() != maxDialogueChoices) return false;
         return std::set<std::int32_t>(c.offered.begin(), c.offered.end()).size() == c.offered.size();
     }
+    inline constexpr std::size_t maxDialogueNameBytes = 128, maxDialogueChoiceBytes = 256,
+        maxDialogueResponseBytes = 2048;
+
+    // Whole UTF-8 code points only; no embedded control bytes or NULs.
+    inline std::string boundedDialogueText(std::string_view input, std::size_t limit)
+    {
+        std::string out;
+        for (std::size_t i = 0; i < input.size() && out.size() < limit;)
+        {
+            const auto c = static_cast<unsigned char>(input[i]);
+            const unsigned n = c < 0x80 ? 1 : c >= 0xc2 && c <= 0xdf ? 2
+                : c >= 0xe0 && c <= 0xef ? 3 : c >= 0xf0 && c <= 0xf4 ? 4 : 0;
+            if (!n || i + n > input.size() || out.size() + n > limit) break;
+            bool valid = true;
+            for (unsigned j = 1; j < n; ++j)
+                valid &= (static_cast<unsigned char>(input[i + j]) & 0xc0) == 0x80;
+            if (n >= 3)
+            {
+                const auto second = static_cast<unsigned char>(input[i + 1]);
+                if ((c == 0xe0 && second < 0xa0) || (c == 0xed && second >= 0xa0)
+                    || (c == 0xf0 && second < 0x90) || (c == 0xf4 && second >= 0x90)) valid = false;
+            }
+            if (!valid) break;
+            if (n == 1 && ((c < 32 && c != '\n' && c != '\t') || c == 127)) out += ' ';
+            else out.append(input.substr(i, n));
+            i += n;
+        }
+        return out;
+    }
+
+    struct DialoguePreview
+    {
+        std::string actor, choice, response;
+        bool operator==(const DialoguePreview&) const = default;
+    };
+    inline bool validDialoguePreview(const DialoguePreview& p)
+    {
+        return boundedDialogueText(p.actor, maxDialogueNameBytes) == p.actor
+            && boundedDialogueText(p.choice, maxDialogueChoiceBytes) == p.choice
+            && boundedDialogueText(p.response, maxDialogueResponseBytes) == p.response;
+    }
+    inline DialoguePreview dialoguePreviewForRecipient(const DialoguePreview& p, bool senderOrPartyMember)
+    { return senderOrPartyMember ? p : DialoguePreview{}; }
+
     struct DialogueValues
     {
         bool active = false;
@@ -34,6 +78,7 @@ namespace mwmp
         // Last observed topic of this conversation, not a remote script command.
         std::string topicId;
         DialogueChoiceState choices;
+        DialoguePreview preview;
         bool operator==(const DialogueValues&) const = default;
     };
     // A placed reference keeps its identity across cell moves. Record names and
@@ -92,6 +137,7 @@ namespace mwmp
         if (!d.active) return d == DialogueValues{};
         return validCell(d.cell) && d.cell.kind != CellKind::Unavailable
             && d.contentFile >= 0 && d.contentFile < 1000 && d.reference && validJournalId(d.baseId)
-            && (d.topicId.empty() || validJournalId(d.topicId)) && validDialogueChoices(d.choices);
+            && (d.topicId.empty() || validJournalId(d.topicId)) && validDialogueChoices(d.choices)
+            && validDialoguePreview(d.preview);
     }
 }

@@ -37,7 +37,7 @@ namespace mwmp
                 return actor.contentFile == saved.contentFile && actor.reference == saved.reference;
             });
             if (found == observed.actors.end() || canonicalCellId(found->baseId) != canonicalCellId(saved.baseId)
-                || !found->statistics.present) return false;
+                || !found->statistics.present || found->companion || found->summoned) return false;
         }
         return true;
     }

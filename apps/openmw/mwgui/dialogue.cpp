@@ -478,6 +478,7 @@ namespace MWGui
 
         mMtDialogueTopic.clear();
         mMtChoiceState = {};
+        mMtPreview = {};
         bool sameActor = (mPtr == actor);
         if (!sameActor)
         {
@@ -491,6 +492,7 @@ namespace MWGui
         }
 
         mPtr = actor;
+        mMtPreview.actor = mwmp::boundedDialogueText(mPtr.getClass().getName(mPtr), mwmp::maxDialogueNameBytes);
         mGoodbye = false;
         mTopicsList->setEnabled(true);
 
@@ -553,6 +555,7 @@ namespace MWGui
             return;
         mMtDialogueTopic.clear();
         mMtChoiceState = {};
+        mMtPreview = {};
         // Reset history
         mHistoryContents.clear();
     }
@@ -756,6 +759,8 @@ namespace MWGui
         {
             mMtDialogueTopic = topicId;
             mMtChoiceState = {};
+            mMtPreview.choice = mwmp::boundedDialogueText(topicId, mwmp::maxDialogueChoiceBytes);
+            mMtPreview.response.clear();
         }
         MWBase::Environment::get().getDialogueManager()->keywordSelected(topicId, mCallback.get());
         updateTopics();
@@ -791,6 +796,10 @@ namespace MWGui
         {
             if (++mMtChoiceState.selection == 0) ++mMtChoiceState.selection;
             mMtChoiceState.selected = id;
+            const auto selected = std::find_if(choices.begin(), choices.end(),
+                [id](const auto& choice) { return choice.second == id; });
+            mMtPreview.choice = mwmp::boundedDialogueText(selected->first, mwmp::maxDialogueChoiceBytes);
+            mMtPreview.response.clear();
         }
         manager->questionAnswered(id, mCallback.get());
         updateTopics();
@@ -800,6 +809,7 @@ namespace MWGui
     {
         mMtDialogueTopic.clear();
         mMtChoiceState = {};
+        mMtPreview = {};
         MWBase::Environment::get().getDialogueManager()->goodbyeSelected();
         MWBase::Environment::get().getWindowManager()->removeGuiMode(MWGui::GM_Dialogue);
         resetReference();
@@ -812,6 +822,8 @@ namespace MWGui
 
     void DialogueWindow::addResponse(std::string_view title, std::string_view text, bool needMargin)
     {
+        if (!mPtr.isEmpty())
+            mMtPreview.response = mwmp::boundedDialogueText(text, mwmp::maxDialogueResponseBytes);
         mHistoryContents.push_back(std::make_unique<Response>(text, title, needMargin));
         updateHistory();
     }
@@ -858,6 +870,7 @@ namespace MWGui
     {
         mMtDialogueTopic.clear();
         mMtChoiceState = {};
+        mMtPreview = {};
         MWBase::Environment::get().getWindowManager()->removeGuiMode(GM_Dialogue);
     }
 

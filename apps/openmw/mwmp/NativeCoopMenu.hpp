@@ -324,7 +324,8 @@ namespace mwmp
                         + coopText("Opacity: ", "Непрозрачность: ") + std::to_string(mHudOptions.opacity) + "%";
                     buttons = {coopText("Back", "Назад"), coopText("Size", "Размер"), coopText("Opacity", "Прозрачность"),
                         mHudOptions.nameplates ? coopText("Hide names", "Скрыть имена") : coopText("Show names", "Показать имена"),
-                        mHudOptions.direction ? coopText("Hide direction", "Скрыть направление") : coopText("Show direction", "Показать направление")};
+                        mHudOptions.direction ? coopText("Hide direction", "Скрыть направление") : coopText("Show direction", "Показать направление"),
+                        mHudOptions.dialogue ? coopText("Hide party dialogue", "Скрыть диалоги отряда") : coopText("Show party dialogue", "Показать диалоги отряда")};
                     break;
                 default: return;
             }
@@ -372,6 +373,8 @@ namespace mwmp
                     && scale >= 75 && scale <= 125 && opacity >= 25 && opacity <= 100)
                 { mHudOptions.nameplates = names != 0; mHudOptions.direction = direction != 0;
                   mHudOptions.scale = static_cast<unsigned>(scale); mHudOptions.opacity = static_cast<unsigned>(opacity); }
+                int dialogue{};
+                if (in >> dialogue && (dialogue == 0 || dialogue == 1)) mHudOptions.dialogue = dialogue != 0;
             }
         }
         bool saveHudOptions() const
@@ -382,7 +385,7 @@ namespace mwmp
                 auto temp = mHudPreference; temp += ".tmp";
                 std::ofstream out(temp, std::ios::trunc);
                 out << mHudOptions.panel << ' ' << mHudOptions.map << ' ' << mHudOptions.distance << ' ' << mHudOptions.notices << ' ' << mHudOptions.nameplates << ' ' << mHudOptions.direction << ' '
-                    << mHudOptions.scale << ' ' << mHudOptions.opacity << '\n';
+                    << mHudOptions.scale << ' ' << mHudOptions.opacity << ' ' << mHudOptions.dialogue << '\n';
                 out.flush(); out.close();
                 if (!out) return false;
                 std::filesystem::rename(temp, mHudPreference);
@@ -539,6 +542,7 @@ namespace mwmp
                         else if (choice == 2) mHudOptions.opacity = mHudOptions.opacity <= 25 ? 100 : mHudOptions.opacity - 25;
                         else if (choice == 3) mHudOptions.nameplates = !mHudOptions.nameplates;
                         else if (choice == 4) mHudOptions.direction = !mHudOptions.direction;
+                        else if (choice == 5) mHudOptions.dialogue = !mHudOptions.dialogue;
                         if (!saveHudOptions()) ui.messageBox(coopText("[MT] Preference not saved.", "[MT] Настройка не сохранена."), MWGui::ShowInDialogueMode_Never);
                         open(Page::HudAppearance, *session, ui, follow, game);
                     }
