@@ -970,7 +970,9 @@ bool Networking::dynamicAiTargetsOwned(const DynamicAiCheckpoint& state, RakNet:
         {
             const RakNet::RakNetGUID target(p.playerTarget);
             const auto live = previewPlayers.find(target);
+            const auto stats = previewStatistics.find(target);
             if (live == previewPlayers.end() || !authorityParticipant(target, now)
+                || (stats != previewStatistics.end() && stats->second.value.values.dead)
                 || !npcCellInScope(state.cell, live->second.value.cell)) return false;
             continue;
         }
