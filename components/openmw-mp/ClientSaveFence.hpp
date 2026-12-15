@@ -51,6 +51,13 @@ namespace mwmp
             return result;
         }
 
+        // Native startup recovery only supports one outstanding entry.
+        bool recordSingle(std::uint64_t origin, std::uint32_t sequence, std::uint64_t revision,
+            std::string_view details) noexcept
+        {
+            return !blocked() && !details.empty() && record(origin, sequence, revision, details);
+        }
+
         bool record(std::uint64_t origin, std::uint32_t sequence, std::uint64_t revision,
             std::string_view details = {}) noexcept
         {

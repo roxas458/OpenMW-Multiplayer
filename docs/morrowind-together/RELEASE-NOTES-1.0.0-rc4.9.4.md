@@ -15,3 +15,10 @@ Protocol 71, MTW v20 and native save format 38 unchanged.
 ## Validation pending
 
 Launcher self-test covers separate directories, copy preservation and --user-data arguments. Native tests from RC4.9.3 remain enabled. Test new profile with an unresolved legacy fence, resume legacy profile, import official v37 from a disposable copy, verify character level, stats, skills, spells, inventory and journal offline then on a new private server, save v38, reload, confirm source bytes unchanged, reject mismatched content order, and reconnect with two clients. Server quest/NPC world state is separate; importing one save does not migrate a single-player campaign into the shared server archive. Test real modded saves separately. No retail character transfer has yet been confirmed.
+
+## Stability follow-up
+
+- Exclusive OS-backed client data-directory lock prevents concurrent fork clients from writing the same saves/fence; stale marker after a crash is not a held lock. This does not lock unmodified upstream OpenMW processes. Choose separate profiles for two clients.
+- Missing remembered profile no longer silently falls back to the legacy profile.
+- Restrict native transaction journals to one outstanding operation because startup recovery supports one MT2 entry. After confirmed settlement, save before the next shared transfer. A failed submission or partial native rollback without a definitive outcome retains the fence and blocks checkpointing; manual review may still be required. Do not retry or discard that journal. Deleting save slots is also blocked while recovery is pending.
+- Added standalone filesystem lock and single-journal regression coverage. Full Windows compilation, native multiplayer and retail tests remain required.

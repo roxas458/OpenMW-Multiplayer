@@ -68,3 +68,8 @@ add_test(NAME mt-script-revision-test COMMAND mt-script-revision-test)
 add_executable(mt-startup-recovery-save-test startup_recovery_save_test.cpp)
 target_link_libraries(mt-startup-recovery-save-test PRIVATE morrowind-together-transport)
 add_test(NAME mt-startup-recovery-save-test COMMAND mt-startup-recovery-save-test)
+
+add_executable(mt-client-profile-lock-test profile_lock_test.cpp)
+target_compile_features(mt-client-profile-lock-test PRIVATE cxx_std_20)
+target_include_directories(mt-client-profile-lock-test PRIVATE "${MT_ROOT}")
+add_test(NAME mt-client-profile-lock-test COMMAND mt-client-profile-lock-test)

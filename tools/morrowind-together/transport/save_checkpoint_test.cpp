@@ -77,7 +77,10 @@ int main()
     const auto evidence = MWState::saveSibling(path, ".mt-checkpoint.0");
     check(read(evidence).starts_with("MT-CHECKPOINT1 7 "));
     check(read(evidence).ends_with("MT2 101 4 10 6265666f7265206974656d20320a\n"));
-    check(live.record(101, 5, 11, "other") && live.checkpointSaved(path));
+    check(live.recordSingle(101, 5, 11, "other"));
+    check(!live.recordSingle(101, 6, 12, "second outstanding transfer"));
+    check(read(journal) == "MT2 101 5 11 6f74686572\n");
+    check(live.checkpointSaved(path));
     check(read(MWState::saveSibling(path, ".mt-checkpoint.1")).ends_with("MT2 101 5 11 6f74686572\n"));
     fs::remove(path);
     check(MWState::saveArtifactsExist(path));

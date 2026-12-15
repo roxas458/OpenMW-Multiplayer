@@ -1064,6 +1064,7 @@ void OMW::Engine::go()
     mwmp::ClientSaveFence mtSaveFence(mtRecoveryPath);
     const bool mtStartupRecovery = mMtPort != 0 && !mMtRemoteValidation && mtSaveFence.blocked();
     bool mtRecoveryLoading = false, mtRecoverySaving = false, mtRecoveryFailed = false;
+    bool mtTransferConfirmed = false;
     bool mtReconnectAfterLoad = false;
     if (mMtPort != 0)
     {
@@ -1091,8 +1092,16 @@ void OMW::Engine::go()
         mStateManager->setMtExactSaveContent(!mMtRemoteValidation);
         if (!mMtRemoteValidation)
         {
-            mMtSession->setTransferCheckpointHook([this, &mtSaveFence](const mwmp::ClientSession::PendingTransfer& pending) {
+            mMtSession->setTransferCheckpointHook([this, &mtSaveFence, &mtTransferConfirmed](const mwmp::ClientSession::PendingTransfer& pending) {
                 const auto& request = pending.request;
+                if (mtSaveFence.blocked())
+                {
+                    mWindowManager->messageBox(mtTransferConfirmed
+                        ? "[MT] Save the settled character before another shared item transfer."
+                        : "[MT] Previous transfer is unresolved. Preserve saves and recovery journal.",
+                        MWGui::ShowInDialogueMode_Never);
+                    return false;
+                }
                 // Do not create a new transaction journal without a recoverable
                 // native base save. The hook runs before reservation or send.
                 const auto fingerprint = mwmp::recoverySaveFingerprint(mStateManager->lastSavegame());
@@ -1120,18 +1129,21 @@ void OMW::Engine::go()
                 for (const auto& [id, delta] : pending.plan.playerDelta)
                     details << "delta " << Fence::hex(id) << ' ' << delta << '\n';
                 details << "base-hash " << fingerprint->first << ' ' << fingerprint->second << '\n';
-                const bool recorded = mtSaveFence.record(request.origin, request.sequence, request.cellRevision, details.str());
+                mtTransferConfirmed = false;
+                const bool recorded = mtSaveFence.recordSingle(request.origin, request.sequence, request.cellRevision, details.str());
                 if (!recorded) Log(Debug::Error) << "MT_TRANSFER_CHECKPOINT_WRITE_FAILED";
                 return recorded;
             });
-            mStateManager->setMtCheckpointSaved([this, &mtSaveFence](const std::filesystem::path& save) {
+            mStateManager->setMtCheckpointSaved([this, &mtSaveFence, &mtTransferConfirmed, &mtRecoverySaving](const std::filesystem::path& save) {
                 if (!mMtSession || mMtSession->pendingTransfer()) return;
+                if (mtSaveFence.blocked() && !mtTransferConfirmed && !mtRecoverySaving) return;
                 if (!mtSaveFence.checkpointSaved(save))
                     Log(Debug::Error) << "MT_TRANSFER_CHECKPOINT_CLEAR_FAILED; preserve the recovery marker";
+                else mtTransferConfirmed = false;
             });
         }
         mStateManager->setMtTransferGuard([this, &mtTransferGame, &mtSaveFence, &mtRecoveryLoading,
-            &mtRecoverySaving, &mtRecoveryFailed](bool saving) {
+            &mtRecoverySaving, &mtRecoveryFailed, &mtTransferConfirmed](bool saving) {
             if (mtRecoveryFailed)
             {
                 mWindowManager->messageBox("[MT] Recovery requires review. Preserve the original save and journal; restart after resolving the transaction.");
@@ -1147,6 +1159,12 @@ void OMW::Engine::go()
             const auto* transfer = mMtSession->pendingTransfer();
             if (!transfer)
             {
+                if (saving && !mMtRemoteValidation && mtSaveFence.blocked() && !mtTransferConfirmed)
+                {
+                    mWindowManager->messageBox("[MT] Transfer outcome is unconfirmed. Keep the original save and journal; reconnect for recovery.",
+                        MWGui::ShowInDialogueMode_Never);
+                    return true;
+                }
                 if (!saving && !mMtRemoteValidation && mtSaveFence.blocked())
                 {
                     mWindowManager->messageBox("[MT] Save the settled character before loading or starting another game.", MWGui::ShowInDialogueMode_Never);
@@ -1707,8 +1725,12 @@ void OMW::Engine::go()
                     {
                         if (transfer->status == mwmp::TransferStatus::Conflict)
                             mWindowManager->messageBox("OpenMW Multiplayer: transfer refused. Review the refreshed contents.");
+                        mtTransferConfirmed = true;
                         mMtSession->finishTransfer();
                         mtNextInventory = mtNextObjectBinding = now;
+                        if (!mMtRemoteValidation && mtSaveFence.blocked())
+                            mWindowManager->messageBox("[MT] Transfer settled. Save before the next shared item transfer.",
+                                MWGui::ShowInDialogueMode_Never);
                     }
                 }
                 const auto doorRequests = mMtSession->takeDoorRequests();

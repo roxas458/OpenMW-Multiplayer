@@ -14,6 +14,7 @@
 #ifdef MT_CLIENT_INTEGRATION
 #include "mwmp/ClientSession.hpp"
 #include <components/openmw-mp/Version.hpp>
+#include <components/openmw-mp/ClientProfileLock.hpp>
 #endif
 
 #include <boost/program_options/variables_map.hpp>
@@ -251,7 +252,14 @@ int runApplication(int argc, char* argv[])
         if (!Misc::checkRequiredOSGPluginsArePresent())
             return 1;
 
+#ifdef MT_CLIENT_INTEGRATION
+        // Keep the lock alive through engine teardown, not merely the frame loop.
+        mwmp::ClientProfileLock profileLock(cfgMgr.getUserDataPath());
         engine->go();
+        engine.reset();
+#else
+        engine->go();
+#endif
     }
 
     return 0;

@@ -25,6 +25,7 @@ namespace Launcher::Multiplayer
     {
         if (activeLanguage()!="ru") return QString::fromUtf8(source);
         static const QHash<QString,QString> dictionary{
+            {QString::fromUtf8("Missing client profile — select another"),QString::fromUtf8("Профиль отсутствует — выберите другой")},
             {QString::fromUtf8("Existing OpenMW saves / recovery"),QString::fromUtf8("Существующие сохранения OpenMW / восстановление")},
             {QString::fromUtf8("Isolated profile %1"),QString::fromUtf8("Отдельный профиль %1")},
             {QString::fromUtf8("Client save profile"),QString::fromUtf8("Профиль сохранений")},

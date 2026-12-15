@@ -347,6 +347,15 @@ namespace Launcher::Multiplayer
         }
         const auto remembered = clientProfiles.findData(prefs.value("clientProfile", "").toString());
         if (remembered >= 0) clientProfiles.setCurrentIndex(remembered);
+        else
+        {
+            const auto missingId = prefs.value("clientProfile", "").toString();
+            if (!missingId.isEmpty())
+            {
+                clientProfiles.addItem(mtTr("Missing client profile — select another"), missingId);
+                clientProfiles.setCurrentIndex(clientProfiles.count() - 1);
+            }
+        }
         form.addRow(mtTr("Client save profile"), &clientProfiles);
         QPushButton freshClient(mtTr("New game profile")), importClient(mtTr("Import OpenMW save"));
         QHBoxLayout clientActions;
