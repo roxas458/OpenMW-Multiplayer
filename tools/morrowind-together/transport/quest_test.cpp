@@ -1,6 +1,8 @@
 #include <components/openmw-mp/QuestStageSync.hpp>
 #include <components/openmw-mp/CoopParty.hpp>
 #include <components/openmw-mp/WorldStorage.hpp>
+#include <components/openmw-mp/PartyIdentity.hpp>
+#include <components/openmw-mp/Packets/Player/CoopParty.hpp>
 #include <components/openmw-mp/QuestFollowPolicy.hpp>
 #include <components/openmw-mp/GlobalSync.hpp>
 #include <components/openmw-mp/QuestRewardSync.hpp>
@@ -200,6 +202,70 @@ int main()
     check(handoff.apply(21, PartyAction::Create) && handoff.apply(21, PartyAction::Invite, 22));
     check(handoff.apply(22, PartyAction::Accept, 21) && handoff.disconnect(21));
     check(handoff.state(22).leader == 22 && !handoff.state(21).id);
+    // Stable identity does not depend on a display name or old transport ID.
+    PartyIdentityDirectory directory;
+    const std::string firstKey = "1a111111-1111-4111-8111-111111111111";
+    const std::string secondKey = "2b222222-2222-4222-8222-222222222222";
+    const std::string thirdKey = "3c333333-3333-4333-8333-333333333333";
+    check(directory.bind(101, firstKey, "Player"));
+    check(!directory.bind(102, firstKey, "Player"));
+    check(directory.bind(102, secondKey, "Player"));
+    check(directory.bind(103, thirdKey, "Player"));
+    check(directory.identity(101) == 1 && directory.identity(102) == 2 && directory.identity(103) == 3);
+    CoopPartyRegistry durable;
+    check(durable.apply(1, PartyAction::Create));
+    check(durable.apply(1, PartyAction::Invite, 2));
+    check(durable.apply(2, PartyAction::Accept, 1));
+    auto& durableGroup = durable.parties.at(durable.state(1).id);
+    check(durableGroup.quests.refresh({{1, &left}}));
+    durable.checkpoint(durable.state(1).id);
+    const auto live = directory.wireState(durable, 101);
+    check(validPartyState(live) && live.identity == 1 && live.leader == 101 && partyAllows(live, 101, 102));
+    check(live.quests.entries.at(id).owner == 101);
+    check(!partyAllows(live, 101, 103));
+    directory.detach(102);
+    const auto offline = directory.wireState(durable, 101);
+    check(validPartyState(offline) && offline.offline.contains(2) && !offline.members.contains(102));
+    PersistentWorld partyDisk;
+    partyDisk.partyArchives = durable.archives;
+    partyDisk.partyIdentities = directory.records;
+    partyDisk.partyRosters = durable.rosters();
+    WorldStorageBytes partyBytes;
+    check(encodePersistentWorld(partyDisk, "identity-test", partyBytes));
+    PersistentWorld partyLoaded;
+    check(decodePersistentWorld(partyBytes, "identity-test", partyLoaded) == WorldStorageStatus::Valid);
+    check(partyLoaded.partyRosters == partyDisk.partyRosters && partyLoaded.partyIdentities == partyDisk.partyIdentities);
+    CoopPartyRegistry recoveredParty;
+    PartyIdentityDirectory recoveredDirectory;
+    recoveredDirectory.records = partyLoaded.partyIdentities;
+    check(recoveredParty.restoreArchives(partyLoaded.partyArchives));
+    check(recoveredParty.restoreRosters(partyLoaded.partyRosters, recoveredDirectory.records));
+    check(recoveredDirectory.bind(201, secondKey, "Renamed"));
+    auto memberState = recoveredDirectory.wireState(recoveredParty, 201);
+    check(validPartyState(memberState) && memberState.id && !memberState.leader && memberState.offline.contains(1));
+    check(recoveredDirectory.bind(202, firstKey, "Player"));
+    check(!recoveredDirectory.bind(203, firstKey, "Player"));
+    memberState = recoveredDirectory.wireState(recoveredParty, 201);
+    check(memberState.leader == 202 && partyAllows(memberState, 201, 202));
+    check(!recoveredParty.apply(2, PartyAction::Kick, 1));
+    recoveredDirectory.detach(201);
+    check(recoveredParty.apply(1, PartyAction::KickOffline, 2));
+    check(recoveredDirectory.bind(204, secondKey, "Player"));
+    check(!recoveredDirectory.wireState(recoveredParty, 204).id);
+    auto invalidDirectory = partyLoaded.partyIdentities;
+    invalidDirectory.at(2).key = invalidDirectory.at(1).key;
+    check(!validPartyDirectory(invalidDirectory, partyLoaded.partyRosters, partyLoaded.partyArchives));
+    RakNet::BitStream wire;
+    check(writePartyState(wire, RakNet::RakNetGUID{}, live));
+    unsigned char partyType{}; RakNet::RakNetGUID partySender; PartyState decodedParty;
+    check(wire.Read(partyType) && partyType == ID_MT_COOP_PARTY && wire.Read(partySender)
+        && readPartyState(wire, decodedParty) && decodedParty.identity == live.identity && decodedParty.members == live.members);
+    RakNet::BitStream binding;
+    check(writePartyRequest(binding, RakNet::RakNetGUID{}, 1, PartyAction::BindIdentity, 0, firstKey));
+    std::uint32_t bindSequence{}; PartyAction bindAction{}; RemotePlayerId bindTarget{}; std::string decodedKey;
+    check(binding.Read(partyType) && binding.Read(partySender)
+        && readPartyRequest(binding, bindSequence, bindAction, bindTarget, decodedKey)
+        && bindAction == PartyAction::BindIdentity && decodedKey == firstKey);
     DialogueValues actor{true, PlayerCell::interior("inn"), 7, 23, "actor"};
     auto caseVariant = actor;
     caseVariant.baseId = "ACTOR";

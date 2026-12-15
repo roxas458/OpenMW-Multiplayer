@@ -8,17 +8,17 @@ Independent open-source multiplayer project based on OpenMW 0.51.0 and TES3MP, p
 
 [![Windows validation](https://github.com/roxas458/OpenMW-Multiplayer/actions/workflows/mt-windows-server.yml/badge.svg?branch=main)](https://github.com/roxas458/OpenMW-Multiplayer/actions/workflows/mt-windows-server.yml)
 ![Development status](https://img.shields.io/badge/status-release%20candidate-orange)
-![Protocol](https://img.shields.io/badge/protocol-73-blue)
+![Protocol](https://img.shields.io/badge/protocol-74-blue)
 ![License](https://img.shields.io/badge/license-GPL--3.0-blue)
 
 ## Development status
 
 | Component | Current state |
 | --- | --- |
-| Development candidate | 1.0.0 RC4.16.0 party archive and native interface improvements (source candidate; validation pending) |
+| Development candidate | 1.0.0 RC4.17.0 persistent party identity and recovery (source candidate; validation pending) |
 | Engine | OpenMW 0.51.0 |
-| Network protocol | 73 (matching RC4.16.0 client/server required) |
-| World archive | MTW v21 (reads v20 and older supported archives; back up before upgrade) |
+| Network protocol | 74 (matching RC4.17.0 client/server required) |
+| World archive | MTW v22 (reads v21 and older supported archives; back up before upgrade) |
 | Windows x64 | Last verified: [RC4.11.2 validation](https://github.com/roxas458/OpenMW-Multiplayer/actions/runs/49473670840) |
 | Public stable release | Not yet published |
 
@@ -43,7 +43,7 @@ These features are implemented to varying degrees; passing automated validation 
 
 RC4.7 changes the multiplayer client and server to `openmw-mp.exe` and `openmw-mp-server.exe`. The launcher remains `openmw-launcher.exe`. Use a fresh extracted package; do not mix binaries from different builds. Pre-RC4.7 packages still use the legacy TES3MP filenames. Existing save and configuration formats are unchanged by this rename.
 
-During connected gameplay, press F6 (if not bound) for Players, Quests, World and Settings pages. Create a party, invite another player and have them accept. Compatible journal progress defaults to on for party members; simple completion is opt-in. Party quest archives are saved by configured persistent servers; live membership and journal consent remain session-local. Reconnect requires a new invitation. The cooperative menu key can be rebound in Controls; menu language follows preferred locales. Console commands remain diagnostic.
+During connected gameplay, press F6 (if not bound) for Players, Quests, World and Settings pages. Create a party, invite another player and have them accept. Compatible journal progress defaults to on for party members; simple completion is opt-in. Party membership and quest archives can be restored using a private per-profile, per-endpoint credential on configured persistent servers. The existing transport is not encrypted: use trusted servers only, keep identity files and world archives private. Completion consent remains session-local. The cooperative menu key can be rebound in Controls; menu language follows preferred locales. Console commands remain diagnostic.
 
 ## Documentation
 
@@ -53,6 +53,7 @@ During connected gameplay, press F6 (if not bound) for Players, Quests, World an
 - [Mod compatibility](docs/morrowind-together/RC4.6.3-MOD-COMPATIBILITY.md)
 - [Lua multiplayer API](docs/morrowind-together/RC4.6.4-LUA-SYNC.md)
 - [Modded world validation](docs/morrowind-together/RC4.6.5-MODDED-WORLD.md)
+- [RC4.17.0 persistent party identity and recovery](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.17.0.md)
 - [RC4.16.0 party archive and native interface](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.16.0.md)
 - [RC4.15.0 party-scoped cooperative interface](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.15.0.md)
 - [RC4.14.0 cooperative settings and story-script integration](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.14.0.md)

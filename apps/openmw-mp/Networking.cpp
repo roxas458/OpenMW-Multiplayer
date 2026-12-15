@@ -563,6 +563,15 @@ void Networking::sendCoopParty(RakNet::RakNetGUID target)
 void Networking::refreshCoopParties()
 {
     const auto now = std::chrono::steady_clock::now();
+    for (auto it = partyInviteDeadlines.begin(); it != partyInviteDeadlines.end();)
+    {
+        if (!coopParties.invites.contains(it->first)) { it = partyInviteDeadlines.erase(it); continue; }
+        if (now < it->second) { ++it; continue; }
+        const auto live = partyDirectory.live(it->first);
+        coopParties.invites.erase(it->first);
+        it = partyInviteDeadlines.erase(it);
+        if (live) sendCoopParty(RakNet::RakNetGUID(live));
+    }
     for (auto& [id, group] : coopParties.parties)
     {
         std::map<RemotePlayerId, const PlayerJournal*> reports;
@@ -629,6 +638,16 @@ void Networking::processCoopParty(RakNet::Packet* packet)
     const auto targetStable = action == PartyAction::KickOffline ? target : partyDirectory.identity(target);
     if (target && (!targetStable || (action == PartyAction::KickOffline && partyDirectory.live(targetStable))))
     { sendCoopParty(packet->guid); return; }
+    // An invite cannot be accepted after the deadline, even between refresh ticks.
+    if (action == PartyAction::Accept)
+    {
+        const auto deadline = partyInviteDeadlines.find(stable);
+        if (deadline == partyInviteDeadlines.end() || now >= deadline->second)
+        {
+            coopParties.invites.erase(stable); partyInviteDeadlines.erase(stable);
+            sendCoopParty(packet->guid); return;
+        }
+    }
     auto before = coopParties;
     const bool dirtyBefore = worldStorageDirty;
     if (!coopParties.apply(stable, action, targetStable))
@@ -642,6 +661,7 @@ void Networking::processCoopParty(RakNet::Packet* packet)
             sendCoopParty(packet->guid); return;
         }
     }
+    if (action == PartyAction::Invite) partyInviteDeadlines[targetStable] = now + std::chrono::minutes(2);
     refreshCoopParties();
     for (const auto& [guid, entry] : previewPlayers) sendCoopParty(guid);
 }
