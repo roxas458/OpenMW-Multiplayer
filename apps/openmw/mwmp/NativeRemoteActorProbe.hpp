@@ -117,7 +117,7 @@ namespace mwmp
             const auto base = ESM::RefId::stringRefId(mBase);
             const auto* record = world.getStore().get<ESM::NPC>().search(base);
             if (!record || !record->mScript.empty() || !record->mInventory.mList.empty()
-                || !record->mSpells.mList.empty()) return;
+                || !record->mSpells.mList.empty()) { clear(world); return; }
             for (const auto& [id, state] : snapshots)
             {
                 const auto stats = statistics.find(id);
