@@ -1710,7 +1710,10 @@ void Networking::releaseObjectAuthority(RakNet::RakNetGUID owner, const PlayerCe
 void Networking::expireObjectAuthority(std::chrono::steady_clock::time_point now)
 {
     std::erase_if(previewObjects, [&](const auto& entry) {
-        if (objectLeaseFresh(entry.second.received, now) && authorityParticipant(entry.first.first, now)) return false;
+        const auto owner = previewPlayers.find(entry.first.first);
+        if (owner != previewPlayers.end() && objectLeaseFresh(entry.second.received, now)
+            && authorityParticipant(entry.first.first, now)
+            && npcCellInScope(owner->second.value.cell, entry.first.second)) return false;
         releaseObjectAuthority(entry.first.first, entry.first.second, entry.second.value.sequence);
         return true;
     });
@@ -1761,21 +1764,14 @@ void Networking::processObjectSnapshot(RakNet::Packet* packet)
             reconcileGroundCounts(value, progress->second);
         }
     }
-    if (acquiring && recoveredCells.contains(value.cell))
-    {
-        const auto progress = cellProgress.cells.find(value.cell);
-        if (progress == cellProgress.cells.end() || !recoveredCellCompatible(progress->second, value))
-        {
-            reportAuthorityConflict(packet->guid, "restored-cell");
-            return;
-        }
-    }
+    const bool restartProofPending = acquiring && recoveredCells.contains(value.cell);
     if (acquiring)
     {
         const auto progress = cellProgress.cells.find(value.cell);
-        if (progress != cellProgress.cells.end() && !liveCellAcquisitionCompatible(progress->second, value))
+        const auto* checkpoint = progress == cellProgress.cells.end() ? nullptr : &progress->second;
+        if (!objectAcquisitionCompatible(checkpoint, value, restartProofPending))
         {
-            reportAuthorityConflict(packet->guid, "live-cell-items");
+            reportAuthorityConflict(packet->guid, restartProofPending ? "restored-cell" : "live-cell-items");
             return;
         }
     }
@@ -1787,6 +1783,11 @@ void Networking::processObjectSnapshot(RakNet::Packet* packet)
     if (changed)
         if (const auto* progress = cellProgress.observe(value)) broadcastCellProgress(*progress);
     previewObjects.insert_or_assign(key, ObjectEntry{std::move(value), now});
+    if (restartProofPending)
+    {
+        recoveredCells.erase(key.second);
+        LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "MT_OBJECT_RECOVERY_CONFIRMED");
+    }
     for (const auto& [guid, entry] : previewPlayers)
         peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, guid, false);
     if (acquiring) LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "MT_OBJECT_AUTHORITY_ACQUIRED");

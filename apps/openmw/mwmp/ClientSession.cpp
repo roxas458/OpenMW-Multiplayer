@@ -667,9 +667,9 @@ unsigned mwmp::ClientSession::objectSuppressedCount() const { return mImpl->obje
 
 bool mwmp::ClientSession::hasRemoteObjectAuthority(const PlayerCell& cell) const
 {
-    const auto now = std::chrono::steady_clock::now();
-    for (const auto& [key, stamp] : mImpl->objectReceived)
-        if (!isLocalPlayer(key.first) && key.second == cell && objectLeaseFresh(stamp, now)) return true;
+    if (!worldReplayReady() || !npcCellInScope(mImpl->publishedCell, cell)) return false;
+    for (const auto& [key, batch] : mImpl->objects)
+        if (!isLocalPlayer(key.first) && key.second == cell && isObjectSnapshotFresh(key)) return true;
     return false;
 }
 
@@ -1462,8 +1462,8 @@ const mwmp::ObjectState* mwmp::ClientSession::sharedContainer(const PlayerCell& 
     for (const auto& [owner, batch] : mImpl->objects)
     {
         if (owner.second != cell || !isObjectSnapshotFresh(owner)) continue;
-        const auto* live = findContainer(batch, key, base);
-        if (live && live->container == saved->container && live->door == saved->door) return live;
+        if (const auto* live = matchingSharedContainer(batch, *progress->second.archive, key, base))
+            return live;
     }
     return nullptr;
 }
@@ -1480,8 +1480,8 @@ const mwmp::ObjectState* mwmp::ClientSession::sharedGroundStack(const PlayerCell
     for (const auto& [owner, batch] : mImpl->objects)
     {
         if (owner.second != cell || !isObjectSnapshotFresh(owner)) continue;
-        const auto* live = findGroundStack(batch, key, base);
-        if (live && live->count == saved->count) return live;
+        if (const auto* live = matchingSharedGroundStack(batch, *progress->second.archive, key, base))
+            return live;
     }
     return nullptr;
 }

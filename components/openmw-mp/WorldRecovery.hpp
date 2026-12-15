@@ -103,4 +103,15 @@ namespace mwmp
         // comparison. The existing live object path still validates such observations.
         return true;
     }
+
+    // The exact restart proof is required for the first successful lease after
+    // loading a persisted archive. Subsequent handoffs still require the live
+    // item/lock fence, but not a second complete restart proof.
+    inline bool objectAcquisitionCompatible(const CellProgress* progress, const ObjectBatch& candidate,
+        bool restartProofPending)
+    {
+        if (restartProofPending && (!progress || !recoveredCellCompatible(*progress, candidate)))
+            return false;
+        return validObjectBatch(candidate) && (!progress || liveCellAcquisitionCompatible(*progress, candidate));
+    }
 }

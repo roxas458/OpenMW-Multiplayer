@@ -2163,9 +2163,16 @@ void OMW::Engine::go()
                 }
                 else
                 {
+                    const bool enteredCell = cell != mtLastPublishedCell;
                     mtPublishedLocation = true;
                     mtLastPublishedCell = cell;
                     mtSnapshotRetryAt = now;
+                    if (enteredCell)
+                    {
+                        mtNextObject = mtNextObjectBinding = now;
+                        if (!mMtRemoteValidation)
+                            Log(Debug::Info) << "MT_OBJECT_CELL_TRANSITION kind=" << static_cast<int>(cell.kind);
+                    }
                     if (!mMtRemoteValidation && !mtDialogue.pending())
                         mMtSession->publishDialogue(haveLocal ? mwmp::captureDialogue(mWindowManager->mtDialogueActor(), cell, mWindowManager->mtDialogueTopic(), mWindowManager->mtDialogueChoices()) : mwmp::DialogueValues{});
                     if (haveLocal && !mMtRemoteValidation && !mMtSession->pendingTransfer() && now >= mtNextInventory)

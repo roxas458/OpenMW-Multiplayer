@@ -58,7 +58,16 @@ namespace mwmp
             ptr.getCellRef().getRefId().toString());
         const bool shared = ordinarySharedContainer(ptr);
         if (action == Action::Inspect)
-            return shared && authoritative && captureNativeContainer(ptr).present;
+        {
+            if (!shared || !authoritative || player.isEmpty() || !player.isInCell()
+                || captureCell(*player.getCell()->getCell()) != cell) return false;
+            // A guest may attempt to inspect between periodic binding passes.
+            // Reconcile only an identity-matched, validated server snapshot;
+            // never open a stale or unresolved local inventory on that basis.
+            if (captureNativeContainer(ptr) != authoritative->container)
+                applyNativeContainer(ptr, cell, *authoritative);
+            return captureNativeContainer(ptr) == authoritative->container;
+        }
         // Preserve the original owner-only path for stores that cannot be represented.
         // Never allow a guest to fall through to a local mutation, even at lease expiry.
         if (!shared && !shareableContainerLock(ptr) && session.hasLocalObjectAuthority(cell)) return false;
@@ -141,7 +150,14 @@ namespace mwmp
             }
         }
         else object = captureObjectState(ptr, cell);
-        if (!object || object->kind != ObjectKind::GroundItem) return sharedKey.has_value();
+        if (!object || object->kind != ObjectKind::GroundItem)
+        {
+            // A supported static stack that failed snapshot validation is not
+            // safe for a local pickup, even if this client owns the cell.
+            MWBase::Environment::get().getWindowManager()->messageBox(
+                "[MT] Ground item state is unavailable. Wait for synchronization.");
+            return true;
+        }
         const auto refuse = [](const char* reason) {
             MWBase::Environment::get().getWindowManager()->messageBox(reason);
             return true;

@@ -92,6 +92,28 @@ namespace mwmp
         return nullptr;
     }
 
+    // The live object and durable archive must describe the same identity and
+    // quantities. Keep lock/trap checks for containers; a missing live object
+    // or a count-zero pickup is never made interactable by the archive alone.
+    inline const ObjectState* matchingSharedContainer(const ObjectBatch& live, const ObjectBatch& archive,
+        ObjectKey key, std::string_view base)
+    {
+        if (live.cell != archive.cell) return nullptr;
+        const auto* current = findContainer(live, key, base);
+        const auto* saved = findContainer(archive, key, base);
+        return current && saved && current->container == saved->container && current->door == saved->door
+            ? current : nullptr;
+    }
+
+    inline const ObjectState* matchingSharedGroundStack(const ObjectBatch& live, const ObjectBatch& archive,
+        ObjectKey key, std::string_view base)
+    {
+        if (live.cell != archive.cell) return nullptr;
+        const auto* saved = findGroundStack(archive, key, base);
+        const auto* current = findGroundStack(live, key, base);
+        return saved && current && saved->count && current->count == saved->count ? current : nullptr;
+    }
+
     // Never resurrect a static pickup from a stale owner snapshot. This also
     // protects count-zero tombstones after a lease transfer or server restart.
     inline bool reconcileGroundCounts(ObjectBatch& batch, const CellProgress& progress)

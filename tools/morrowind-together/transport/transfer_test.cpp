@@ -61,6 +61,21 @@ int main()
     check(reconcileContainerPayloads(late, progress) && late.objects == live.objects);
     check(!reconcileContainerPayloads(late, progress));
     check(liveCellAcquisitionCompatible(progress, late) && recoveredCellCompatible(progress, late));
+    check(!objectAcquisitionCompatible(&progress, stale, true));
+    check(!objectAcquisitionCompatible(&progress, stale, false));
+    check(!objectAcquisitionCompatible(nullptr, late, true));
+    check(objectAcquisitionCompatible(&progress, late, true));
+    auto partialHandoff = late;
+    partialHandoff.complete = false;
+    // Exact first restart proof is mandatory; later handoff can be partial
+    // provided every protected object still matches the current archive.
+    check(!objectAcquisitionCompatible(&progress, partialHandoff, true));
+    check(objectAcquisitionCompatible(&progress, partialHandoff, false));
+    check(matchingSharedContainer(late, *progress.archive, objectKey(chest), chest.baseId));
+    check(!matchingSharedContainer(stale, *progress.archive, objectKey(chest), chest.baseId));
+    auto anotherCell = late;
+    anotherCell.cell = PlayerCell::interior("another room");
+    check(!matchingSharedContainer(anotherCell, *progress.archive, objectKey(chest), chest.baseId));
     // Both receive orders converge to the same committed container quantities.
     auto snapshotAfterProgress = stale;
     check(reconcileSharedObjectPayloads(snapshotAfterProgress, progress));
@@ -203,6 +218,8 @@ int main()
     check(!planTransfer(racingGuest, groundProgress, groundLive, groundBag));
     check(reconcileGroundCounts(groundStale, groundProgress) && groundStale.objects.front().count == 0);
     check(!reconcileGroundCounts(groundStale, groundProgress));
+    check(!matchingSharedGroundStack(groundStale, *groundProgress.archive, objectKey(vase), vase.baseId));
+    check(!matchingSharedGroundStack(groundLive, *groundProgress.archive, objectKey(vase), vase.baseId));
     RakNet::BitStream pickupWire;
     check(writeTransfer(pickupWire, guid, TransferStatus::Request, pickup));
     check(pickupWire.Read(id) && pickupWire.Read(source) && readTransfer(pickupWire, status, decoded)
