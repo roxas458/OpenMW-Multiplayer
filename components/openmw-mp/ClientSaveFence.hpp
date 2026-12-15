@@ -24,8 +24,13 @@ namespace mwmp
         bool blocked() const noexcept
         {
             std::error_code ec;
-            const auto present = std::filesystem::exists(mPath, ec);
-            return present || static_cast<bool>(ec);
+            const auto status = std::filesystem::symlink_status(mPath, ec);
+            // A dangling link is an existing journal entry, not an empty
+            // profile. Only definite absence permits a new transfer.
+            if (status.type() == std::filesystem::file_type::not_found) return false;
+            if (ec == std::errc::no_such_file_or_directory
+                && status.type() == std::filesystem::file_type::none) return false;
+            return true;
         }
 
         // Only the startup recovery path may adopt an existing journal, after
@@ -73,8 +78,12 @@ namespace mwmp
                 const auto bytes = line.str();
                 if (!mPath.parent_path().empty()) std::filesystem::create_directories(mPath.parent_path());
                 std::error_code ec;
-                const bool present = std::filesystem::exists(mPath, ec);
-                if (ec || (present && !mTouched)) return false;
+                const auto status = std::filesystem::symlink_status(mPath, ec);
+                const bool missing = status.type() == std::filesystem::file_type::not_found
+                    || (ec == std::errc::no_such_file_or_directory && status.type() == std::filesystem::file_type::none);
+                if (!missing && (ec || !std::filesystem::is_regular_file(status) || !mTouched)) return false;
+                ec.clear();
+                const bool present = !missing;
                 const auto size = present ? std::filesystem::file_size(mPath, ec) : 0;
                 if (ec || size > maxJournalBytes || bytes.size() > maxJournalBytes - size) return false;
                 std::ofstream out(mPath, std::ios::app | std::ios::binary);
@@ -111,7 +120,8 @@ namespace mwmp
                     size += static_cast<std::uint64_t>(n);
                 }
                 if (!native.eof() || native.bad() || !size) return false;
-                if (std::filesystem::file_size(mPath) > maxJournalBytes) return false;
+                if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(mPath))
+                    || std::filesystem::file_size(mPath) > maxJournalBytes) return false;
                 std::ifstream journal(mPath, std::ios::binary);
                 if (!journal) return false;
                 for (unsigned i = 0; i < 1024; ++i)
@@ -138,6 +148,7 @@ namespace mwmp
         {
             if (!mTouched) return !blocked();
             std::error_code ec;
+            if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(mPath, ec)) || ec) return false;
             std::filesystem::remove(mPath, ec);
             if (ec || blocked()) return false;
             mTouched = false;

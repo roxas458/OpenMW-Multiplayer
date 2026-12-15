@@ -33,7 +33,8 @@ namespace mwmp
         std::optional<QuestStageApply> update(const ClientSession& session, MWBase::Journal& journal,
             const JournalValues& local)
         {
-            if (ids(session).empty() || !session.worldReplayReady() || !session.acknowledgedJournal().revision
+            if (ids(session).empty() || !session.worldReplayReady() || session.pendingTransfer()
+                || !session.acknowledgedJournal().revision
                 || session.acknowledgedJournal().values != local) return std::nullopt;
             for (const auto& id : mIds)
             {

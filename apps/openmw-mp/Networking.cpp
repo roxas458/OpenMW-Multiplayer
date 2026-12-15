@@ -22,7 +22,6 @@
 #include <csignal>
 
 #include "Networking.hpp"
-#include <components/openmw-mp/TradeAgreementJournal.hpp>
 #include <components/openmw-mp/RuntimeBudget.hpp>
 #include <components/openmw-mp/Packets/Object/ObjectAuthority.hpp>
 #include "MasterClient.hpp"
@@ -443,8 +442,6 @@ void Networking::processPreviewSnapshot(RakNet::Packet* packet)
         expireNpcAuthority(now);
     }
     const bool newVisit = joined || value.cell != existing->second.value.cell;
-    if (newVisit || !authorityParticipant(packet->guid, now))
-        for (const auto& notice : playerTrades.cancelParticipant(packet->guid.g, now)) sendTradeNotice(notice);
     previewPlayers.insert_or_assign(packet->guid, SnapshotEntry{value, now});
     if (newVisit)
     {
@@ -669,8 +666,6 @@ void Networking::reconcileWorldAuthority(std::chrono::steady_clock::time_point n
     }
     expireNpcAuthority(now);
     expireObjectAuthority(now);
-    for (const auto& notice : playerTrades.expire(now, [&](const PlayerTrade& t) { return validatePlayerTrade(t, now); }))
-        sendTradeNotice(notice);
     refreshQuestAuthority();
 }
 
@@ -802,63 +797,6 @@ void Networking::processWorldProposal(RakNet::Packet* packet)
     else reportAuthorityConflict(packet->guid, "clock-proposal");
 }
 
-bool Networking::validatePlayerTrade(const PlayerTrade& t, std::chrono::steady_clock::time_point now) const
-{
-    const RakNet::RakNetGUID from(t.from), to(t.to);
-    if (!authorityParticipant(from, now) || !authorityParticipant(to, now)) return false;
-    const auto a = previewInventories.find(from), b = previewInventories.find(to);
-    const auto sa = previewStatistics.find(from), sb = previewStatistics.find(to);
-    if (a == previewInventories.end() || b == previewInventories.end()
-        || sa == previewStatistics.end() || sb == previewStatistics.end()
-        || sa->second.value.values.dead || sb->second.value.values.dead
-        || !tradeNear(previewPlayers.at(from).value, previewPlayers.at(to).value)) return false;
-    return planPlayerTrade(t, a->second.value, b->second.value).has_value();
-}
-
-void Networking::sendTradeNotice(const TradeNotice& notice)
-{
-    RakNet::BitStream out;
-    if (!writePlayerTrade(out, peer->GetMyGUID(), notice, true)) return;
-    const RakNet::RakNetGUID from(notice.trade.from), to(notice.trade.to);
-    if (previewPlayers.contains(from)) peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, from, false);
-    if (notice.action != TradeAction::Rejected && previewPlayers.contains(to))
-        peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, to, false);
-}
-
-void Networking::processPlayerTrade(RakNet::Packet* packet)
-{
-    const auto now = std::chrono::steady_clock::now();
-    if (!authorityParticipant(packet->guid, now) || packet->length > maxTradePacketBytes) return;
-    RakNet::BitStream input(packet->data, packet->length, false);
-    unsigned char type{}; RakNet::RakNetGUID claimed;
-    TradeNotice request;
-    if (!input.Read(type) || type != ID_MT_PLAYER_TRADE || !input.Read(claimed)
-        || claimed != packet->guid || !readPlayerTrade(input, request, false)) return;
-    const auto previous = tradeRequestAt.find(claimed);
-    if (previous != tradeRequestAt.end() && now - previous->second < std::chrono::milliseconds(200)) return;
-    tradeRequestAt.insert_or_assign(claimed, now);
-    const auto check = [&](const PlayerTrade& t) { return validatePlayerTrade(t, now); };
-    for (const auto& expired : playerTrades.expire(now, check)) sendTradeNotice(expired);
-    auto result = request.action == TradeAction::Offer
-        ? playerTrades.offer(claimed.g, request.trade, now, check)
-        : playerTrades.respond(claimed.g, request.trade, request.action, now, check);
-    if (result && result->action == TradeAction::Agreed && !worldStoragePath.empty())
-    {
-        const auto from = previewInventories.find(RakNet::RakNetGUID(result->trade.from));
-        const auto to = previewInventories.find(RakNet::RakNetGUID(result->trade.to));
-        if (from == previewInventories.end() || to == previewInventories.end()
-            || !recordTradeAgreement(worldStoragePath, worldStorageIdentity, *result, from->second.value, to->second.value))
-        {
-            result->action = TradeAction::Cancelled;
-            LOG_MESSAGE_SIMPLE(TimedLog::LOG_WARN, "MT_TRADE_AGREEMENT_JOURNAL_FAILED");
-        }
-        else LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "MT_TRADE_AGREEMENT_RECORDED_NO_SETTLEMENT");
-    }
-    if (result) sendTradeNotice(*result);
-    // Agreement is advisory. Never resume live proposals from disk and never
-    // mutate either inventory on the strength of an agreement record.
-}
-
 void Networking::processPreviewInventory(RakNet::Packet* packet)
 {
     auto* player = Players::getPlayer(packet->guid);
@@ -878,7 +816,6 @@ void Networking::processPreviewInventory(RakNet::Packet* packet)
             || now - existing->second.received < std::chrono::milliseconds(100)) return;
     }
     // Complete replacement makes repeated counts idempotent rather than additive.
-    for (const auto& notice : playerTrades.cancelParticipant(packet->guid.g, now)) sendTradeNotice(notice);
     previewInventories.insert_or_assign(packet->guid, InventoryEntry{value, now});
     LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "MT_INVENTORY_ACCEPTED revision=%u entries=%u",
         static_cast<unsigned>(value.revision), static_cast<unsigned>(value.items.size()));
@@ -1953,8 +1890,6 @@ void Networking::processDoorRequest(RakNet::Packet* packet)
 
 void Networking::removePreviewSnapshot(RakNet::RakNetGUID guid)
 {
-    for (const auto& notice : playerTrades.disconnect(guid.g, std::chrono::steady_clock::now())) sendTradeNotice(notice);
-    tradeRequestAt.erase(guid);
     std::erase_if(previewNpcs, [&](const auto& entry) { return entry.first.first == guid; });
     pendingWorldReplay.erase(guid);
     acknowledgedWorldReplay.erase(guid);
@@ -2028,8 +1963,6 @@ void Networking::update(RakNet::Packet *packet, RakNet::BitStream &bsIn)
         processPreviewStatistics(packet);
     else if (packet->data[0] == ID_MT_PLAYER_CHAT)
         processPreviewChat(packet);
-    else if (packet->data[0] == ID_MT_PLAYER_TRADE)
-        processPlayerTrade(packet);
     else if (packet->data[0] == ID_MT_NPC_SNAPSHOT)
         processNpcSnapshot(packet);
     else if (packet->data[0] == ID_MT_NPC_COMBAT)

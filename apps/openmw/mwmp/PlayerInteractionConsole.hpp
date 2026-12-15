@@ -1,7 +1,6 @@
 #pragma once
 #include "ClientSession.hpp"
 #include "PlayerJournalCapture.hpp"
-#include "PlayerInventoryCapture.hpp"
 #include "NativeQuestFollow.hpp"
 #include "WorldCapture.hpp"
 #include <components/openmw-mp/WorldTimeSync.hpp>
@@ -9,72 +8,9 @@
 #include <charconv>
 #include <algorithm>
 #include <string_view>
-#include <sstream>
-#include "../mwbase/world.hpp"
 
 namespace mwmp
 {
-    // Native preflight only: ensure exact condition/charge/soul and unequipped
-    // quantity. Does not remove, add, equip or reserve items.
-    inline bool nativeTradeBasketPreflight(const ClientSession& session, const InventoryItems& give,
-        const InventoryItems& receive)
-    {
-        try
-        {
-            if (!session.worldReplayReady() || session.pendingTransfer() || (give.empty() && receive.empty())
-                || give.size() > maxTradeStacksPerSide || receive.size() > maxTradeStacksPerSide
-                || !validInventory({1, give}) || !validInventory({1, receive})
-                || MWBase::Environment::get().getStateManager()->getState() != MWBase::StateManager::State_Running)
-                return false;
-            const auto player = MWBase::Environment::get().getWorld()->getPlayerPtr();
-            if (player.isEmpty() || !player.isInCell()) return false;
-            for (const auto& [id, count] : receive) if (!preflightNativeStack(id)) return false;
-            const auto captured = captureInventory(player);
-            if (!captured || *captured != session.acknowledgedInventory().items) return false;
-            auto& store = player.getClass().getInventoryStore(player);
-            for (const auto& [id, count] : give)
-            {
-                if (!preflightNativeStack(id)) return false;
-                std::uint64_t available = 0;
-                for (const auto& item : store)
-                    if (nativeStackKey(item) == id && !store.isEquipped(item) && item.getCellRef().getCount() > 0)
-                        available += static_cast<unsigned>(item.getCellRef().getCount());
-                if (available < count) return false;
-            }
-            return true;
-        }
-        catch (const std::exception&) { return false; }
-    }
-
-    inline bool nativeTradePreflight(const ClientSession& session, const std::string& give,
-        std::uint32_t count, const std::string& receive)
-    {
-        return nativeTradeBasketPreflight(session, {{give,count}},
-            receive.empty() ? InventoryItems{} : InventoryItems{{receive,1}});
-    }
-
-    inline std::string describeTradeItem(const std::string& key)
-    {
-        const auto item = decodeItemInstance(key);
-        if (!item) return "Unsupported item";
-        auto text = item->base;
-        if (item->condition >= 0) text += " [condition " + std::to_string(item->condition) + "]";
-        if (item->enchantment >= 0.f) text += " [charge " + std::to_string(item->enchantment) + "]";
-        if (!item->soul.empty()) text += " [soul " + item->soul + "]";
-        // Avoid interpreting mod-provided IDs as MyGUI text markup.
-        for (auto& ch : text) if (ch == '#' || static_cast<unsigned char>(ch) < 32) ch = '?';
-        return text;
-    }
-
-    inline std::string describeTradeBasket(const InventoryItems& items)
-    {
-        if (items.empty()) return "Nothing (gift)";
-        std::string text;
-        for (const auto& [id, count] : items)
-            text += "\n" + std::to_string(count) + " x " + describeTradeItem(id);
-        return text;
-    }
-
     inline bool handleInteractionCommand(std::string_view command, ClientSession& session, MWGui::WindowManager& ui,
         NativeQuestFollow& follow)
     {
@@ -102,115 +38,6 @@ namespace mwmp
             print("Follow journal entries with /mt questfollow <id> or stop with /mt questunfollow [id]");
             print("Quest actions: /mt questapply | /mt questfinish | /mt questrewards | /mt questauthority");
             print("Dialogue: /mt dialogues | /mt dialoguetopics | /mt dialoguechoices");
-            print("Basket/gift preview: /mt tradebasket <slot> <count> <id> ... / [<count> <id> ...]");
-            print("Trade preview: /mt trade <slot> <giveCount> <giveId> <receiveCount> <receiveId> | /mt tradestatus | /mt tradeview | /mt tradeconfirm | /mt tradecancel");
-        }
-        else if (command == "/mt tradestatus")
-        {
-            const auto& notice = session.playerTradeNotice();
-            if (!notice) print("No trade proposal received. This version supports negotiation only.");
-            else
-            {
-                const auto& t = notice->trade;
-                const auto state = notice->action == TradeAction::Pending ? "Pending"
-                    : notice->action == TradeAction::Agreed ? "Agreed (preview only)"
-                    : notice->action == TradeAction::Cancelled ? "Cancelled" : "Rejected";
-                const bool sender = session.isLocalPlayer(t.from);
-                print(std::string(state) + ": give " + describeTradeBasket(sender ? tradeGive(t) : tradeReceive(t))
-                    + "\nReceive: " + describeTradeBasket(sender ? tradeReceive(t) : tradeGive(t)));
-                print(std::string("Your confirmation: ") + ((sender ? notice->fromConfirmed : notice->toConfirmed) ? "yes" : "no")
-                    + "; other player: " + ((sender ? notice->toConfirmed : notice->fromConfirmed) ? "yes" : "no"));
-                print("No items are moved. Use /mt tradeconfirm or /mt tradecancel.");
-            }
-        }
-        else if (command == "/mt tradeview")
-        {
-            const auto& notice = session.playerTradeNotice();
-            if (!notice) print("No proposal received.");
-            else
-            {
-                const auto& t = notice->trade;
-                const bool sender = session.isLocalPlayer(t.from);
-                const auto status = notice->action == TradeAction::Pending ? "Pending"
-                    : notice->action == TradeAction::Agreed ? "Agreed (not transferred)"
-                    : notice->action == TradeAction::Cancelled ? "Cancelled" : "Rejected";
-                const std::string message = std::string("[MT] Trade preview — ") + status
-                    + "\nGive: " + describeTradeBasket(sender ? tradeGive(t) : tradeReceive(t))
-                    + "\nReceive: " + describeTradeBasket(sender ? tradeReceive(t) : tradeGive(t))
-                    + "\nPreview only: no items are moved.";
-                if (notice->action != TradeAction::Pending || ui.isInteractiveMessageBoxActive())
-                    ui.messageBox(message, MWGui::ShowInDialogueMode_Never);
-                else
-                {
-                    const auto terms = t;
-                    const auto generation = session.sessionGeneration();
-                    ui.interactiveMessageBox(message, {"Confirm", "Cancel offer", "Close"}, true, 2);
-                    const int button = ui.readPressedButton();
-                    const auto& current = session.playerTradeNotice();
-                    if (session.sessionGeneration() == generation && current && current->action == TradeAction::Pending
-                        && current->trade == terms)
-                    {
-                        if (button == 1) session.respondPlayerTrade(TradeAction::Cancel);
-                        if (button == 0 && nativeTradeBasketPreflight(session, sender ? tradeGive(terms) : tradeReceive(terms),
-                                sender ? tradeReceive(terms) : tradeGive(terms)))
-                            print(session.respondPlayerTrade(TradeAction::Confirm) ? "Confirmation sent." : "Confirmation refused.");
-                    }
-                }
-            }
-        }
-        else if (command == "/mt tradeconfirm" || command == "/mt tradecancel")
-        {
-            const auto action = command == "/mt tradeconfirm" ? TradeAction::Confirm : TradeAction::Cancel;
-            const auto& notice = session.playerTradeNotice();
-            if (action == TradeAction::Confirm && notice)
-            {
-                const auto& t = notice->trade;
-                const bool sender = session.isLocalPlayer(t.from);
-                if (!nativeTradeBasketPreflight(session, sender ? tradeGive(t) : tradeReceive(t),
-                        sender ? tradeReceive(t) : tradeGive(t)))
-                {
-                    print("Native inventory changed or item is equipped/unsupported. Unequip and synchronize before confirming.");
-                    return true;
-                }
-            }
-            print(session.respondPlayerTrade(action) ? "Request sent. Check /mt tradestatus." : "No available proposal or request refused.");
-        }
-        else if (command.starts_with("/mt tradebasket "))
-        {
-            // Syntax: slot count id [count id...] / [count id...]
-            std::istringstream input(std::string(command.substr(16)));
-            unsigned slot{}; InventoryItems give, receive;
-            bool second = false, valid = static_cast<bool>(input >> slot) && slot <= 65535;
-            std::string token;
-            while (valid && input >> token)
-            {
-                if (token == "/" && !second) { second = true; continue; }
-                std::uint32_t count{}; std::string id;
-                const auto parsed = std::from_chars(token.data(), token.data()+token.size(), count);
-                if (parsed.ec != std::errc{} || parsed.ptr != token.data()+token.size() || !(input >> id))
-                { valid = false; break; }
-                auto& side = second ? receive : give;
-                if (!side.emplace(canonicalInventoryId(id), count).second || side.size() > maxTradeStacksPerSide)
-                    valid = false;
-            }
-            if (!valid || !second || give.empty() || !nativeTradeBasketPreflight(session,give,receive))
-                print("Usage: /mt tradebasket <slot> <count> <id> ... / [<count> <id> ...]");
-            else print(session.offerPlayerTradeBasket(static_cast<std::uint16_t>(slot), give, receive)
-                ? "Proposal sent (preview only)." : "Proposal refused.");
-        }
-        else if (command.starts_with("/mt trade "))
-        {
-            std::istringstream input(std::string(command.substr(10)));
-            unsigned slot{}, giveCount{}, receiveCount{};
-            std::string give, receive, extra;
-            if (!(input >> slot >> giveCount >> give >> receiveCount >> receive) || (input >> extra)
-                || slot > 65535)
-                print("Usage: /mt trade <slot> <giveCount> <giveId> <receiveCount> <receiveId> (IDs without spaces)");
-            else if (!nativeTradePreflight(session, canonicalInventoryId(give), giveCount, canonicalInventoryId(receive)))
-                print("Native inventory preflight refused; check exact item keys, unequip and synchronize.");
-            else print(session.offerPlayerTrade(static_cast<std::uint16_t>(slot), canonicalInventoryId(give), giveCount,
-                canonicalInventoryId(receive), receiveCount)
-                    ? "Proposal sent. Check /mt tradestatus; no items are moved." : "Proposal refused. Check proximity and inventory revisions.");
         }
         else if (command == "/mt disconnect")
         {

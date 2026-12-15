@@ -10,7 +10,6 @@
 #include "Player.hpp"
 #include <components/openmw-mp/Packets/Player/PlayerSnapshot.hpp>
 #include <components/openmw-mp/Packets/Player/PlayerInventory.hpp>
-#include <components/openmw-mp/Packets/Player/PlayerTrade.hpp>
 #include <components/openmw-mp/Packets/Player/PlayerJournal.hpp>
 #include <components/openmw-mp/Packets/Player/QuestAuthority.hpp>
 #include <components/openmw-mp/Packets/Worldstate/WorldSync.hpp>
@@ -102,11 +101,6 @@ namespace  mwmp
         void processPreviewSnapshot(RakNet::Packet* packet);
         void removePreviewSnapshot(RakNet::RakNetGUID guid);
         void processPreviewInventory(RakNet::Packet* packet);
-        void processPlayerTrade(RakNet::Packet* packet);
-        bool validatePlayerTrade(const PlayerTrade& t, std::chrono::steady_clock::time_point now) const;
-        void sendTradeNotice(const TradeNotice& notice);
-        PlayerTradeBook playerTrades;
-        std::map<RakNet::RakNetGUID, std::chrono::steady_clock::time_point> tradeRequestAt;
         void processPreviewJournal(RakNet::Packet* packet);
         void refreshQuestAuthority();
         void sendQuestAuthority(RakNet::RakNetGUID target);

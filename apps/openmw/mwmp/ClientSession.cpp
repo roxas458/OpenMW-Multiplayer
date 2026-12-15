@@ -10,7 +10,6 @@
 #include <components/openmw-mp/PlayerSnapshotTraffic.hpp>
 #include <components/openmw-mp/Packets/Player/PlayerSnapshot.hpp>
 #include <components/openmw-mp/Packets/Player/PlayerInventory.hpp>
-#include <components/openmw-mp/Packets/Player/PlayerTrade.hpp>
 #include <components/openmw-mp/Packets/Player/PlayerJournal.hpp>
 #include <components/openmw-mp/Packets/Player/QuestAuthority.hpp>
 #include <components/openmw-mp/Packets/Worldstate/WorldSync.hpp>
@@ -52,7 +51,6 @@
 #include <MessageIdentifiers.h>
 #include <boost/crc.hpp>
 #include <algorithm>
-#include <iterator>
 #include <array>
 #include <charconv>
 #include <chrono>
@@ -215,9 +213,6 @@ struct mwmp::ClientSession::Impl
     std::set<RemotePlayerId> muted;
     std::vector<InteractionEvent> events;
     std::uint32_t chatSequence = 0;
-    std::uint32_t tradeNonce = 0;
-    std::optional<TradeNotice> tradeNotice;
-    std::chrono::steady_clock::time_point tradeRequestSent{};
     std::chrono::steady_clock::time_point lastChatSend{};
     void pushEvent(InteractionEvent event)
     {
@@ -228,7 +223,6 @@ struct mwmp::ClientSession::Impl
     {
         roster.clear(); chatSequences.clear(); muted.clear(); events.clear();
         chatSequence = 0; lastChatSend = {};
-        tradeNonce = 0; tradeNotice.reset(); tradeRequestSent = {};
     }
     std::chrono::steady_clock::time_point lastStatisticsSend{};
     std::chrono::steady_clock::time_point lastInventorySend{};
@@ -513,8 +507,6 @@ bool mwmp::ClientSession::publishSnapshot(const PlayerCell& cell, const std::arr
         mImpl->dynamicAiRecovery.clear();
         mImpl->dynamicQuotePending.reset(); mImpl->dynamicQuoteResult.reset();
         mImpl->dynamicNpcVisitSequence = mImpl->sequence;
-        if (mImpl->tradeNotice && mImpl->tradeNotice->action == TradeAction::Pending)
-            mImpl->tradeNotice->action = TradeAction::Cancelled;
         mImpl->publishedCell = cell;
     }
     return true;
@@ -1151,66 +1143,6 @@ const mwmp::NpcBindingSummary& mwmp::ClientSession::npcBindingSummary() const
     return mImpl->npcBinding;
 }
 
-const std::optional<mwmp::TradeNotice>& mwmp::ClientSession::playerTradeNotice() const { return mImpl->tradeNotice; }
-
-bool mwmp::ClientSession::offerPlayerTrade(std::uint16_t slot, const std::string& give, std::uint32_t giveCount,
-    const std::string& receive, std::uint32_t receiveCount)
-{
-    return offerPlayerTradeBasket(slot, {{give, giveCount}}, receive.empty() && !receiveCount
-        ? InventoryItems{} : InventoryItems{{receive, receiveCount}});
-}
-
-bool mwmp::ClientSession::offerPlayerTradeBasket(std::uint16_t slot, const InventoryItems& give, const InventoryItems& receive)
-{
-    if (give.empty() || give.size() > maxTradeStacksPerSide || receive.size() > maxTradeStacksPerSide) return false;
-    if (!worldReplayReady() || mImpl->transfer || mImpl->tradeNonce == std::numeric_limits<std::uint32_t>::max()
-        || mImpl->sentInventory.revision != acknowledgedInventory().revision
-        || (mImpl->tradeNotice && mImpl->tradeNotice->action == TradeAction::Pending)) return false;
-    const auto now = std::chrono::steady_clock::now();
-    if (now - mImpl->tradeRequestSent < std::chrono::milliseconds(500)) return false;
-    const auto person = std::find_if(mImpl->roster.begin(), mImpl->roster.end(),
-        [&](const auto& entry) { return entry.second.slot == slot; });
-    if (person == mImpl->roster.end() || isLocalPlayer(person->first) || !isRemotePlayerFresh(person->first)) return false;
-    const auto bag = mImpl->inventories.find(person->first);
-    if (bag == mImpl->inventories.end()) return false;
-    PlayerTrade t{localPlayerId(), person->first, mImpl->tradeNonce + 1, acknowledgedInventory().revision,
-        bag->second.revision, give.begin()->first, receive.empty() ? std::string{} : receive.begin()->first,
-        give.begin()->second, receive.empty() ? 0u : receive.begin()->second};
-    t.extraGive.insert(std::next(give.begin()), give.end());
-    if (!receive.empty()) t.extraReceive.insert(std::next(receive.begin()), receive.end());
-    if (!planPlayerTrade(t, acknowledgedInventory(), bag->second)) return false;
-    RakNet::BitStream out;
-    if (!writePlayerTrade(out, mImpl->peer->GetMyGUID(), {TradeAction::Offer, t}, false)
-        || !mImpl->peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, mImpl->server, false)) return false;
-    mImpl->tradeNonce = t.nonce;
-    mImpl->tradeRequestSent = now;
-    return true;
-}
-
-bool mwmp::ClientSession::respondPlayerTrade(TradeAction action)
-{
-    if (!worldReplayReady() || !mImpl->tradeNotice || mImpl->tradeNotice->action != TradeAction::Pending
-        || (action != TradeAction::Confirm && action != TradeAction::Cancel)) return false;
-    const auto& t = mImpl->tradeNotice->trade;
-    const auto now = std::chrono::steady_clock::now();
-    if (now - mImpl->tradeRequestSent < std::chrono::milliseconds(500)) return false;
-    if (action == TradeAction::Confirm)
-    {
-        const auto revision = isLocalPlayer(t.from) ? t.fromRevision : t.toRevision;
-        const auto other = isLocalPlayer(t.from) ? t.to : t.from;
-        const auto peerState = mImpl->remote.find(other);
-        if (mImpl->transfer || acknowledgedInventory().revision != revision
-            || mImpl->sentInventory.revision != revision || !isRemotePlayerFresh(other)
-            || peerState == mImpl->remote.end() || mImpl->lastPlayerSnapshot.cell != mImpl->publishedCell
-            || !tradeNear(mImpl->lastPlayerSnapshot, peerState->second)) return false;
-    }
-    RakNet::BitStream out;
-    if (!writePlayerTrade(out, mImpl->peer->GetMyGUID(), {action, t}, false)
-        || !mImpl->peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, mImpl->server, false)) return false;
-    mImpl->tradeRequestSent = now;
-    return true;
-}
-
 bool mwmp::ClientSession::sendChat(std::string_view text)
 {
     if (!mImpl->connected || !mImpl->peer || !validChatText(text)
@@ -1650,31 +1582,18 @@ bool mwmp::ClientSession::poll()
             : id == ID_MT_WORLD_STATE ? maxWorldPacketBytes
             : id == ID_MT_QUEST_AUTHORITY ? maxQuestAuthorityPacketBytes
             : id == ID_MT_PLAYER_JOURNAL ? maxJournalPacketBytes
-            : id == ID_MT_PLAYER_TRADE ? maxTradePacketBytes
             : id == ID_MT_PLAYER_INVENTORY ? maxInventoryPacketBytes
             : id == ID_MT_PLAYER_STATISTICS ? maxStatisticsPacketBytes
             : (id == ID_MT_PLAYER_PRESENCE || id == ID_MT_PLAYER_CHAT) ? maxInteractionPacketBytes : maxSnapshotBytes;
         if (packet->length > cap) continue;
         if (id != ID_MT_PLAYER_SNAPSHOT && id != ID_MT_PLAYER_LEAVE && id != ID_MT_PLAYER_INVENTORY
             && id != ID_MT_PLAYER_STATISTICS && id != ID_MT_PLAYER_PRESENCE && id != ID_MT_PLAYER_CHAT
-            && id != ID_MT_CONTAINER_TRANSFER && id != ID_MT_PLAYER_TRADE
+            && id != ID_MT_CONTAINER_TRANSFER
             && id != ID_MT_NPC_COMBAT && id != ID_MT_DOOR_REQUEST && id != ID_MT_NPC_SNAPSHOT && id != ID_MT_OBJECT_SNAPSHOT && id != ID_MT_OBJECT_RELEASE && id != ID_MT_PLAYER_JOURNAL && id != ID_MT_DIALOGUE_SESSION && id != ID_MT_QUEST_AUTHORITY && id != ID_MT_WORLD_STATE && id != ID_MT_REGION_WEATHER_STATE && id != ID_MT_GLOBAL_STATE && id != ID_MT_CELL_PROGRESS && id != ID_MT_WORLD_REPLAY) continue;
         RakNet::BitStream input(packet->data, packet->length, false);
         unsigned char type{};
         RakNet::RakNetGUID guid;
         if (!input.Read(type) || !input.Read(guid)) continue;
-        if (type == ID_MT_PLAYER_TRADE)
-        {
-            TradeNotice notice;
-            if (guid == packet->guid && readPlayerTrade(input, notice, true) && tradeParticipant(notice.trade, localPlayerId()))
-            {
-                // A rejected new offer cannot hide a still-active proposal.
-                if (!mImpl->tradeNotice || mImpl->tradeNotice->action != TradeAction::Pending
-                    || mImpl->tradeNotice->trade == notice.trade || notice.action == TradeAction::Pending)
-                    mImpl->tradeNotice = std::move(notice);
-            }
-            continue;
-        }
         if (type == ID_MT_CONTAINER_TRANSFER)
         {
             ContainerTransfer request;
@@ -2174,9 +2093,6 @@ bool mwmp::ClientSession::poll()
         {
             if (input.GetNumberOfUnreadBits() == 0)
             {
-                if (mImpl->tradeNotice && mImpl->tradeNotice->action == TradeAction::Pending
-                    && tradeParticipant(mImpl->tradeNotice->trade, guid.g))
-                    mImpl->tradeNotice->action = TradeAction::Cancelled;
                 mImpl->remote.erase(guid.g);
                 mImpl->remoteReceived.erase(guid.g);
                 mImpl->pruneNpcOwner(guid.g, {});

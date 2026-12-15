@@ -68,6 +68,8 @@ namespace mwmp
         };
         if (!shared || !authoritative || player.isEmpty() || session.pendingTransfer())
             return refuse("OpenMW Multiplayer: waiting for shared container state.");
+        if (!player.isInCell() || captureCell(*player.getCell()->getCell()) != cell)
+            return refuse("OpenMW Multiplayer: container is no longer in the current cell.");
         const auto box = captureObjectState(ptr, cell);
         const auto inventory = captureInventory(player);
         if (!box || !inventory || box->container != authoritative->container)
@@ -120,10 +122,12 @@ namespace mwmp
     inline bool handleGroundTake(ClientSession& session, const MWWorld::Ptr& player, const MWWorld::Ptr& ptr,
         std::optional<ObjectKey> sharedKey = std::nullopt)
     {
+        // A registered shared drop must never fall through to a vanilla
+        // pickup if its native representation becomes invalid or unsupported.
         if (ptr.isEmpty() || !ptr.isInCell() || (!ptr.getCellRef().hasContentFile() && !sharedKey)
-            || !ptr.getRefData().isEnabled()) return false;
+            || !ptr.getRefData().isEnabled()) return sharedKey.has_value();
         const auto key = nativeStackKey(ptr);
-        if (!key || (!sharedKey && key->starts_with(itemVariantPrefix))) return false;
+        if (!key || (!sharedKey && key->starts_with(itemVariantPrefix))) return sharedKey.has_value();
         const auto cell = captureCell(*ptr.getCell()->getCell());
         std::optional<ObjectState> object;
         if (sharedKey)

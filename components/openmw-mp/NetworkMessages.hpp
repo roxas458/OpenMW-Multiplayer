@@ -136,11 +136,10 @@ enum GameMessages
     ID_MT_GLOBAL_STATE,
     ID_MT_CELL_PROGRESS,
     ID_MT_WORLD_REPLAY,
-    ID_MT_WORLD_REPLAY_ACK,
-    ID_MT_PLAYER_TRADE // Optional advisory negotiation; no inventory mutation.
+    ID_MT_WORLD_REPLAY_ACK
 };
 
-static_assert(ID_MT_PLAYER_TRADE <= 255, "Game message identifiers must fit in one byte");
+static_assert(ID_MT_WORLD_REPLAY_ACK <= 255, "Game message identifiers must fit in one byte");
 static_assert(ID_MT_NPC_COMBAT < ID_MT_DOOR_REQUEST && ID_MT_DOOR_REQUEST < ID_USER_MYID);
 
 enum OrderingChannel

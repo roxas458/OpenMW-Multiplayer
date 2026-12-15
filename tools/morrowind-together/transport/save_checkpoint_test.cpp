@@ -82,6 +82,17 @@ int main()
     check(read(journal) == "MT2 101 5 11 6f74686572\n");
     check(live.checkpointSaved(path));
     check(read(MWState::saveSibling(path, ".mt-checkpoint.1")).ends_with("MT2 101 5 11 6f74686572\n"));
+    // Symlink creation may be unavailable on Windows without privileges.
+    const auto link = dir.path / "linked-journal";
+    const auto missingTarget = dir.path / "never-created";
+    std::error_code linkError;
+    fs::create_symlink(missingTarget, link, linkError);
+    if (!linkError)
+    {
+        mwmp::ClientSaveFence linked(link);
+        check(linked.blocked() && !linked.recordSingle(101, 7, 13, "blocked"));
+        check(!fs::exists(missingTarget) && fs::is_symlink(fs::symlink_status(link)));
+    }
     fs::remove(path);
     check(MWState::saveArtifactsExist(path));
     check(!MWState::saveArtifactsExist(dir.path / "unrelated.omwsave"));
