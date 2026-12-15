@@ -1,5 +1,6 @@
 #include <components/openmw-mp/QuestStageSync.hpp>
 #include <components/openmw-mp/PartyHudModel.hpp>
+#include <components/openmw-mp/PartyJournalView.hpp>
 #include <limits>
 #include <components/openmw-mp/CoopParty.hpp>
 #include <components/openmw-mp/WorldStorage.hpp>
@@ -195,6 +196,43 @@ int main()
     check(!authorityMatches(grant, 33, {8, b}, second, false));
     grant.status = QuestAuthorityStatus::Conflict;
     check(!authorityMatches(grant, 33, {7, b}, second, false));
+
+    // Journal comparisons use complete paths, not just numerical stages.
+    check(comparePartyJournal(a, b, id) == PartyJournalRelation::Behind);
+    check(comparePartyJournal(b, a, id) == PartyJournalRelation::Ahead);
+    check(comparePartyJournal(a, a, id) == PartyJournalRelation::Matched);
+    check(comparePartyJournal({}, a, id) == PartyJournalRelation::NotStarted);
+    auto forkedJournal = a;
+    forkedJournal.history.front().info = "alternate";
+    check(comparePartyJournal(a, forkedJournal, id) == PartyJournalRelation::Divergent);
+    forkedJournal.historyComplete = false;
+    check(comparePartyJournal(a, forkedJournal, id) == PartyJournalRelation::Unknown);
+    JournalValues knownTopics, peerTopics;
+    knownTopics.topics.insert("common");
+    peerTopics.topics = {"common", "new topic"};
+    check(additionalPartyTopics(knownTopics, peerTopics) == std::set<std::string>{"new topic"});
+    check(knownTopics.topics == std::set<std::string>{"common"});
+    PartyState dialogueParty;
+    dialogueParty.id = 1; dialogueParty.leader = 33; dialogueParty.members = {33,34};
+    DialogueValues partyConversation{true, PlayerCell::interior("inn"), 7, 23, "actor"};
+    std::map<RemotePlayerId, DialogueSession> partyTalk{{34, {1, partyConversation}}, {35, {1, partyConversation}}};
+    check(partyDialogueBlocksFollow(dialogueParty, 33, partyTalk, [](auto) { return true; }));
+    check(!partyDialogueBlocksFollow(dialogueParty, 33, partyTalk, [](auto id) { return id == 35; }));
+    check(!partyDialogueBlocksFollow(dialogueParty, 33, partyTalk, [](auto) { return false; }));
+    auto updatedTalk = partyConversation; updatedTalk.topicId = "new topic";
+    check(observedDialogueChanged(partyConversation, updatedTalk));
+    check(!observedDialogueChanged(partyConversation, partyConversation));
+    check(!observedDialogueChanged(partyConversation, {}));
+    QuestAuthorityRegistry cautiousParty;
+    PlayerJournal cautiousOwner{1,b}, partialPeer{1,b};
+    partialPeer.values.rewardHistoryComplete = false;
+    check(cautiousParty.refresh({{33,&cautiousOwner},{34,&partialPeer}}, true));
+    check(cautiousParty.snapshot.entries.at(id).status == QuestAuthorityStatus::Conflict);
+    check(!cautiousParty.persistentQuests().at(id).rewardHistoryComplete);
+    QuestAuthorityRegistry cautiousRestored;
+    check(cautiousRestored.restore(cautiousParty.persistentQuests()));
+    check(cautiousRestored.refresh({{33,&cautiousOwner}}, true));
+    check(cautiousRestored.snapshot.entries.at(id).status == QuestAuthorityStatus::Conflict);
 
     // A departed owner's durable reward observation must still block
     // automatic following even if the replacement owner lacks that evidence.

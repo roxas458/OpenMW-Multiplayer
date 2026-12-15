@@ -1423,7 +1423,7 @@ bool mwmp::ClientSession::authorizesPartyQuestStage(RemotePlayerId owner, const 
         || !worldReplayReady() || mImpl->publishedCell.kind == CellKind::Unavailable || !isJournalFresh(owner)
         || !isRemotePlayerFresh(owner)) return false;
     const auto dialogue = mImpl->sentDialogue.values;
-    if (dialogue.active || mImpl->acknowledgedDialogue.values.active) return false;
+    if (dialogue.active || mImpl->acceptedDialogue.values.active) return false;
     for (auto id : mImpl->party.members)
         if (!isLocalPlayer(id) && isDialogueFresh(id))
         {

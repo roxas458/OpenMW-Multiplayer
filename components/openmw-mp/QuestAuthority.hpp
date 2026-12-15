@@ -224,8 +224,8 @@ namespace mwmp
                         track.rewards.push_back(observed);
                         evidenceChanged = true;
                     }
-                    // If the current owner reports an incomplete ledger, do not
-                    // authorize replay on a replacement owner after disconnect.
+                    // If the current owner (or any exact-path reporter in party mode)
+                    // reports incomplete evidence, do not authorize replay after handoff.
                     if ((reporter == track.owner || conservativeParty) && path.history == track.committed.history
                         && path.finished == track.committed.finished && !journal.values.rewardHistoryComplete
                         && track.evidenceConsistent)

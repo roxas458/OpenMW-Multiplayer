@@ -434,10 +434,14 @@ namespace mwmp
                     const auto previous = mObservedDialogues.find(id);
                     const auto now = std::chrono::steady_clock::now();
                     if (mDialogueNoticeInitialized && mHudOptions.notices && !ui.isGuiMode() && now >= mNextDialogueNotice
-                        && (previous == mObservedDialogues.end() || !sameDialogueActor(previous->second, dialogue->second.values)))
+                        && (previous == mObservedDialogues.end() || observedDialogueChanged(previous->second, dialogue->second.values)))
                     {
-                        ui.messageBox(std::string(coopText("[MT] Party conversation: ", "[MT] Диалог участника: "))
-                            + name(*session, id), MWGui::ShowInDialogueMode_Never);
+                        const auto& observed = dialogue->second.values;
+                        std::string notice = std::string(coopText("[MT] Party conversation: ", "[MT] Диалог участника: ")) + name(*session, id);
+                        if (!observed.topicId.empty()) notice += " — " + observed.topicId;
+                        if (observed.choices.awaiting) notice += coopText(" (waiting for answer)", " (ожидается ответ)");
+                        else if (observed.choices.selection) notice += coopText(" (answer selected)", " (ответ выбран)");
+                        ui.messageBox(notice, MWGui::ShowInDialogueMode_Never);
                         mNextDialogueNotice = now + std::chrono::seconds(3);
                     }
                 }
