@@ -157,6 +157,9 @@ struct mwmp::ClientSession::Impl
     std::map<std::uint32_t, DynamicNpcInventoryOffer> dynamicInventoryApplying;
     std::uint32_t dynamicNpcVisitSequence = 0;
     std::uint32_t dynamicInventorySequence = 0;
+    std::uint32_t dynamicQuoteNonce = 0;
+    std::optional<DynamicExchangeQuote> dynamicQuotePending, dynamicQuoteResult;
+    std::chrono::steady_clock::time_point dynamicQuoteSent{};
     std::uint32_t dynamicAiSequence = 0;
     std::uint32_t dynamicAdoptionNonce = 0;
     std::map<std::uint32_t, DynamicAiMessage> dynamicAiRecovery;
@@ -258,6 +261,8 @@ void mwmp::ClientSession::disconnect()
     mImpl->npcRecoverySeeds.clear(); mImpl->attemptedNpcRecovery.clear();
     mImpl->dynamicNpcRecovery.reset(); mImpl->dynamicNpcVisitSequence = 0;
     mImpl->dynamicInventorySequence = 0;
+    mImpl->dynamicQuoteNonce = 0;
+    mImpl->dynamicQuotePending.reset(); mImpl->dynamicQuoteResult.reset();
     mImpl->dynamicAiSequence = 0;
     mImpl->dynamicAdoptionNonce = 0;
     mImpl->dynamicAiRecovery.clear();
@@ -499,6 +504,7 @@ bool mwmp::ClientSession::publishSnapshot(const PlayerCell& cell, const std::arr
         mImpl->dynamicNpcRecovery.reset();
         mImpl->dynamicNpcBindings.clear(); mImpl->dynamicNpcAdoptions.clear(); mImpl->dynamicInventoryOffers.clear(); mImpl->dynamicInventorySent.clear(); mImpl->dynamicInventoryApplying.clear();
         mImpl->dynamicAiRecovery.clear();
+        mImpl->dynamicQuotePending.reset(); mImpl->dynamicQuoteResult.reset();
         mImpl->dynamicNpcVisitSequence = mImpl->sequence;
         mImpl->publishedCell = cell;
     }
@@ -803,6 +809,37 @@ std::optional<mwmp::DynamicAiSequence> mwmp::ClientSession::takeDynamicNpcAi(
     auto packages = std::move(it->second.state.packages);
     mImpl->dynamicAiRecovery.erase(it);
     return known ? std::optional<DynamicAiSequence>{std::move(packages)} : std::nullopt;
+}
+
+bool mwmp::ClientSession::requestDynamicExchangeQuote(const NpcInventoryEvidence& observed,
+    const std::string& item, std::uint32_t count, bool takeFromNpc)
+{
+    if (observed.cell != mImpl->publishedCell || !validNpcInventoryEvidence(observed, true)) return false;
+    const auto id = persistentNpcId(observed.cell, observed.reference);
+    if (!id || mImpl->dynamicQuoteNonce == std::numeric_limits<std::uint32_t>::max()) return false;
+    const auto now = std::chrono::steady_clock::now();
+    if (mImpl->dynamicQuotePending && now - mImpl->dynamicQuoteSent < std::chrono::seconds(2)) return false;
+    auto expected = observed;
+    expected.reference = *id;
+    DynamicExchangeQuote quote{mImpl->dynamicNpcVisitSequence, mImpl->dynamicQuoteNonce + 1, observed.reference,
+        {*id, acknowledgedInventory().revision, std::move(expected), item, count, takeFromNpc}, false};
+    RakNet::BitStream out;
+    if (!writeDynamicExchangeQuote(out, mImpl->peer->GetMyGUID(), quote, false)
+        || !mImpl->peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, mImpl->server, false)) return false;
+    mImpl->dynamicQuoteNonce = quote.nonce;
+    mImpl->dynamicQuoteSent = now;
+    mImpl->dynamicQuotePending = std::move(quote);
+    mImpl->dynamicQuoteResult.reset();
+    return true;
+}
+std::optional<mwmp::DynamicExchangeQuote> mwmp::ClientSession::takeDynamicExchangeQuote()
+{
+    auto result = std::move(mImpl->dynamicQuoteResult);
+    mImpl->dynamicQuoteResult.reset();
+    if (!result || std::chrono::steady_clock::now() - mImpl->dynamicQuoteSent >= std::chrono::seconds(2)
+        || persistentNpcId(result->exchange.expectedNpc.cell, result->nativeRef) != result->exchange.id
+        || acknowledgedInventory().revision != result->exchange.playerRevision) return std::nullopt;
+    return result;
 }
 
 bool mwmp::ClientSession::publishDynamicNpcInventory(const NpcInventoryEvidence& evidence)
@@ -1766,6 +1803,20 @@ bool mwmp::ClientSession::poll()
                     continue;
                 }
                 if (subtype == dynamicNpcAiObservationSubtype) continue;
+                if (subtype == dynamicNpcExchangeQuoteResultSubtype)
+                {
+                    DynamicExchangeQuote quote;
+                    if (packet->length <= maxDynamicExchangeQuoteBytes && readDynamicExchangeQuote(input, quote, true)
+                        && mImpl->dynamicQuotePending && sameDynamicExchangeQuote(quote, *mImpl->dynamicQuotePending)
+                        && std::chrono::steady_clock::now() - mImpl->dynamicQuoteSent < std::chrono::seconds(2)
+                        && persistentNpcId(quote.exchange.expectedNpc.cell, quote.nativeRef) == quote.exchange.id)
+                    {
+                        mImpl->dynamicQuoteResult = std::move(quote);
+                        mImpl->dynamicQuotePending.reset();
+                    }
+                    continue;
+                }
+                if (subtype == dynamicNpcExchangeQuoteRequestSubtype) continue;
                 if (subtype == dynamicNpcInventoryOfferSubtype)
                 {
                     DynamicNpcInventoryOffer offer;
