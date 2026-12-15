@@ -22,7 +22,10 @@ namespace mwmp
         RemotePlayerId mTarget = 0, mLeader = 0, mInvitation = 0;
         RemotePlayerId mNotifiedInvitation = 0;
         bool mOfflineTarget = false;
-        std::uint64_t mNotificationSession = 0;
+        std::uint64_t mNotificationSession = 0, mDialogueNoticeParty = 0, mDialogueNoticeGame = 0;
+        std::map<RemotePlayerId, DialogueValues> mObservedDialogues;
+        bool mDialogueNoticeInitialized = false;
+        std::chrono::steady_clock::time_point mNextDialogueNotice{};
         std::size_t mInviteIndex = 0;
         std::chrono::steady_clock::time_point mRefresh{};
         PartyHudOptions mHudOptions;
@@ -216,14 +219,42 @@ namespace mwmp
             const int choice = ui.readCoopOption();
             const bool request = coopMenuRequested;
             coopMenuRequested = false;
-            if (!session) { ui.closeCoopPanel(); mPage = Page::Closed; mNotifiedInvitation = 0; return; }
+            if (!session) { ui.closeCoopPanel(); mPage = Page::Closed; mNotifiedInvitation = 0;
+                mObservedDialogues.clear(); mDialogueNoticeInitialized = false; return; }
             if (mNotificationSession != session->sessionGeneration())
-            { mNotificationSession = session->sessionGeneration(); mNotifiedInvitation = 0; }
+            { mNotificationSession = session->sessionGeneration(); mNotifiedInvitation = 0;
+                mObservedDialogues.clear(); mDialogueNoticeInitialized = false; }
             const auto invitation = session->party().invitation;
             if (invitation && invitation != mNotifiedInvitation)
                 ui.messageBox(std::string(coopText("[MT] Party invitation from ", "[MT] Приглашение в отряд от "))
                     + name(*session, invitation) + coopText(". Open cooperative menu.", ". Откройте меню кооператива."), MWGui::ShowInDialogueMode_Never);
             mNotifiedInvitation = invitation;
+            if (mDialogueNoticeParty != session->party().id || mDialogueNoticeGame != game || !session->partyReady())
+            {
+                mDialogueNoticeParty = session->party().id; mDialogueNoticeGame = game;
+                mObservedDialogues.clear(); mDialogueNoticeInitialized = false;
+            }
+            if (session->partyReady() && session->party().id)
+            {
+                std::map<RemotePlayerId, DialogueValues> active;
+                for (auto id : session->party().members)
+                {
+                    if (session->isLocalPlayer(id) || !session->isDialogueFresh(id)) continue;
+                    const auto dialogue = session->remoteDialogues().find(id);
+                    if (dialogue == session->remoteDialogues().end() || !dialogue->second.values.active) continue;
+                    active.emplace(id, dialogue->second.values);
+                    const auto previous = mObservedDialogues.find(id);
+                    const auto now = std::chrono::steady_clock::now();
+                    if (mDialogueNoticeInitialized && mHudOptions.notices && !ui.isGuiMode() && now >= mNextDialogueNotice
+                        && (previous == mObservedDialogues.end() || !sameDialogueActor(previous->second, dialogue->second.values)))
+                    {
+                        ui.messageBox(std::string(coopText("[MT] Party conversation: ", "[MT] Диалог участника: "))
+                            + name(*session, id), MWGui::ShowInDialogueMode_Never);
+                        mNextDialogueNotice = now + std::chrono::seconds(3);
+                    }
+                }
+                mObservedDialogues = std::move(active); mDialogueNoticeInitialized = true;
+            }
             if (ui.isCoopPanelVisible() && (mSession != session->sessionGeneration() || mGame != game
                 || mParty != session->party().id || mLeader != session->party().leader
                 || mInvitation != session->party().invitation || ui.isInteractiveMessageBoxActive()

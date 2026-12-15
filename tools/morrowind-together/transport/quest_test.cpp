@@ -25,6 +25,23 @@ namespace
 int main()
 {
     using namespace mwmp;
+    const auto center = partyScreenPoint(0., 0., 0., 1.);
+    check(center && (*center)[0] == .5f && (*center)[1] == .5f);
+    check(!partyScreenPoint(0., 0., 0., -1.));
+    check(!partyScreenPoint(2., 0., 0., 1.));
+    check(!partyScreenPoint(0., 0., 2., 1.));
+    check(!partyScreenPoint(0., 0., 0., 0.));
+    check(!partyScreenPoint(std::numeric_limits<double>::quiet_NaN(), 0., 0., 1.));
+    check(partyDirection({0,0,0}, {0,10,0}) == 0u);
+    check(partyDirection({0,0,0}, {10,10,0}) == 1u);
+    check(partyDirection({0,0,0}, {10,0,0}) == 2u);
+    check(partyDirection({0,0,0}, {0,-10,0}) == 4u);
+    check(partyDirection({0,0,0}, {-10,0,0}) == 6u);
+    check(!partyDirection({0,0,0}, {0,0,10}));
+    check(partyGlobalMapPosition(PlayerCell::exterior("sys::default", 0, 0), {0,0,0}));
+    check(!partyGlobalMapPosition(PlayerCell::exterior("other", 0, 0), {0,0,0}));
+    check(!partyGlobalMapPosition(PlayerCell::interior("Balmora"), {0,0,0}));
+    check(!partyGlobalMapPosition(PlayerCell::exterior("sys::default", 0, 0), {1e9f,0,0}));
     check(partyBar({100.f, 0.f, 75.f}) == 75);
     check(partyBar({100.f, 0.f, -5.f}) == 0);
     check(partyBar({100.f, 0.f, 200.f}) == 100);
