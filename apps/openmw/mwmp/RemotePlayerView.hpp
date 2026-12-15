@@ -111,6 +111,7 @@ namespace mwmp
                             changes.equipmentAdded += gear.added;
                             changes.equipmentRemoved += gear.removed;
                             entry.appearance = state.appearance;
+                            if (gear.added || gear.removed) entry.motionNeedsReset = true;
                             entry.nextAppearanceAttempt = {};
                         }
                         catch (const std::exception& e)

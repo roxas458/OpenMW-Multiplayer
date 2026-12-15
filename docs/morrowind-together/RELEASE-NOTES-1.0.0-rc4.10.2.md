@@ -11,3 +11,5 @@ The server checks authenticated identity, replay readiness, same cell and within
 Optional packet appended to existing protocol 71, existing packet IDs and persistent save/archive formats unchanged; older clients cannot negotiate. Full interoperability not tested. No guarantee against malicious clients inventing local inventory snapshots; durable server ownership and two-sided native escrow/receipt/recovery required before enabling settlement.
 
 Added transport tests for conservation, revision mismatch, forged participant, duplicate proposal/confirmation, timeout, disconnect and packet round-trip. Tests written but not executed. Native actor, equipment and real two-client gameplay work remains pending. No new automated run.
+
+Follow-up: cancel pending proposals immediately on cell change, stale presence resumption and new inventory publication; preserve sender nonce across cancellation. Client refuses confirmation if remote presence is stale or no longer nearby. Equipment replacement requests animation reinitialization. No transfer or native actor spawning change.

@@ -442,6 +442,8 @@ void Networking::processPreviewSnapshot(RakNet::Packet* packet)
         expireNpcAuthority(now);
     }
     const bool newVisit = joined || value.cell != existing->second.value.cell;
+    if (newVisit || !authorityParticipant(packet->guid, now))
+        for (const auto& notice : playerTrades.cancelParticipant(packet->guid.g, now)) sendTradeNotice(notice);
     previewPlayers.insert_or_assign(packet->guid, SnapshotEntry{value, now});
     if (newVisit)
     {
@@ -862,6 +864,7 @@ void Networking::processPreviewInventory(RakNet::Packet* packet)
             || now - existing->second.received < std::chrono::milliseconds(100)) return;
     }
     // Complete replacement makes repeated counts idempotent rather than additive.
+    for (const auto& notice : playerTrades.cancelParticipant(packet->guid.g, now)) sendTradeNotice(notice);
     previewInventories.insert_or_assign(packet->guid, InventoryEntry{value, now});
     LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "MT_INVENTORY_ACCEPTED revision=%u entries=%u",
         static_cast<unsigned>(value.revision), static_cast<unsigned>(value.items.size()));

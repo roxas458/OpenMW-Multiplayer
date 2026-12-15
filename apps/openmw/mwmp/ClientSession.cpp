@@ -512,6 +512,8 @@ bool mwmp::ClientSession::publishSnapshot(const PlayerCell& cell, const std::arr
         mImpl->dynamicAiRecovery.clear();
         mImpl->dynamicQuotePending.reset(); mImpl->dynamicQuoteResult.reset();
         mImpl->dynamicNpcVisitSequence = mImpl->sequence;
+        if (mImpl->tradeNotice && mImpl->tradeNotice->action == TradeAction::Pending)
+            mImpl->tradeNotice->action = TradeAction::Cancelled;
         mImpl->publishedCell = cell;
     }
     return true;
@@ -1184,8 +1186,12 @@ bool mwmp::ClientSession::respondPlayerTrade(TradeAction action)
     if (action == TradeAction::Confirm)
     {
         const auto revision = isLocalPlayer(t.from) ? t.fromRevision : t.toRevision;
+        const auto other = isLocalPlayer(t.from) ? t.to : t.from;
+        const auto peerState = mImpl->remote.find(other);
         if (mImpl->transfer || acknowledgedInventory().revision != revision
-            || mImpl->sentInventory.revision != revision) return false;
+            || mImpl->sentInventory.revision != revision || !isRemotePlayerFresh(other)
+            || peerState == mImpl->remote.end() || mImpl->lastPlayerSnapshot.cell != mImpl->publishedCell
+            || !tradeNear(mImpl->lastPlayerSnapshot, peerState->second)) return false;
     }
     RakNet::BitStream out;
     if (!writePlayerTrade(out, mImpl->peer->GetMyGUID(), {action, t}, false)
@@ -2157,6 +2163,9 @@ bool mwmp::ClientSession::poll()
         {
             if (input.GetNumberOfUnreadBits() == 0)
             {
+                if (mImpl->tradeNotice && mImpl->tradeNotice->action == TradeAction::Pending
+                    && tradeParticipant(mImpl->tradeNotice->trade, guid.g))
+                    mImpl->tradeNotice->action = TradeAction::Cancelled;
                 mImpl->remote.erase(guid.g);
                 mImpl->remoteReceived.erase(guid.g);
                 mImpl->pruneNpcOwner(guid.g, {});

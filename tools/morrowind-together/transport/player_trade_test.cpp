@@ -37,6 +37,9 @@ int main()
     ++t.nonce;
     if (!book.offer(11,t,now,check) || book.disconnect(22,now).size()!=1) return 11;
     ++t.nonce;
+    if (!book.offer(11,t,now,check) || book.cancelParticipant(11,now).size()!=1
+        || book.offer(11,t,now,check)) return 12;
+    ++t.nonce;
     if (!book.offer(11,t,now,check)) return 12;
     ++a.revision;
     n = book.respond(22,t,TradeAction::Confirm,now,check);

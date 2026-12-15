@@ -71,7 +71,7 @@ namespace mwmp
             unsigned slot{}, giveCount{}, receiveCount{};
             std::string give, receive, extra;
             if (!(input >> slot >> giveCount >> give >> receiveCount >> receive) || (input >> extra)
-                || !slot || slot > 65535)
+                || slot > 65535)
                 print("Usage: /mt trade <slot> <giveCount> <giveId> <receiveCount> <receiveId> (IDs without spaces)");
             else print(session.offerPlayerTrade(static_cast<std::uint16_t>(slot), canonicalInventoryId(give), giveCount,
                 canonicalInventoryId(receive), receiveCount)

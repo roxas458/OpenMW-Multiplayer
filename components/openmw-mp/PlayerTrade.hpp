@@ -134,9 +134,13 @@ namespace mwmp
             }
             return result;
         }
+        std::vector<TradeNotice> cancelParticipant(RemotePlayerId id, Clock::time_point now)
+        {
+            return expire(now, [&](const auto& t) { return !tradeParticipant(t, id); });
+        }
         std::vector<TradeNotice> disconnect(RemotePlayerId id, Clock::time_point now)
         {
-            auto result = expire(now, [&](const auto& t) { return !tradeParticipant(t, id); });
+            auto result = cancelParticipant(id, now);
             mNonce.erase(id);
             return result;
         }
