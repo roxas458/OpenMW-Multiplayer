@@ -8,6 +8,54 @@ Date: 2026-12-15. Audited source: [RC4.9.2, 85dd1ecb8c9e](https://github.com/rox
 
 The graphical test uses the upstream example-suite, Mesa software rendering, a remote test peer and a minimum 60 rendered frames. It verifies remote avatar appearance, animation, equipment, cell visibility and clean disconnect. This is not a full campaign test or a third-party mod certification. The workflow disables the upstream BUILD_COMPONENTS_TESTS and BUILD_OPENMW_TESTS suites; its own transport/runtime tests are not a substitute for them.
 
+## Complete tracked-blob comparison (expanded audit)
+
+The original 25-file sample below is supplemented by a complete recursive Git tree comparison, using the exact Windows validation source commit `85dd1ecb8c9e49f3da3850e529c8f22dd2387f55` and official release commit `f4bec41444214a7903bebd178389ca22ca13f646`. Both GitHub recursive tree responses reported `truncated: false`. Match tracked blob paths case-sensitively and compare blob SHA values; directories and submodule entries are not counted. This measures file identity, not feature coverage, file permissions, runtime equivalence or test pass percentage.
+
+| Classification | Count |
+|---|---:|
+| Official tracked blobs | 3,700 |
+| Identical paths and blob hashes | 3,624 |
+| Same path, different hash | 76 |
+| Missing upstream blob paths | 0 |
+| Fork-only blob paths | 962 |
+| Total fork blobs | 4,662 |
+
+97.95% of the official tracked blobs have identical hashes. The later documentation-only main snapshot `f9cecf4c4dd47035048271fdd014438199926e07` independently has the same 3,624 / 76 / 0 baseline classification and 963 fork-only blobs. Do not mix the later snapshot with the build artifact.
+
+| Path prefix | Upstream blobs | Identical | Modified | Missing |
+|---|---:|---:|---:|---:|
+| apps/openmw/ | 804 | 744 | 60 | 0 |
+| apps/openmw/mwlua/ | 116 | 114 | 2 | 0 |
+| components/lua/ | 29 | 29 | 0 | 0 |
+| components/esm* | 406 | 402 | 4 | 0 |
+| components/settings/ | 41 | 41 | 0 | 0 |
+| apps/openmw/mwrender/ | 89 | 87 | 2 | 0 |
+| apps/openmw/mwphysics/ | 33 | 26 | 7 | 0 |
+| apps/openmw/mwmechanics/ | 113 | 106 | 7 | 0 |
+| apps/openmw/mwworld/ | 98 | 85 | 13 | 0 |
+| apps/openmw/mwscript/ | 42 | 42 | 0 | 0 |
+| apps/openmw/mwdialogue/ | 18 | 17 | 1 | 0 |
+| apps/openmw/mwinput/ | 19 | 19 | 0 | 0 |
+| apps/openmw/mwsound/ | 24 | 24 | 0 | 0 |
+| apps/openmw/mwstate/ | 8 | 5 | 3 | 0 |
+| apps/opencs/ | 468 | 468 | 0 | 0 |
+| files/shaders/ | 65 | 65 | 0 | 0 |
+| files/data/ | 233 | 233 | 0 | 0 |
+| apps/components_tests/ | 80 | 80 | 0 | 0 |
+
+Subsets overlap with the apps/openmw total and must not be summed. Reproduce using the [fork tree](https://api.github.com/repos/roxas458/OpenMW-Multiplayer/git/trees/85dd1ecb8c9e49f3da3850e529c8f22dd2387f55?recursive=1) and [official tree](https://api.github.com/repos/OpenMW/openmw/git/trees/f4bec41444214a7903bebd178389ca22ca13f646?recursive=1), or local `git ls-tree -r --full-tree <commit>` in each repository, filtering type `blob`.
+
+### Additional findings and validation priorities
+
+- Graphics: all tracked shader files and settings component blobs are identical, but the animation renderer and shared resource/stereo code differ. Existing software-rendering smoke test is evidence only for the fixture; real GPU, postprocessing, texture formats and graphics mods remain unverified.
+- Lua: the API resource CMake list preserves upstream entries and adds openmw/multiplayer.lua. The Lua manager skips script startup on presentation replicas; third-party scripts that expect every actor to execute locally can behave differently in multiplayer. Native API presence is not transparent script-state replication.
+- Mods: ModCompatibility.hpp classifies ESM/OMWGAME, ESP/OMWADDON and OMWSCRIPTS and validates ordered content manifests. Loose assets and referenced Lua modules are not fully covered. Treat matching content as a connection prerequisite, not a gameplay certification.
+- Build scope: the successful workflow explicitly disables BUILD_OPENCS, BUILD_COMPONENTS_TESTS, BUILD_OPENMW_TESTS and BUILD_OPENCS_TESTS. It also disables ESS importer, BSA/ESM/NIF/navigation/Bullet tools and benchmarks. Their absence from this validation package is not evidence that their source was removed.
+- P0: run the existing upstream component and engine test targets in a separate validation build; retain the verified multiplayer artifact and record exact pass/fail results. P0: two-client vanilla save/reload and multiplayer actor/transaction tests on disposable worlds. P1: real GPU parity and separate Tamriel Rebuilt / Project Tamriel profiles. P1: representative Lua UI and gameplay fixtures, with load, offline behavior and multiplayer synchronization tracked independently.
+
+This expansion is a static audit and a verification of existing CI evidence. No new binaries, retail game runs or third-party mod test results were produced.
+
 ## Source comparison
 
 25 selected files were fetched at both exact refs and compared by Git blob SHA. 15 identical; 10 different. This is a sample, not the percentage of all features that work. An attempted scriptmanager.cpp lookup did not resolve and is excluded.
