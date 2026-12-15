@@ -221,6 +221,9 @@ namespace mwmp
             if (!in.Read(ref) || !in.Read(hint.id) || !readAppearanceId(in, hint.world)
                 || !next.emplace(ref, std::move(hint)).second) return false;
         }
+        // The outer envelope has a separate bound; enforce the original
+        // inner NPC packet limit on decoding as well as encoding.
+        if (in.GetNumberOfUnreadBits() > maxNpcPacketBytes * 8u) return false;
         unsigned char type{};
         RakNet::RakNetGUID claimed;
         NpcBatch batch;
