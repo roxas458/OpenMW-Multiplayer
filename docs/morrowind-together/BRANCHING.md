@@ -1,7 +1,7 @@
 # OpenMW Multiplayer branch policy
 
 Active development: main only. All new RC changes are committed directly to main.
-Current development candidate: RC4.9.1 native actor authority and stability audit (not built), protocol 70, archive v20.
+Current development candidate: RC4.9.2 native remote players and transaction integration (not built), protocol 71, archive v20.
 Last verified candidate: RC4.7.2, commit dedcbf47c7a24ee9487317ac64832460899d1a7f.
 Windows validation: https://github.com/roxas458/OpenMW-Multiplayer/actions/runs/49134529432
 
