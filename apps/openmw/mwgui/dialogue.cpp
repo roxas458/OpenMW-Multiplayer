@@ -823,7 +823,23 @@ namespace MWGui
     void DialogueWindow::addResponse(std::string_view title, std::string_view text, bool needMargin)
     {
         if (!mPtr.isEmpty())
-            mMtPreview.response = mwmp::boundedDialogueText(text, mwmp::maxDialogueResponseBytes);
+        {
+            // Use the same hyperlink display names as the native book page.
+            // Avoid exposing internal topic-link syntax to observing players.
+            const auto& translation = MWBase::Environment::get().getWindowManager()->getTranslationDataStorage();
+            const std::string original(text);
+            const auto matches = mKeywordSearch.parseHyperText(original, translation);
+            std::string visible;
+            MWDialogue::KeywordSearch::Point pos = original.begin();
+            for (const auto& token : matches)
+            {
+                visible.append(pos, token.mBeg);
+                visible.append(token.getDisplayName());
+                pos = token.mEnd;
+            }
+            visible.append(pos, original.end());
+            mMtPreview.response = mwmp::boundedDialogueText(visible, mwmp::maxDialogueResponseBytes);
+        }
         mHistoryContents.push_back(std::make_unique<Response>(text, title, needMargin));
         updateHistory();
     }

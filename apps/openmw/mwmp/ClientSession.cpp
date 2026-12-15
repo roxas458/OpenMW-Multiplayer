@@ -1543,7 +1543,8 @@ bool mwmp::ClientSession::requestContainerTransfer(const PlayerCell& cell, const
     if (saved == mImpl->progress.end() || !saved->second.archive) return false;
     const auto* live = op == ContainerOp::GroundDrop ? &box : op == ContainerOp::GroundTake
         ? sharedGroundStack(cell, objectKey(box), box.baseId) : sharedContainer(cell, objectKey(box), box.baseId);
-    if (!live || (op == ContainerOp::GroundTake ? live->count != box.count : live->container != box.container)) return false;
+    if (!live || (op == ContainerOp::GroundTake ? live->count != box.count
+            : live->container != box.container || live->door != box.door)) return false;
     const auto& inv = mImpl->acceptedInventory;
     if (!inventoryReadyForTransfer(mImpl->sentInventory, inv, current))
     {

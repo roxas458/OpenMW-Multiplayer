@@ -78,6 +78,7 @@ namespace MWGui
         std::array<PartyHudWidgets, 7> mPartyHud{};
         std::array<PartyHudWidgets, 7> mPartyNameplates{};
         MyGUI::TextBox* mPartyDialogue = nullptr;
+        std::string mPartyDialogueCaption;
         MyGUI::ProgressBar *mHealth = nullptr, *mMagicka = nullptr, *mStamina = nullptr, *mEnemyHealth = nullptr,
                            *mDrowning = nullptr;
         MyGUI::Widget* mHealthFrame = nullptr;

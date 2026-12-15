@@ -633,7 +633,11 @@ namespace MWGui
     {
         const auto view = MyGUI::RenderManager::getInstance().getViewSize();
         if (text.empty() || view.width < 600 || view.height < 360)
-        { if (mPartyDialogue) mPartyDialogue->setVisible(false); return; }
+        {
+            if (mPartyDialogue) mPartyDialogue->setVisible(false);
+            mPartyDialogueCaption.clear();
+            return;
+        }
         if (!mPartyDialogue)
         {
             mPartyDialogue = mMainWidget->createWidget<MyGUI::TextBox>("SandText",
@@ -647,7 +651,11 @@ namespace MWGui
         const int height = std::clamp(view.height * 2 / 5 * scale / 100, 120, view.height * 2 / 3);
         mPartyDialogue->setCoord(view.width - width - 18, 30, width, height);
         mPartyDialogue->setAlpha(static_cast<float>(std::clamp(options.dialogueOpacity, 25u, 100u)) / 100.f);
-        mPartyDialogue->setCaption(MyGUI::UString(MyGUI::TextIterator::toTagsString(text)));
+        if (mPartyDialogueCaption != text)
+        {
+            mPartyDialogue->setCaption(MyGUI::UString(MyGUI::TextIterator::toTagsString(text)));
+            mPartyDialogueCaption = text;
+        }
         mPartyDialogue->setVisible(true);
     }
 

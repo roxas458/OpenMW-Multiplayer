@@ -17,7 +17,7 @@ namespace mwmp
     // Native MyGUI window backed by session-scoped, server-validated actions.
     class NativeCoopMenu
     {
-        enum class Page { Closed, Home, Players, Quests, World, Settings, Invite, Transfer, Kick, HudSettings, HudAppearance, Waypoints, WaypointSettings, JournalMembers, DialogueMembers, QuestDetail, DialogueHistory, DialogueSettings };
+        enum class Page { Closed, Home, Players, Quests, World, Settings, Invite, Transfer, Kick, HudSettings, HudAppearance, Waypoints, WaypointSettings, JournalMembers, DialogueMembers, QuestDetail, DialogueHistory, DialogueSettings, LanguageSettings };
         Page mPage = Page::Closed;
         std::uint64_t mSession = 0, mGame = 0, mParty = 0;
         RemotePlayerId mTarget = 0, mLeader = 0, mInvitation = 0;
@@ -332,6 +332,16 @@ namespace mwmp
                       if (group.id && session.partyReady()) buttons = {coopText("Back", "Назад"), coopText("Off", "Выключить"), coopText("Progress", "Прогресс"), coopText("Include completion", "Включить завершение")};
                     }
                     buttons.push_back(coopText("HUD options", "Настройки HUD"));
+                    buttons.push_back("Language / Язык");
+                    break;
+                case Page::LanguageSettings:
+                    text += "Language / Язык\n";
+                    text += coopText("Current: ", "Текущий: ");
+                    text += coopLanguage == CoopLanguage::Automatic ? "Auto / Авто"
+                        : coopLanguage == CoopLanguage::Russian ? "Русский" : "English";
+                    text += coopText("\nOnly the cooperative UI is affected. NPC replies retain the speaker's game language.",
+                        "\nМеняется только интерфейс кооператива. Реплики NPC остаются на языке игры собеседника.");
+                    buttons = {coopText("Back", "Назад"), "Auto / Авто", "Русский", "English"};
                     break;
                 case Page::HudSettings:
                     text += coopText("Party HUD (* = last known statistics)", "HUD отряда (* = последние характеристики)");
@@ -362,7 +372,7 @@ namespace mwmp
             }
             const std::array<std::string, 5> tabs{coopText("Overview", "Обзор"), coopText("Players", "Игроки"),
                 coopText("Quests", "Квесты"), coopText("World", "Мир"), coopText("Settings", "Настройки")};
-            const int selected = (page == Page::JournalMembers || page == Page::DialogueMembers || page == Page::QuestDetail || page == Page::DialogueHistory) ? 2 : (page == Page::Waypoints || page == Page::WaypointSettings) ? 3 : (page == Page::HudSettings || page == Page::HudAppearance || page == Page::DialogueSettings) ? 4 : page >= Page::Home && page <= Page::Settings ? static_cast<int>(page) - 1 : 1;
+            const int selected = (page == Page::JournalMembers || page == Page::DialogueMembers || page == Page::QuestDetail || page == Page::DialogueHistory) ? 2 : (page == Page::Waypoints || page == Page::WaypointSettings) ? 3 : (page == Page::HudSettings || page == Page::HudAppearance || page == Page::DialogueSettings || page == Page::LanguageSettings) ? 4 : page >= Page::Home && page <= Page::Settings ? static_cast<int>(page) - 1 : 1;
             if (ui.showCoopPanel(text, buttons, tabs, selected, refresh))
             {
                 mPage = page; mSession = session.sessionGeneration(); mGame = game; mParty = group.id;
@@ -393,6 +403,8 @@ namespace mwmp
         void loadHudOptions(const std::filesystem::path& path)
         {
             mHudPreference = path;
+            mHudOptions = {};
+            coopLanguage = CoopLanguage::Automatic;
             std::ifstream in(path);
             int a{}, b{}, c{}, d{};
             if (in >> a >> b >> c >> d && (a == 0 || a == 1) && (b == 0 || b == 1)
@@ -414,6 +426,8 @@ namespace mwmp
                     mHudOptions.dialogueScale = static_cast<unsigned>(dialogueScale);
                     mHudOptions.dialogueOpacity = static_cast<unsigned>(dialogueOpacity);
                     mHudOptions.questGoals = questGoals != 0;
+                    int language{};
+                    if (in >> language && validCoopLanguage(language)) coopLanguage = static_cast<CoopLanguage>(language);
                 }
             }
         }
@@ -426,7 +440,8 @@ namespace mwmp
                 std::ofstream out(temp, std::ios::trunc);
                 out << mHudOptions.panel << ' ' << mHudOptions.map << ' ' << mHudOptions.distance << ' ' << mHudOptions.notices << ' ' << mHudOptions.nameplates << ' ' << mHudOptions.direction << ' '
                     << mHudOptions.scale << ' ' << mHudOptions.opacity << ' ' << mHudOptions.dialogue << ' '
-                    << mHudOptions.dialogueScale << ' ' << mHudOptions.dialogueOpacity << ' ' << mHudOptions.questGoals << '\n';
+                    << mHudOptions.dialogueScale << ' ' << mHudOptions.dialogueOpacity << ' ' << mHudOptions.questGoals
+                    << ' ' << static_cast<unsigned>(coopLanguage) << '\n';
                 out.flush(); out.close();
                 if (!out) return false;
                 std::filesystem::rename(temp, mHudPreference);
@@ -510,7 +525,8 @@ namespace mwmp
                     active.emplace(id, dialogue->second.values);
                     const auto previous = mObservedDialogues.find(id);
                     const auto now = std::chrono::steady_clock::now();
-                    if (mDialogueNoticeInitialized && mHudOptions.notices && !ui.isGuiMode() && now >= mNextDialogueNotice
+                    if (mDialogueNoticeInitialized && mHudOptions.notices && !mHudOptions.dialogue
+                        && !ui.isGuiMode() && !ui.isCoopPanelVisible() && now >= mNextDialogueNotice
                         && (previous == mObservedDialogues.end() || observedDialogueChanged(previous->second, dialogue->second.values)))
                     {
                         const auto& observed = dialogue->second.values;
@@ -635,6 +651,18 @@ namespace mwmp
                         if (!saveHudOptions()) ui.messageBox(coopText("[MT] Preference not saved.", "[MT] Настройка не сохранена."), MWGui::ShowInDialogueMode_Never);
                         open(Page::HudSettings, *session, ui, follow, game);
                     }
+                    else if (page == Page::LanguageSettings)
+                    {
+                        if (choice == 0) { open(Page::Settings, *session, ui, follow, game); return; }
+                        if (choice >= 1 && choice <= 3)
+                        {
+                            coopLanguage = static_cast<CoopLanguage>(choice - 1);
+                            if (!saveHudOptions()) ui.messageBox(coopText("[MT] Preference not saved.", "[MT] Настройка не сохранена."), MWGui::ShowInDialogueMode_Never);
+                            open(Page::LanguageSettings, *session, ui, follow, game);
+                        }
+                    }
+                    else if (page == Page::Settings && choice == (group.id && session->partyReady() ? 5 : 2))
+                        open(Page::LanguageSettings, *session, ui, follow, game);
                     else if (page == Page::Settings && choice == (group.id && session->partyReady() ? 4 : 1))
                         open(Page::HudSettings, *session, ui, follow, game);
                     else if (choice == 0) open(Page::Home, *session, ui, follow, game);
@@ -667,7 +695,7 @@ namespace mwmp
             }
             else if (request) open(Page::Home, *session, ui, follow, game);
             else if (ui.isCoopPanelVisible() && ((mPage >= Page::Home && mPage <= Page::Settings)
-                || mPage == Page::JournalMembers || mPage == Page::DialogueMembers))
+                || mPage == Page::JournalMembers || mPage == Page::DialogueMembers || mPage == Page::DialogueHistory))
             {
                 const auto now = std::chrono::steady_clock::now();
                 if (now - mRefresh >= std::chrono::milliseconds(500))

@@ -1,6 +1,7 @@
 #include <components/openmw-mp/QuestStageSync.hpp>
 #include <components/openmw-mp/PartyHudModel.hpp>
 #include <components/openmw-mp/PartyJournalView.hpp>
+#include <components/openmw-mp/CoopLanguage.hpp>
 #include <limits>
 #include <components/openmw-mp/CoopParty.hpp>
 #include <components/openmw-mp/WorldStorage.hpp>
@@ -197,6 +198,14 @@ int main()
     grant.status = QuestAuthorityStatus::Conflict;
     check(!authorityMatches(grant, 33, {7, b}, second, false));
 
+    // Language override is independent of the original game's locale order.
+    check(preferRussianCoop(CoopLanguage::Russian, {"en", "ru"}));
+    check(!preferRussianCoop(CoopLanguage::English, {"ru", "en"}));
+    check(preferRussianCoop(CoopLanguage::Automatic, {"RU_ru.UTF-8", "en"}));
+    check(!preferRussianCoop(CoopLanguage::Automatic, {"en", "ru"}));
+    check(preferRussianCoop(CoopLanguage::Automatic, {"de", "ru-RU", "en"}));
+    check(!preferRussianCoop(CoopLanguage::Automatic, {}));
+    check(validCoopLanguage(0) && validCoopLanguage(2) && !validCoopLanguage(-1) && !validCoopLanguage(3));
     // Journal comparisons use complete paths, not just numerical stages.
     check(latestUnfinishedPartyQuest(b) == second);
     auto completedGoal = b;

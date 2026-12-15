@@ -1,6 +1,7 @@
 #pragma once
 #include "ClientSession.hpp"
 #include "DialogueCapture.hpp"
+#include "CoopLocale.hpp"
 #include "../mwgui/windowmanagerimp.hpp"
 #include "../mwworld/worldimp.hpp"
 #include <algorithm>
@@ -53,7 +54,7 @@ namespace mwmp
             if (mTarget.active || windows.containsMode(MWGui::GM_Dialogue)) return true;
             if (!session.worldReplayReady())
             {
-                windows.messageBox("[MT] Waiting for world synchronization.", MWGui::ShowInDialogueMode_Never);
+                windows.messageBox(coopText("[MT] Waiting for world synchronization.", "[MT] Ожидание синхронизации мира."), MWGui::ShowInDialogueMode_Never);
                 return true;
             }
             const float separation = distance(player, actor);
@@ -89,7 +90,7 @@ namespace mwmp
                     || !std::isfinite(distance(player, actor)) || distance(player, actor) > mRange)
                 {
                     reset(windows);
-                    windows.messageBox("[MT] Conversation interrupted.", MWGui::ShowInDialogueMode_Never);
+                    windows.messageBox(coopText("[MT] Conversation interrupted.", "[MT] Разговор прерван."), MWGui::ShowInDialogueMode_Never);
                 }
                 return;
             }
@@ -97,7 +98,7 @@ namespace mwmp
             if (Clock::now() >= mDeadline)
             {
                 reset(windows);
-                windows.messageBox("[MT] Conversation request timed out.", MWGui::ShowInDialogueMode_Never);
+                windows.messageBox(coopText("[MT] Conversation request timed out.", "[MT] Истекло время ожидания разговора."), MWGui::ShowInDialogueMode_Never);
                 return;
             }
             if (!mOpeningRevision)
@@ -112,7 +113,7 @@ namespace mwmp
             if (!session.hasDialogueGrant(mTarget))
             {
                 reset(windows);
-                windows.messageBox("[MT] Another player is talking to this character.", MWGui::ShowInDialogueMode_Never);
+                windows.messageBox(coopText("[MT] Another player is talking to this character.", "[MT] Другой игрок разговаривает с этим персонажем."), MWGui::ShowInDialogueMode_Never);
                 return;
             }
             // Never retain an MWWorld::Ptr while waiting for the server.
@@ -125,7 +126,7 @@ namespace mwmp
             {
                 Log(Debug::Warning) << "MT_DIALOGUE_NATIVE_TARGET_UNAVAILABLE";
                 reset(windows);
-                windows.messageBox("[MT] Character moved or is no longer available. Try again.", MWGui::ShowInDialogueMode_Never);
+                windows.messageBox(coopText("[MT] Character moved or is no longer available. Try again.", "[MT] Персонаж переместился или недоступен. Попробуйте снова."), MWGui::ShowInDialogueMode_Never);
                 return;
             }
             mPending = false;

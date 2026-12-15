@@ -50,6 +50,7 @@ namespace mwmp
         const MWWorld::Ptr& ptr, MWBase::MtContainerAction action, const MWWorld::Ptr& item, int count)
     {
         using Action = MWBase::MtContainerAction;
+        if (ptr.isEmpty() || !ptr.isInCell()) return action != Action::Inspect;
         if (ptr.getClass().isActor() && ptr.getClass().getCreatureStats(ptr).isDead())
             return handleNpcLoot(session, player, ptr, action, item, count);
         const auto cell = captureCell(*ptr.getCell()->getCell());
@@ -59,14 +60,18 @@ namespace mwmp
         const bool shared = ordinarySharedContainer(ptr);
         if (action == Action::Inspect)
         {
-            if (!shared || !authoritative || player.isEmpty() || !player.isInCell()
-                || captureCell(*player.getCell()->getCell()) != cell) return false;
-            // A guest may attempt to inspect between periodic binding passes.
-            // Reconcile only an identity-matched, validated server snapshot;
-            // never open a stale or unresolved local inventory on that basis.
+            if (!shareableContainerLock(ptr) || !authoritative || player.isEmpty() || !player.isInCell()
+                || captureCell(*player.getCell()->getCell()) != cell || session.pendingTransfer()) return false;
+            // The archive/live match already excludes locked or armed containers.
+            // Mirror that accepted lock state before reconciling inventory; never
+            // execute a native unlock script or open on local state alone.
+            if (authoritative->door.present) applyNativeContainerLock(ptr, cell, *authoritative);
+            if (!ordinarySharedContainer(ptr)) return false;
             if (captureNativeContainer(ptr) != authoritative->container)
                 applyNativeContainer(ptr, cell, *authoritative);
-            return captureNativeContainer(ptr) == authoritative->container;
+            const auto verified = captureObjectState(ptr, cell);
+            return verified && verified->container == authoritative->container
+                && (!authoritative->door.present || verified->door == authoritative->door);
         }
         // Preserve the original owner-only path for stores that cannot be represented.
         // Never allow a guest to fall through to a local mutation, even at lease expiry.
@@ -116,8 +121,8 @@ namespace mwmp
             if (!sent)
             {
                 MWWorld::ContainerStore& store = player.getClass().getInventoryStore(player);
-                if (!addNativeStack(store, id, reserved))
-                    throw std::runtime_error("[MT] Failed to restore reserved item instance");
+                if (!addNativeStack(store, id, reserved) || captureInventory(player) != inventory)
+                    throw std::runtime_error("[MT] Reserved container deposit rollback differs from original inventory");
             }
             MWBase::Environment::get().getWindowManager()->inventoryUpdated(player);
         }
