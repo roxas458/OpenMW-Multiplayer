@@ -5,6 +5,7 @@ Source candidate. Compilation and all new runtime tests remain pending.
 - Restore upstream components-tests and openmw-tests in Windows validation; fail on either test executable failure, retain logs and XML reports. OpenMW-CS tests remain separate. Existing transport and software renderer checks retained.
 - Add optional revision-checked Lua compare-and-set and exact decimal revision accessor; keep old API, authority and event restrictions. Native bridge regression covers stale revisions even with unchanged values, loss of authority, queue and reset. Lua VM and mod gameplay integration still require testing.
 - Add a read-only SHA-256 inventory utility for ordered selected data directories, including loose Lua modules, textures, models and archives. This is separate from ordered plugin CRC handshake; it does not resolve OpenMW VFS or enforce matching resources on connection. Different cosmetic files or directory layouts can legitimately differ. Do not scan home directories or saves; exported filenames may identify installed mods.
+- Native ObjectState serializer regression cases cover v37/v38, base fields, stale identity clearing, static references and invalid multiplayer identity. This is not a full native-save import test.
 - Protocol 71, world archive v20 and native save format 38 unchanged; no save conversion or compatibility guarantee.
 - RC4.9.2 remains the last verified Windows package.
 
