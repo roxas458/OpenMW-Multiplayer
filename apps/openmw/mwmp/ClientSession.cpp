@@ -791,6 +791,9 @@ std::optional<mwmp::DynamicAiSequence> mwmp::ClientSession::takeDynamicNpcAi(
     const auto it = mImpl->dynamicAiRecovery.find(id);
     if (it == mImpl->dynamicAiRecovery.end() || cell != mImpl->publishedCell
         || !worldReplayReady() || !hasLocalNpcAuthority(cell)) return std::nullopt;
+    const auto pending = mImpl->dynamicNpcAdoptions.find(id);
+    if (pending == mImpl->dynamicNpcAdoptions.end() || pending->second.granted == std::chrono::steady_clock::time_point{})
+        return std::nullopt;
     const auto& v = it->second;
     if (v.visit != mImpl->dynamicNpcVisitSequence || v.nativeRef != nativeRef || v.state.cell != cell
         || canonicalCellId(v.state.base) != canonicalCellId(base)) return std::nullopt;
@@ -805,6 +808,13 @@ bool mwmp::ClientSession::publishDynamicNpcInventory(const NpcInventoryEvidence&
     const auto id = persistentNpcId(evidence.cell, evidence.reference);
     if (!id || mImpl->dynamicInventorySequence == std::numeric_limits<std::uint32_t>::max()) return false;
     RakNet::BitStream out;
+    std::erase_if(mImpl->dynamicInventorySent, [&](const auto& item) {
+        const auto& sent = item.second;
+        if (persistentNpcId(sent.value.cell, sent.value.reference) == item.first) return false;
+        mImpl->dynamicInventoryOffers.erase(item.first);
+        mImpl->dynamicInventoryApplying.erase(item.first);
+        return true;
+    });
     if (!mImpl->dynamicInventorySent.contains(*id) && mImpl->dynamicInventorySent.size() >= maxNpcStates) return false;
     const auto sequence = mImpl->dynamicInventorySequence + 1;
     DynamicNpcInventory sent{*id, evidence, mImpl->dynamicNpcVisitSequence, sequence};
@@ -918,6 +928,16 @@ bool mwmp::ClientSession::requestDynamicNpcAdoption(const PlayerCell& cell, std:
     const DynamicNpcAdoption request{mImpl->dynamicNpcVisitSequence, id, nativeRef, cell};
     if (!validDynamicNpcAdoption(request)) return false;
     const auto now = std::chrono::steady_clock::now();
+    // Retire expired requests and their unattached AI payloads; a live
+    // confirmed lease is retained independently of its initial request age.
+    std::erase_if(mImpl->dynamicNpcAdoptions, [&](const auto& entry) {
+        const auto& pending = entry.second;
+        const auto stamp = pending.confirmed != std::chrono::steady_clock::time_point{}
+            ? pending.confirmed : (pending.granted != std::chrono::steady_clock::time_point{} ? pending.granted : pending.sent);
+        if (now >= stamp && now - stamp < dynamicNpcAdoptionTimeout) return false;
+        mImpl->dynamicAiRecovery.erase(entry.first);
+        return true;
+    });
     const auto prior = mImpl->dynamicNpcAdoptions.find(id);
     if (prior != mImpl->dynamicNpcAdoptions.end()
         && now - prior->second.sent < dynamicNpcAdoptionTimeout)
@@ -928,6 +948,7 @@ bool mwmp::ClientSession::requestDynamicNpcAdoption(const PlayerCell& cell, std:
     if (!writeDynamicNpcAdoption(out, mImpl->peer->GetMyGUID(), request, false)
         || !mImpl->peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, mImpl->server, false))
         return false;
+    mImpl->dynamicAiRecovery.erase(id);
     mImpl->dynamicNpcAdoptions.insert_or_assign(id, Impl::DynamicAdoptionClient{request, now});
     return true;
 }
@@ -1727,7 +1748,11 @@ bool mwmp::ClientSession::poll()
                         && hasLocalNpcAuthority(message.state.cell))
                     {
                         const auto pending = mImpl->dynamicNpcAdoptions.find(message.state.id);
+                        const auto now = std::chrono::steady_clock::now();
                         if (pending != mImpl->dynamicNpcAdoptions.end()
+                            && now >= pending->second.sent && now - pending->second.sent < dynamicNpcAdoptionTimeout
+                            && pending->second.granted == std::chrono::steady_clock::time_point{}
+                            && executableDynamicAi(message.state.packages)
                             && pending->second.request.nativeRef == message.nativeRef
                             && pending->second.request.visit == message.visit
                             && (mImpl->dynamicAiRecovery.contains(message.state.id)
