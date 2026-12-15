@@ -1013,12 +1013,14 @@ void Networking::processDynamicNpcAdoption(RakNet::Packet* packet, RakNet::BitSt
             || !dynamicAiTargetsOwned(savedAi->second, packet->guid, now)) return;
     }
     if (!dynamicNpcRegistry.reserveAdoption(packet->guid.g, request, offered->second, lease->second.value, now)) return;
-    if (savedAi != aiStore.end() && savedAi->second.cell == request.cell)
-    {
-        RakNet::BitStream ai;
-        if (!writeDynamicAi(ai, peer->GetMyGUID(), {savedAi->second, request.visit, request.id, request.nativeRef}, true)
-            || !peer->Send(&ai, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, packet->guid, false)) return;
-    }
+    // Always send an explicit checkpoint decision before the grant. An
+    // unknown checkpoint cannot be mistaken for a delayed known checkpoint.
+    const auto& record = dynamicNpcRegistry.records.at(request.id);
+    const DynamicAiCheckpoint checkpoint = savedAi != aiStore.end() && savedAi->second.cell == request.cell
+        ? savedAi->second : DynamicAiCheckpoint{request.id, request.cell, record.actors.front().baseId, {}, false};
+    RakNet::BitStream ai;
+    if (!writeDynamicAi(ai, peer->GetMyGUID(), {checkpoint, request.visit, request.nonce, request.nativeRef}, true)
+        || !peer->Send(&ai, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, packet->guid, false)) return;
     RakNet::BitStream grant;
     if (writeDynamicNpcAdoption(grant, peer->GetMyGUID(), request, true))
         peer->Send(&grant, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, packet->guid, false);
