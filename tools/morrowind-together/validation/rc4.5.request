@@ -12,3 +12,5 @@ RC4.7.2 explicit Windows validation: OMWMP executable migration, original OpenMW
 RC4.8.3 explicit Windows validation: protocol 62, MTW v15, exterior NPC capture/recovery, identity acknowledgements, native client/server and regression tests.
 
 RC4.8.4 explicit Windows validation: protocol 63, MTW v15, two-phase dynamic NPC authority reservation, accepted binding and transient native AI leases; native save and generated inventory restoration still pending.
+
+RC4.9.2 explicit Windows validation: protocol 71, MTW v20, native save format 38; compile full client and server, run transport, persistence and runtime regressions, and package the verified candidate. Source baseline a5a31356e3977f6d8db7d564a86e9fc1de40e045.
