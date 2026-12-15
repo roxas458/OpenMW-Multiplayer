@@ -1,17 +1,19 @@
 #include <components/openmw-mp/StartupTransferRecovery.hpp>
 #include <chrono>
 #include <iostream>
+#include <source_location>
 
 namespace fs = std::filesystem;
-void check(bool value)
+void check(bool value, const std::source_location at = std::source_location::current())
 {
-    if (!value) throw std::runtime_error("Startup recovery save regression failed");
+    if (!value) throw std::runtime_error("Startup recovery save regression failed at line "
+        + std::to_string(at.line()));
 }
-template<class Fn> void refused(Fn fn)
+template<class Fn> void refused(Fn fn, const std::source_location at = std::source_location::current())
 {
     bool failed = false;
     try { fn(); } catch (const std::runtime_error&) { failed = true; }
-    check(failed);
+    check(failed, at);
 }
 void write(const fs::path& path, const char* data)
 {
@@ -21,6 +23,7 @@ void write(const fs::path& path, const char* data)
     check(static_cast<bool>(out));
 }
 int main()
+try
 {
     const auto temp = fs::temp_directory_path();
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -36,7 +39,7 @@ int main()
     write(base, "exact original native bytes");
     const auto fp = mwmp::recoverySaveFingerprint(base);
     check(fp.has_value());
-    check(mwmp::resolveStartupRecoverySave(root, base, fp) == fs::canonical(base));
+    check(fs::equivalent(mwmp::resolveStartupRecoverySave(root, base, fp), base));
     write(other, "unrelated");
     refused([&]{ mwmp::resolveStartupRecoverySave(root, base, fp, other); });
     fs::copy_file(base, backup);
@@ -44,7 +47,7 @@ int main()
     refused([&]{ mwmp::resolveStartupRecoverySave(root, base, std::nullopt); });
     refused([&]{ mwmp::resolveStartupRecoverySave(root, base, fp, other); });
     check(!fs::exists(base));
-    check(mwmp::resolveStartupRecoverySave(root, base, fp) == fs::canonical(base));
+    check(fs::equivalent(mwmp::resolveStartupRecoverySave(root, base, fp), base));
     check(mwmp::recoverySaveFingerprint(base) == fp && mwmp::recoverySaveFingerprint(backup) == fp);
     write(base, "newer save");
     const auto newer = mwmp::recoverySaveFingerprint(base);
@@ -59,4 +62,10 @@ int main()
     refused([&]{ mwmp::resolveStartupRecoverySave(root, dir/"outside.omwsave", fp); });
     refused([&]{ mwmp::resolveStartupRecoverySave(root, root/"missing"/"Quicksave.omwsave", fp); });
     std::cout << "MT_STARTUP_RECOVERY_SAVE_OK\n";
+    return 0;
+}
+catch (const std::exception& e)
+{
+    std::cerr << "MT_STARTUP_RECOVERY_SAVE_FAILED: " << e.what() << '\n';
+    return 1;
 }

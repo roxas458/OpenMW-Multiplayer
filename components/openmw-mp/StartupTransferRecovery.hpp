@@ -81,10 +81,16 @@ namespace mwmp
         const auto relative = base.lexically_relative(root);
         if (relative.empty() || relative.is_absolute() || *relative.begin() == "..")
             throw std::runtime_error("Original save is outside the configured saves directory");
-        auto status = fs::symlink_status(base, ec);
-        if (ec && ec != std::errc::no_such_file_or_directory)
-            throw std::runtime_error("Original save cannot be inspected");
-        const bool present = fs::exists(status);
+        // MSVC and libstdc++ differ in the error_code accompanying a
+        // missing file. A definite not_found status is safe to recover;
+        // unknown/inaccessible status must not be treated as absence.
+        ec.clear();
+        const auto status = fs::symlink_status(base, ec);
+        const bool missing = status.type() == fs::file_type::not_found
+            || (ec == std::errc::no_such_file_or_directory);
+        if (!missing && (ec || !fs::status_known(status)))
+            throw std::runtime_error("Original save cannot be inspected: " + ec.message());
+        const bool present = !missing && fs::exists(status);
         if (present && !fs::is_regular_file(status))
             throw std::runtime_error("Original save is not a regular file");
         if (!selected.empty())
