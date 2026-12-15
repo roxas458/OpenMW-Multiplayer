@@ -15,9 +15,9 @@ Independent open-source multiplayer project based on OpenMW 0.51.0 and TES3MP, p
 
 | Component | Current state |
 | --- | --- |
-| Development candidate | 1.0.0 RC4.18.0 native MyGUI party window (source candidate; validation pending) |
+| Development candidate | 1.0.0 RC4.19.0 party HUD and local-map integration (source candidate; validation pending) |
 | Engine | OpenMW 0.51.0 |
-| Network protocol | 74 (matching RC4.18.0 client/server recommended) |
+| Network protocol | 74 (matching RC4.19.0 client/server recommended) |
 | World archive | MTW v22 (reads v21 and older supported archives; back up before upgrade) |
 | Windows x64 | Last verified: [RC4.11.2 validation](https://github.com/roxas458/OpenMW-Multiplayer/actions/runs/49473670840) |
 | Public stable release | Not yet published |
@@ -43,7 +43,7 @@ These features are implemented to varying degrees; passing automated validation 
 
 RC4.7 changes the multiplayer client and server to `openmw-mp.exe` and `openmw-mp-server.exe`. The launcher remains `openmw-launcher.exe`. Use a fresh extracted package; do not mix binaries from different builds. Pre-RC4.7 packages still use the legacy TES3MP filenames. Existing save and configuration formats are unchanged by this rename.
 
-During connected gameplay, press F6 (if not bound) for the native MyGUI window with Overview, Players, Quests, World and Settings tabs. Create a party, invite another player and have them accept. Compatible journal progress defaults to on for party members; simple completion is opt-in. Party membership and quest archives can be restored using a private per-profile, per-endpoint credential on configured persistent servers. The existing transport is not encrypted: use trusted servers only, keep identity files and world archives private. Completion consent remains session-local. The cooperative menu key can be rebound in Controls; menu language follows preferred locales. Console commands remain diagnostic.
+During connected gameplay, press F6 (if not bound) for the native MyGUI window with Overview, Players, Quests, World and Settings tabs. Create a party, invite another player and have them accept. Compatible journal progress defaults to on for party members; simple completion is opt-in. Party membership and quest archives can be restored using a private per-profile, per-endpoint credential on configured persistent servers. The existing transport is not encrypted: use trusted servers only, keep identity files and world archives private. Completion consent remains session-local. The cooperative menu key can be rebound in Controls; menu language follows preferred locales. Console commands remain diagnostic. Party HUD shows last-known dynamic statistics, distance in engine units and active dialogue status. Toggle HUD, local-map markers, distance and successful journal notifications via F6 → Settings → HUD options.
 
 ## Documentation
 
@@ -53,6 +53,7 @@ During connected gameplay, press F6 (if not bound) for the native MyGUI window w
 - [Mod compatibility](docs/morrowind-together/RC4.6.3-MOD-COMPATIBILITY.md)
 - [Lua multiplayer API](docs/morrowind-together/RC4.6.4-LUA-SYNC.md)
 - [Modded world validation](docs/morrowind-together/RC4.6.5-MODDED-WORLD.md)
+- [RC4.19.0 party HUD and local-map integration](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.19.0.md)
 - [RC4.18.0 native MyGUI party window](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.18.0.md)
 - [RC4.17.0 persistent party identity and recovery](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.17.0.md)
 - [RC4.16.0 party archive and native interface](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.16.0.md)

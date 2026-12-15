@@ -1,4 +1,6 @@
 #include <components/openmw-mp/QuestStageSync.hpp>
+#include <components/openmw-mp/PartyHudModel.hpp>
+#include <limits>
 #include <components/openmw-mp/CoopParty.hpp>
 #include <components/openmw-mp/WorldStorage.hpp>
 #include <components/openmw-mp/PartyIdentity.hpp>
@@ -23,6 +25,21 @@ namespace
 int main()
 {
     using namespace mwmp;
+    check(partyBar({100.f, 0.f, 75.f}) == 75);
+    check(partyBar({100.f, 0.f, -5.f}) == 0);
+    check(partyBar({100.f, 0.f, 200.f}) == 100);
+    check(partyBar({100.f, 50.f, 75.f}) == 50);
+    check(partyBar({0.f, 0.f, 10.f}) == 0);
+    check(partyBar({100.f, 0.f, std::numeric_limits<float>::quiet_NaN()}) == 0);
+    const auto hudInterior = PlayerCell::interior("Balmora, Guild of Mages");
+    const auto hudExterior = PlayerCell::exterior("sys::default", 0, 0);
+    const auto hudOtherExterior = PlayerCell::exterior("sys::default", 1, 0);
+    check(partyDistance(hudInterior, {0,0,0}, hudInterior, {3,4,0}) == 5.0);
+    check(partyDistance(hudExterior, {8190,0,0}, hudOtherExterior, {8194,0,0}) == 4.0);
+    check(!partyDistance(hudInterior, {0,0,0}, hudExterior, {0,0,0}));
+    check(!partyDistance(hudInterior, {0,0,0}, PlayerCell::interior("another"), {0,0,0}));
+    check(!partyDistance({}, {0,0,0}, {}, {0,0,0}));
+    check(!partyDistance(hudExterior, {0,0,0}, hudExterior, {std::numeric_limits<float>::infinity(),0,0}));
     check(!automaticQuestSelected(QuestFollowMode::Off, false));
     check(!automaticQuestSelected(QuestFollowMode::Off, true));
     check(automaticQuestSelected(QuestFollowMode::Progress, false));
