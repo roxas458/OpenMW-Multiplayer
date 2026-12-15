@@ -42,6 +42,18 @@ namespace
 
     constexpr int cellSize = Constants::CellSizeInUnits;
     constexpr float speed = 1.08f; // the zoom speed, it should be greater than 1
+    MyGUI::Colour partyMarkerColour(const mwmp::PartyHudRow& row)
+    {
+        if (!row.waypoint) return MyGUI::Colour(.35f, .8f, .45f);
+        if (row.activeGoal) return MyGUI::Colour(1.f, .75f, .20f);
+        switch (row.category)
+        {
+            case mwmp::WaypointCategory::Meeting: return MyGUI::Colour(.35f, .70f, 1.f);
+            case mwmp::WaypointCategory::Travel: return MyGUI::Colour(.4f, .85f, .85f);
+            case mwmp::WaypointCategory::Supply: return MyGUI::Colour(.95f, .55f, .30f);
+            default: return MyGUI::Colour(.65f, .45f, .85f);
+        }
+    }
 
     enum LocalMapWidgetDepth
     {
@@ -358,8 +370,7 @@ namespace MWGui
                 marker->setDepth(Local_MarkerAboveFogLayer);
                 marker->setNeedMouseFocus(false);
             }
-            const auto colour = row.waypoint ? (row.activeGoal ? MyGUI::Colour(1.f, .75f, .20f) : MyGUI::Colour(.65f, .45f, .85f))
-                : MyGUI::Colour(.35f, .8f, .45f);
+            const auto colour = partyMarkerColour(row);
             marker->setNormalColour(colour); marker->setHoverColour(colour);
             marker->setCoord(coord);
             marker->setVisible(true);
@@ -1414,8 +1425,7 @@ namespace MWGui
                 marker->setNeedMouseFocus(false);
                 marker->setDepth(Global_MarkerLayer);
             }
-            marker->setColour(row.waypoint ? (row.activeGoal ? MyGUI::Colour(1.f, .75f, .20f) : MyGUI::Colour(.65f, .45f, .85f))
-                : MyGUI::Colour(.35f, .8f, .45f));
+            marker->setColour(partyMarkerColour(row));
             marker->setCoord(coord);
             marker->setVisible(true);
         }

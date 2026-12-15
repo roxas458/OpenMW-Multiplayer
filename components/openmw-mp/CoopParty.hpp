@@ -197,8 +197,12 @@ namespace mwmp
             const auto member = membership.find(player);
             if (member == membership.end() || member->second != party) return false;
             auto& group = parties.at(party);
-            return (group.leader == player || (action == WaypointAction::Create && group.waypoints.memberCreate))
-                && group.waypoints.apply(action, target, expected, position);
+            const bool leader = group.leader == player;
+            if (!leader && (action != WaypointAction::Create || !group.waypoints.memberCreate)) return false;
+            const auto priorGoal = group.waypoints.active;
+            if (!group.waypoints.apply(action, target, expected, position)) return false;
+            if (!leader) group.waypoints.active = priorGoal;
+            return true;
         }
         PersistentPartyRosters rosters() const
         {

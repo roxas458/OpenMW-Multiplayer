@@ -298,7 +298,8 @@ namespace mwmp
                 mObservedDialogues.clear(); mDialogueNoticeInitialized = false; mNoticeParty = 0; mNoticeWaypointRevision = 0; mQuestNoticeInitialized = false; mNoticeQuestStages.clear(); mLastGoal.reset(); mReachedGoal = false; return; }
             if (mNotificationSession != session->sessionGeneration())
             { mNotificationSession = session->sessionGeneration(); mNotifiedInvitation = 0;
-                mObservedDialogues.clear(); mDialogueNoticeInitialized = false; }
+                mObservedDialogues.clear(); mDialogueNoticeInitialized = false; mQuestNoticeInitialized = false;
+                mNoticeQuestStages.clear(); mLastGoal.reset(); mReachedGoal = false; mNoticeParty = 0; mNoticeWaypointRevision = 0; }
             const auto invitation = session->party().invitation;
             if (invitation && invitation != mNotifiedInvitation)
                 ui.messageBox(std::string(coopText("[MT] Party invitation from ", "[MT] Приглашение в отряд от "))
@@ -383,7 +384,7 @@ namespace mwmp
                     {
                         if (choice == 0) { open(Page::World, *session, ui, follow, game); return; }
                         const bool leader = session->isLocalPlayer(group.leader) && session->partyReady();
-                        if ((!leader && choice == 1) || (leader && choice == 2))
+                        if (mWaypointTarget && ((!leader && choice == 1) || (leader && choice == 2)))
                         { ++mWaypointIndex; open(Page::Waypoints, *session, ui, follow, game); return; }
                         if (!leader || group.waypoints.revision != mWaypointRevision) return;
                         if (choice == (mWaypointTarget ? 5 : 2)) { open(Page::WaypointSettings, *session, ui, follow, game); return; }
