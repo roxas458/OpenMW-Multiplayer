@@ -93,6 +93,26 @@ int main()
         check(linked.blocked() && !linked.adoptRecoveredJournal()
             && !linked.recordSingle(101, 7, 13, "blocked"));
         check(!fs::exists(missingTarget) && fs::is_symlink(fs::symlink_status(link)));
+        const auto linkedSave = dir.path / "linked.omwsave";
+        fs::create_symlink(missingTarget, linkedSave);
+        check(MWState::saveArtifactsExist(linkedSave));
+        bool rejectedLink = false;
+        try
+        {
+            std::istringstream input("VALID:linked");
+            MWState::commitSaveFile(linkedSave, input, verify);
+        }
+        catch (const std::exception&) { rejectedLink = true; }
+        check(rejectedLink && !fs::exists(missingTarget));
+        const auto stageBase = dir.path / "stage-test.omwsave";
+        const auto linkedStage = MWState::saveSibling(stageBase, ".tmp");
+        fs::create_symlink(missingTarget, linkedStage);
+        check(MWState::unusedSaveStage(stageBase) != linkedStage);
+        const auto linkedArchive = MWState::saveSibling(path, ".mt-checkpoint.2");
+        fs::create_symlink(missingTarget, linkedArchive);
+        check(live.recordSingle(101, 7, 13, "skip occupied evidence") && live.checkpointSaved(path));
+        check(fs::is_symlink(fs::symlink_status(linkedArchive)) && !fs::exists(missingTarget)
+            && fs::is_regular_file(MWState::saveSibling(path, ".mt-checkpoint.3")));
     }
     fs::remove(path);
     check(MWState::saveArtifactsExist(path));

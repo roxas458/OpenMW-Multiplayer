@@ -13,12 +13,25 @@ namespace MWState
         return path;
     }
 
+    // Do not mistake a dangling symlink or an inaccessible path for a free
+    // filename. This helper is used before allocating a new save or stage.
+    inline bool savePathOccupied(const std::filesystem::path& path)
+    {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        const auto status = fs::symlink_status(path, ec);
+        if (status.type() == fs::file_type::not_found
+            || (ec == std::errc::no_such_file_or_directory && status.type() == fs::file_type::none)) return false;
+        if (ec || !fs::status_known(status)) throw std::runtime_error("Cannot inspect save path");
+        return true;
+    }
+
     // A deleted slot may still have backups, interrupted stages or checkpoint
     // evidence. Never give a new character slot the same basename.
     inline bool saveArtifactsExist(const std::filesystem::path& path)
     {
         namespace fs = std::filesystem;
-        if (fs::exists(path)) return true;
+        if (savePathOccupied(path)) return true;
         if (!fs::is_directory(path.parent_path())) return false;
         auto prefix = path.filename();
         prefix += ".";
@@ -34,7 +47,7 @@ namespace MWState
         {
             auto stage = saveSibling(path, ".tmp");
             if (i) stage += "." + std::to_string(i);
-            if (!std::filesystem::exists(stage)) return stage;
+            if (!savePathOccupied(stage)) return stage;
         }
         throw std::runtime_error("Too many interrupted save stages");
     }
@@ -46,6 +59,11 @@ namespace MWState
     void commitSaveFile(const std::filesystem::path& path, std::istream& source, Validate&& validate)
     {
         namespace fs = std::filesystem;
+        const bool primaryExists = savePathOccupied(path);
+        const auto backup = saveSibling(path, ".bak");
+        if ((primaryExists && !fs::is_regular_file(fs::symlink_status(path)))
+            || (savePathOccupied(backup) && !fs::is_regular_file(fs::symlink_status(backup))))
+            throw std::runtime_error("Save or backup is not a regular file");
         const auto stage = unusedSaveStage(path);
         {
             std::ofstream out(stage, std::ios::binary | std::ios::trunc);
@@ -55,11 +73,10 @@ namespace MWState
             if (!out || source.bad()) throw std::runtime_error("Cannot write save stage");
         }
         validate(stage);
-        if (fs::exists(path))
+        if (primaryExists)
         {
             // Do not rotate a corrupt primary over the last good backup.
             validate(path);
-            const auto backup = saveSibling(path, ".bak");
             const auto backupStage = unusedSaveStage(backup);
             fs::copy_file(path, backupStage);
             validate(backupStage);

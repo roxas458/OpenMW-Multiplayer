@@ -16,3 +16,5 @@ Compared complete non-truncated Git trees at RC4.11.0 (b2a0fe8cee3e61b4dc260e457
 
 ## Limits
 No full compilation, Windows test run, runtime memory profiler, leak sanitizer, actual retail two-player test or v37 character migration test was performed. Original OpenMW mod behavior is not inferred solely from unchanged files. RC4.9.4 remains the last validated Windows build. New regression cases need execution. Existing client-side inventory recovery and NPC authority limits remain.
+
+Follow-up: preserve occupied stage and evidence filenames even for dangling links; reject nonregular native primary/backup files and add corresponding filesystem regression cases. These checks assume the existing single-writer profile lock, not adversarial concurrent filesystem replacement.

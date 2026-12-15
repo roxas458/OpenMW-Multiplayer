@@ -131,7 +131,16 @@ namespace mwmp
                 {
                     auto archive = save;
                     archive += ".mt-checkpoint." + std::to_string(i);
-                    if (std::filesystem::exists(archive)) continue;
+                    std::error_code archiveError;
+                    const auto status = std::filesystem::symlink_status(archive, archiveError);
+                    const bool missing = status.type() == std::filesystem::file_type::not_found
+                        || (archiveError == std::errc::no_such_file_or_directory
+                            && status.type() == std::filesystem::file_type::none);
+                    if (!missing)
+                    {
+                        if (archiveError || !std::filesystem::status_known(status)) return false;
+                        continue;
+                    }
                     std::ofstream out(archive, std::ios::binary | std::ios::trunc);
                     if (!out) return false;
                     out.imbue(std::locale::classic());
