@@ -879,6 +879,8 @@ namespace Launcher::Multiplayer
             if (readServerProfile(root,idA).port!=25575 || listServerProfiles(root).size()!=1) return 16;
             const auto args = clientArguments("26.1.2.3", 25565, "Guest", root);
             if (args.value(1) != "26.1.2.3" || args.value(3) != "25565" || args.value(5) != "Guest") return 4;
+            const auto legacyJournal = root.absoluteFilePath("mt-uncheckpointed-transfers.log");
+            createFile(legacyJournal, "unresolved legacy transaction");
             const auto freshId = createClientProfile(root);
             const auto sourceSave = root.absoluteFilePath("source.omwsave");
             createFile(sourceSave, "native save fixture");
@@ -887,6 +889,10 @@ namespace Launcher::Multiplayer
             const auto importedPath = clientProfilePath(root, importedId);
             const auto isolatedArgs = clientArguments("26.1.2.3", 25565, "Guest", root, importedId);
             if (freshPath == importedPath || !QDir(freshPath + "/saves").isEmpty()
+                || QFileInfo::exists(freshPath + "/mt-uncheckpointed-transfers.log")
+                || QFileInfo::exists(importedPath + "/mt-uncheckpointed-transfers.log")
+                || readFile(legacyJournal) != QByteArray("unresolved legacy transaction")
+                || readFile(sourceSave) != QByteArray("native save fixture")
                 || readFile(importedPath + "/saves/Imported/Original.omwsave") != readFile(sourceSave)
                 || isolatedArgs.value(isolatedArgs.size()-2) != "--user-data" || isolatedArgs.last() != importedPath)
                 return 27;
