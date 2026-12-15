@@ -1299,6 +1299,9 @@ void Networking::processDynamicExchangeQuote(RakNet::Packet* packet, RakNet::Bit
 {
     const auto now = std::chrono::steady_clock::now();
     if (packet->length > maxDynamicExchangeQuoteBytes || !authorityParticipant(packet->guid, now)) return;
+    const auto previous = dynamicQuoteReceived.find(packet->guid);
+    if (previous != dynamicQuoteReceived.end() && now - previous->second < std::chrono::milliseconds(500)) return;
+    dynamicQuoteReceived.insert_or_assign(packet->guid, now);
     DynamicExchangeQuote q;
     if (!readDynamicExchangeQuote(input, q, false)) return;
     expireNpcAuthority(now);
@@ -1900,6 +1903,7 @@ void Networking::removePreviewSnapshot(RakNet::RakNetGUID guid)
     sentDynamicNpcRecovery.erase(guid);
     dynamicNpcVisits.erase(guid);
     dynamicInventoryWatermarks.erase(guid);
+    dynamicQuoteReceived.erase(guid);
     dynamicAiWatermarks.erase(guid);
     std::erase_if(dynamicNpcSessionAi, [&](const auto& entry) {
         return std::any_of(entry.second.packages.begin(), entry.second.packages.end(),
