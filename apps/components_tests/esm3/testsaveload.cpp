@@ -13,6 +13,7 @@
 #include <components/esm3/loadscpt.hpp>
 #include <components/esm3/loadweap.hpp>
 #include <components/esm3/player.hpp>
+#include <components/esm3/objectstate.hpp>
 #include <components/esm3/quickkeys.hpp>
 
 #include <gmock/gmock.h>
@@ -195,6 +196,63 @@ namespace ESM
             ASSERT_EQ(reader.getRecName().toInt(), fakeRecordId);
             reader.getRecHeader();
             load(reader, result);
+        }
+
+        // Verify the real native serializer, including old saves without multiplayer identity.
+        TEST(MultiplayerObjectSaveTest, nativeVersion37And38PreserveBaseFields)
+        {
+            ObjectState original{};
+            original.blank();
+            original.mRef.mRefID = RefId::stringRefId("mt_parity_fixture");
+            original.mRef.mRefNum = {42, -1};
+            original.mRef.mCount = 3;
+            original.mEnabled = 1;
+            original.mMtNpcIdentity = {17, "fixture-world"};
+            for (const auto version : {MaxOldMtNpcIdentityFormatVersion, CurrentSaveGameFormatVersion})
+            {
+                ESMReader reader;
+                reader.open(makeEsmStream(original, version), "stream");
+                ASSERT_TRUE(reader.hasMoreRecs());
+                ASSERT_EQ(reader.getRecName().toInt(), fakeRecordId);
+                reader.getRecHeader();
+                ObjectState restored{};
+                restored.blank();
+                restored.mMtNpcIdentity = {99, "stale-world"};
+                restored.mRef.loadId(reader, true);
+                restored.load(reader);
+                EXPECT_EQ(restored.mVersion, version);
+                EXPECT_EQ(restored.mRef.mRefID, original.mRef.mRefID);
+                EXPECT_EQ(restored.mRef.mRefNum, original.mRef.mRefNum);
+                EXPECT_EQ(restored.mRef.mCount, 3);
+                EXPECT_EQ(restored.mEnabled, 1);
+                EXPECT_EQ(restored.mMtNpcIdentity, version == CurrentSaveGameFormatVersion
+                    ? original.mMtNpcIdentity : MultiplayerNpcIdentity{});
+                EXPECT_FALSE(reader.hasMoreSubs());
+            }
+        }
+
+        TEST(MultiplayerObjectSaveTest, staticReferenceAndInvalidIdentityAreNotSerialized)
+        {
+            ObjectState original{};
+            original.blank();
+            original.mRef.mRefID = RefId::stringRefId("mt_parity_fixture");
+            for (const auto& entry : {std::pair{RefNum{42, 0}, MultiplayerNpcIdentity{17, "fixture"}},
+                     std::pair{RefNum{42, -1}, MultiplayerNpcIdentity{1, "fixture"}}})
+            {
+                original.mRef.mRefNum = entry.first;
+                original.mMtNpcIdentity = entry.second;
+                ESMReader reader;
+                reader.open(makeEsmStream(original, CurrentSaveGameFormatVersion), "stream");
+                ASSERT_TRUE(reader.hasMoreRecs());
+                ASSERT_EQ(reader.getRecName().toInt(), fakeRecordId);
+                reader.getRecHeader();
+                ObjectState restored{};
+                restored.blank();
+                restored.mRef.loadId(reader, true);
+                restored.load(reader);
+                EXPECT_FALSE(restored.mMtNpcIdentity.valid());
+                EXPECT_FALSE(reader.hasMoreSubs());
+            }
         }
 
         struct Esm3SaveLoadRecordTest : public TestWithParam<FormatVersion>
