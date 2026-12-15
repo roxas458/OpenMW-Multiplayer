@@ -2,6 +2,10 @@
 
 Formerly Morrowind Together. The following entries are historical checkpoints. Current status is tracked in the root README.
 
+## RC4.9 — Unified NPC persistence and world authority
+
+Common actor authority resolver and unified archive validation; experimental native remote Follow; non-executable Activate intent; exact same-cell reoffer reuse; pure item exchange planning and immediate recovery receipt flush. Protocol 69, MTW v20, save format 38. No builds or tests executed; full trade, migration and Lua/TR compatibility remain pending.
+
 ## RC4.8.9 — Cross-cell AI and durable recovery receipts
 
 Follow/Escort resolve adjacent exterior targets under the same publisher's fresh leases. Local player Follow is session-scoped. MTW v19 retains the last confirmed inventory recovery result, not pending transactions. Protocol 68; native save format 38 unchanged. Source-level audit of modified paths only; no builds or tests executed.
