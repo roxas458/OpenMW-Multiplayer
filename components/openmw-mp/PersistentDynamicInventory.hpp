@@ -199,6 +199,61 @@ namespace mwmp
         return plan;
     }
 
+    // Read-only preflight: this exchange quote never authorizes or settles
+    // an item transfer. A later commit protocol needs its own durable receipt.
+    inline constexpr std::uint8_t dynamicNpcExchangeQuoteRequestSubtype = 245;
+    inline constexpr std::uint8_t dynamicNpcExchangeQuoteResultSubtype = 244;
+    inline constexpr unsigned maxDynamicExchangeQuoteBytes = maxNpcInventoryRecordBytes + 256;
+    struct DynamicExchangeQuote
+    {
+        std::uint32_t visit = 0, nonce = 0, nativeRef = 0;
+        DynamicInventoryExchange exchange;
+        bool feasible = false;
+    };
+    inline bool sameDynamicExchangeQuote(const DynamicExchangeQuote& a, const DynamicExchangeQuote& b)
+    {
+        return a.visit == b.visit && a.nonce == b.nonce && a.nativeRef == b.nativeRef
+            && a.exchange.id == b.exchange.id && a.exchange.playerRevision == b.exchange.playerRevision
+            && a.exchange.expectedNpc == b.exchange.expectedNpc && a.exchange.item == b.exchange.item
+            && a.exchange.count == b.exchange.count && a.exchange.takeFromNpc == b.exchange.takeFromNpc;
+    }
+    inline bool validDynamicExchangeQuote(const DynamicExchangeQuote& q)
+    {
+        const auto& e = q.exchange;
+        return q.visit && q.nonce && q.nativeRef && e.id >= 2 && e.playerRevision
+            && e.expectedNpc.reference == e.id && validNpcInventoryEvidence(e.expectedNpc, true)
+            && decodeItemInstance(e.item).has_value() && e.count && e.count <= maxContainerItemCount;
+    }
+    inline bool writeDynamicExchangeQuote(RakNet::BitStream& out, RakNet::RakNetGUID sender,
+        const DynamicExchangeQuote& q, bool response)
+    {
+        if (!validDynamicExchangeQuote(q) || (!response && q.feasible)) return false;
+        out.Write(static_cast<unsigned char>(ID_MT_NPC_SNAPSHOT)); out.Write(sender);
+        out.Write(dynamicNpcRecoveryMarker);
+        out.Write(response ? dynamicNpcExchangeQuoteResultSubtype : dynamicNpcExchangeQuoteRequestSubtype);
+        out.Write(q.visit); out.Write(q.nonce); out.Write(q.nativeRef);
+        out.Write(q.exchange.id); out.Write(q.exchange.playerRevision);
+        writeAppearanceId(out, q.exchange.item); out.Write(q.exchange.count);
+        out.Write(static_cast<std::uint8_t>(q.exchange.takeFromNpc));
+        out.Write(static_cast<std::uint8_t>(q.feasible));
+        return writeNpcInventoryPayload(out, q.exchange.expectedNpc, true)
+            && out.GetNumberOfBytesUsed() <= maxDynamicExchangeQuoteBytes;
+    }
+    inline bool readDynamicExchangeQuote(RakNet::BitStream& in, DynamicExchangeQuote& result, bool response)
+    {
+        DynamicExchangeQuote q;
+        std::uint8_t take{}, feasible{};
+        if (!in.Read(q.visit) || !in.Read(q.nonce) || !in.Read(q.nativeRef)
+            || !in.Read(q.exchange.id) || !in.Read(q.exchange.playerRevision)
+            || !readAppearanceId(in, q.exchange.item) || !in.Read(q.exchange.count)
+            || !in.Read(take) || take > 1 || !in.Read(feasible) || feasible > 1 || (!response && feasible)
+            || !readNpcInventoryPayload(in, q.exchange.expectedNpc, true)
+            || in.GetNumberOfUnreadBits()) return false;
+        q.exchange.takeFromNpc = take != 0; q.feasible = feasible != 0;
+        if (!validDynamicExchangeQuote(q)) return false;
+        result = std::move(q); return true;
+    }
+
     // Return a target in the *current* native namespace. Retain the checkpoint
     // across cell changes; its location is historical evidence, not identity.
     inline std::optional<NpcInventoryEvidence> dynamicInventoryTarget(const NpcInventoryEvidence& saved,
