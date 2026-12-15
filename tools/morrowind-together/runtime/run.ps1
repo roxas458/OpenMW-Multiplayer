@@ -209,7 +209,13 @@ if ($PlayerSync) {
         if (-not $ready) { throw 'Recovered server readiness timeout' }
         $d = Start-Process -FilePath $client.FullName -ArgumentList @('--mt-player-probe','35675','D') -RedirectStandardOutput player-recovery.log -RedirectStandardError player-recovery-error.log -PassThru -NoNewWindow
         try {
-            if (-not $d.WaitForExit(20000) -or $d.ExitCode -ne 0) { throw "World restart recovery probe failed: $($d.ExitCode)" }
+            if (-not $d.WaitForExit(20000) -or $d.ExitCode -ne 0) {
+                Get-Content player-recovery.log -ErrorAction SilentlyContinue
+                Get-Content player-recovery-error.log -ErrorAction SilentlyContinue
+                Get-Content $recoveryOut -Tail 80 -ErrorAction SilentlyContinue
+                Get-Content $recoveryErr -Tail 80 -ErrorAction SilentlyContinue
+                throw "World restart recovery probe failed: $($d.ExitCode)"
+            }
             $recoveryLog = Get-Content player-recovery.log -Raw
             if ($recoveryLog -notmatch 'MT_WORLD_RESTART_RECOVERY_OK' -or $recoveryLog -notmatch 'MT_QUEST_RESTART_RECOVERY_OK') { throw 'Missing restart recovery marker' }
             Write-Host $recoveryLog

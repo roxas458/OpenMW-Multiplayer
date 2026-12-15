@@ -4029,7 +4029,8 @@ namespace
             const auto& q = session.questAuthority().entries.at("mt-quest-a");
             if (session.hasLocalObjectAuthority(cell) && session.isLocalPlayer(session.sharedWorld().owner)
                 && q.status == QuestAuthorityStatus::Active && session.isLocalPlayer(q.owner)
-                && q.finished && q.stage.index == 20 && !q.rewardObserved)
+                // The recovered owner omitted the reward, but the durable ledger must retain it.
+                && q.finished && q.stage.index == 20 && q.rewardObserved)
             {
                 std::cout << "MT_QUEST_RESTART_RECOVERY_OK" << std::endl;
                 std::cout << "MT_WORLD_RESTART_RECOVERY_OK" << std::endl;
@@ -4038,6 +4039,14 @@ namespace
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
+        const auto& q = session.questAuthority().entries.at("mt-quest-a");
+        std::cerr << "MT_WORLD_RESTART_RECOVERY_TIMEOUT"
+                  << " objectAuthority=" << session.hasLocalObjectAuthority(cell)
+                  << " worldAuthority=" << session.isLocalPlayer(session.sharedWorld().owner)
+                  << " questStatus=" << static_cast<unsigned>(q.status)
+                  << " questOwnerLocal=" << session.isLocalPlayer(q.owner)
+                  << " finished=" << q.finished << " stage=" << q.stage.index
+                  << " rewardObserved=" << q.rewardObserved << std::endl;
         return 89;
     }
 
