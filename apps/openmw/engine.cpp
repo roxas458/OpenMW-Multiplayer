@@ -1972,16 +1972,20 @@ void OMW::Engine::go()
                 else if (now >= mtNextArchivedNpc)
                 {
                     auto filtered = *archive;
+                    // Index live generated bases once, rather than repeatedly
+                    // normalizing both IDs in a nested search for every saved NPC.
+                    std::set<std::string> liveGeneratedBases;
                     for (const auto& [key, live] : mMtSession->npcSnapshots())
                     {
                         if (live.cell != cell || !mMtSession->isNpcSnapshotFresh(key)) continue;
-                        std::erase_if(filtered.actors, [&](const auto& saved) {
-                            return std::any_of(live.actors.begin(), live.actors.end(), [&](const auto& actor) {
-                                return actor.contentFile == -1
-                                    && mwmp::canonicalCellId(actor.baseId) == mwmp::canonicalCellId(saved.baseId);
-                            });
-                        });
+                        for (const auto& actor : live.actors)
+                            if (actor.contentFile == -1)
+                                liveGeneratedBases.insert(mwmp::canonicalCellId(actor.baseId));
                     }
+                    if (!liveGeneratedBases.empty())
+                        std::erase_if(filtered.actors, [&](const auto& saved) {
+                            return liveGeneratedBases.contains(mwmp::canonicalCellId(saved.baseId));
+                        });
                     const auto player = mWorld->getPlayerPtr();
                     mtArchivedNpcLifecycle.update(*mWorld, player, 0, filtered,
                         [&](const MWWorld::Ptr& ptr, const mwmp::NpcState& target) {

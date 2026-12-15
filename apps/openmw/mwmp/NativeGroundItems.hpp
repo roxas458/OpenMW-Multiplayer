@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <optional>
 #include "NativeObjectTransform.hpp"
 #include <components/openmw-mp/GroundItemSync.hpp>
 #include <components/openmw-mp/ContainerTransfer.hpp>
@@ -43,12 +44,12 @@ namespace mwmp
         MWWorld::Ptr resolve(const Replica& replica) const
         {
             const auto ptr = MWBase::Environment::get().getWorldModel()->getPtr(replica.local);
+            if (ptr.isEmpty() || ptr.mRef != replica.identity || !ptr.isInCell()
+                || ptr.getCellRef().hasContentFile() || ptr.getCellRef().getCount() <= 0)
+                return {};
             const auto instance = replica.kind == ObjectKind::GroundItem ? decodeItemInstance(canonicalInventoryId(replica.base)) : std::nullopt;
             const auto& base = instance ? instance->base : replica.base;
-            if (ptr.isEmpty() || ptr.mRef != replica.identity || !ptr.isInCell()
-                || ptr.getCellRef().hasContentFile() || ptr.getCellRef().getCount() <= 0
-                || canonicalCellId(ptr.getCellRef().getRefId().toString()) != canonicalCellId(base))
-                return {};
+            if (canonicalCellId(ptr.getCellRef().getRefId().toString()) != canonicalCellId(base)) return {};
             return ptr;
         }
         bool remove(MWBase::World& world, const Replica& replica)
@@ -96,9 +97,10 @@ namespace mwmp
                 const auto saved = progress.find(it->first.first);
                 const bool present = loaded.contains(it->first.first) && saved != progress.end() && saved->second.archive
                     && findGroundStack(*saved->second.archive, {sharedDropFile, it->first.second}, it->second.base);
-                if (!present || resolve(it->second).isEmpty())
+                const auto ptr = resolve(it->second);
+                if (!present || ptr.isEmpty())
                 {
-                    remove(world, it->second);
+                    if (!ptr.isEmpty()) world.deleteObject(ptr);
                     it = mSharedDrops.erase(it);
                 }
                 else ++it;
@@ -106,19 +108,25 @@ namespace mwmp
             // A cell may have been unloaded before its old local reference could
             // be resolved for deletion. Clean untracked runtime copies on reentry.
             std::set<PlayerCell> currentLoaded;
+            // Build the identity index lazily, once per pass even if several
+            // exterior cells load simultaneously.
+            std::optional<std::set<const MWWorld::LiveCellRefBase*>> tracked;
             for (const auto& [cell, store] : loaded)
             {
                 currentLoaded.insert(cell);
                 if (!mPreviouslyLoaded.contains(cell))
                 {
-                    std::set<const MWWorld::LiveCellRefBase*> tracked;
-                    for (const auto& [key, replica] : mReplicas) tracked.insert(replica.identity);
-                    for (const auto& [key, replica] : mSharedDrops) tracked.insert(replica.identity);
+                    if (!tracked)
+                    {
+                        tracked.emplace();
+                        for (const auto& [key, replica] : mReplicas) tracked->insert(replica.identity);
+                        for (const auto& [key, replica] : mSharedDrops) tracked->insert(replica.identity);
+                    }
                     std::vector<MWWorld::Ptr> orphaned;
                     store->forEach([&](const MWWorld::Ptr& ptr) {
                         if (ptr.getRefData().isMtObjectReplica() && ptr.getType() != ESM::REC_NPC_
                             && ptr.getType() != ESM::REC_CREA && !ptr.getCellRef().hasContentFile()
-                            && ptr.getCellRef().getCount() > 0 && !tracked.contains(ptr.mRef)) orphaned.push_back(ptr);
+                            && ptr.getCellRef().getCount() > 0 && !tracked->contains(ptr.mRef)) orphaned.push_back(ptr);
                         return true;
                     });
                     for (const auto& ptr : orphaned) world.deleteObject(ptr);
@@ -149,6 +157,7 @@ namespace mwmp
                         { world.deleteObject(ptr); continue; }
                         it = mSharedDrops.emplace(key, Replica{ptr.getCellRef().getRefNum(), value.baseId,
                             value.kind, cell, ptr.mRef}).first;
+                        if (tracked) tracked->insert(ptr.mRef);
                     }
                     const auto ptr = resolve(it->second);
                     if (!ptr.isEmpty() && ptr.getCellRef().getCount() != static_cast<int>(value.count))

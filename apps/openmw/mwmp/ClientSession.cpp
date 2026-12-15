@@ -623,8 +623,12 @@ const std::map<mwmp::NpcOwnerCell, mwmp::ObjectBatch>& mwmp::ClientSession::obje
 bool mwmp::ClientSession::isObjectSnapshotFresh(const NpcOwnerCell& key) const
 {
     const auto it = mImpl->objectReceived.find(key);
-    return isConnected() && mImpl->objects.contains(key) && it != mImpl->objectReceived.end()
-        && objectLeaseFresh(it->second, std::chrono::steady_clock::now());
+    if (!isConnected() || !mImpl->objects.contains(key) || it == mImpl->objectReceived.end()
+        || !objectLeaseFresh(it->second, std::chrono::steady_clock::now())) return false;
+    if (isLocalPlayer(key.first)) return npcCellInScope(mImpl->publishedCell, key.second);
+    const auto owner = mImpl->remote.find(key.first);
+    return owner != mImpl->remote.end() && isRemotePlayerFresh(key.first)
+        && npcCellInScope(owner->second.cell, key.second);
 }
 
 void mwmp::ClientSession::setObjectBindingSummary(const ObjectBindingSummary& summary)
@@ -2178,7 +2182,8 @@ bool mwmp::ClientSession::poll()
     std::erase_if(mImpl->objectGrantedAt, [&](const auto& entry) { return !objectLocalGrantFresh(entry.second, now); });
     std::erase_if(mImpl->objects, [&](const auto& entry) {
         const auto stamp = mImpl->objectReceived.find(entry.first);
-        if (stamp != mImpl->objectReceived.end() && objectLeaseFresh(stamp->second, now)) return false;
+        if (stamp != mImpl->objectReceived.end() && objectLeaseFresh(stamp->second, now)
+            && isObjectSnapshotFresh(entry.first)) return false;
         if (isLocalPlayer(entry.first.first)) mImpl->objectGrantedAt.erase(entry.first.second);
         ++mImpl->objectExpired;
         mImpl->objectReceived.erase(entry.first); return true;

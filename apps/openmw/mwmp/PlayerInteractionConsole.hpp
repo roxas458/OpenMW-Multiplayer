@@ -173,6 +173,8 @@ namespace mwmp
         {
             if (!session.isConnected() || MWBase::Environment::get().getStateManager()->getState() != MWBase::StateManager::State_Running)
             { print("Join a session with a loaded game first."); return true; }
+            if (session.pendingTransfer() || !session.worldReplayReady())
+            { print("Wait for the shared inventory and world to synchronize."); return true; }
             const bool finishing = command.starts_with("/mt questfinish ");
             const auto transition = finishing ? QuestTransition::Complete : QuestTransition::Advance;
             const std::string_view prefix = finishing ? "/mt questfinish " : "/mt questapply ";

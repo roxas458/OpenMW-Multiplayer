@@ -35,6 +35,9 @@ namespace mwmp
 
         ~RemotePlayerView()
         {
+            // Destroy native animations while their scene nodes still exist.
+            mPlayers.clear();
+            mRoot->removeChildren(0, mRoot->getNumChildren());
             mScene->removeChild(mRoot);
         }
 
@@ -52,6 +55,7 @@ namespace mwmp
                 if (state == states.end() || (fresh && !fresh(it->first)) || !visibility.visible(state->second.cell)
                     || !sameCoordinateSpace(it->second.cell, state->second.cell))
                 {
+                    it->second.native.reset();
                     mRoot->removeChild(it->second.node);
                     it = mPlayers.erase(it);
                     ++changes.removed;
@@ -71,8 +75,13 @@ namespace mwmp
                     auto node = makeAvatar();
                     node->setPosition(target);
                     node->setAttitude(rotation);
-                    mRoot->addChild(node);
                     auto [inserted, ok] = mPlayers.emplace(id, Entry{node, state.sequence, state.cell, {}, {}, {}});
+                    if (!ok) continue;
+                    if (!mRoot->addChild(node))
+                    {
+                        mPlayers.erase(inserted);
+                        continue;
+                    }
                     inserted->second.interpolation.reset(state);
                     inserted->second.visualMotion = state.motion;
                     if (applyAppearance(inserted->second, state.appearance)) ++changes.nativeAppearance;
