@@ -166,6 +166,7 @@ namespace  mwmp
         void processNpcSnapshot(RakNet::Packet* packet);
         void processDynamicNpcAdoption(RakNet::Packet* packet, RakNet::BitStream& input);
         void processDynamicInventory(RakNet::Packet* packet, RakNet::BitStream& input);
+        void processDynamicExchangeQuote(RakNet::Packet* packet, RakNet::BitStream& input);
         void processDynamicAi(RakNet::Packet* packet, RakNet::BitStream& input);
         const NpcBatch* resolveDynamicActorAuthority(RakNet::RakNetGUID owner, std::uint32_t visit,
             std::uint32_t id, std::uint32_t nativeRef, const PlayerCell& cell, std::string_view base,
