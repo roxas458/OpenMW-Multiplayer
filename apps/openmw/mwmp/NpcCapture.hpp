@@ -25,6 +25,7 @@ namespace mwmp
         using Key = std::tuple<bool, std::int32_t, std::uint32_t>;
         std::map<Key, MWWorld::Ptr> candidates;
         std::set<Key> seen;
+        std::map<std::pair<std::string, std::uint32_t>, unsigned> savedIdentityCounts;
         // Track identities independently of the bounded candidate selection.
         // Eviction from candidates must not erase evidence of a duplicate.
         constexpr std::size_t maxScannedIdentities = 4096;
@@ -62,6 +63,12 @@ namespace mwmp
                 return true;
             }
             if (seen.size() > maxScannedIdentities) { invalidRoster = true; return false; }
+            // Count all scanned eligible save identities before the bounded roster truncation.
+            if (hints && !ref.hasContentFile() && !ptr.getRefData().isMtObjectReplica())
+            {
+                const auto& saved = ptr.getRefData().getMtPersistentNpcIdentity();
+                if (saved.valid()) ++savedIdentityCounts[{saved.world, saved.id}];
+            }
             candidates.emplace(key, ptr);
             if (candidates.size() > maxNpcStates)
             {
@@ -115,11 +122,10 @@ namespace mwmp
         // candidates from this publication rather than picking an arbitrary one.
         if (hints)
         {
-            std::map<std::pair<std::string, std::uint32_t>, unsigned> counts;
-            for (const auto& [ref, hint] : *hints) ++counts[{hint.world, hint.id}];
+            // Counts include eligible actors outside the selected 96 entries.
             std::set<std::uint32_t> ambiguous;
             for (const auto& [ref, hint] : *hints)
-                if (counts.at({hint.world, hint.id}) > 1) ambiguous.insert(ref);
+                if (savedIdentityCounts.at({hint.world, hint.id}) > 1) ambiguous.insert(ref);
             if (!ambiguous.empty())
             {
                 truncated = true;
