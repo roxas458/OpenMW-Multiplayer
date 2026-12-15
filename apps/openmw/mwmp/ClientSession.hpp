@@ -157,6 +157,8 @@ namespace mwmp
         const QuestAuthoritySnapshot& questAuthority() const;
         const PartyState& party() const;
         bool partyReady() const;
+        void configurePartyIdentity(const std::filesystem::path& directory, const std::string& address, unsigned short port);
+        void ensurePartyIdentity();
         bool requestParty(PartyAction action, RemotePlayerId target = 0);
         bool authorizesPartyQuestStage(RemotePlayerId owner, const PlayerJournal& journal, const JournalRecord& next, bool finished) const;
         int serverPing() const;
@@ -201,6 +203,8 @@ namespace mwmp
         ClientManifest mLastManifest;
         std::string mLastName;
         std::string mLastAddress;
+        std::string mPartyKey, mPartyEndpoint;
+        unsigned short mPartyPort = 0;
         struct Impl;
         std::unique_ptr<Impl> mImpl;
     };

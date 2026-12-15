@@ -13,6 +13,7 @@
 #include <components/openmw-mp/Packets/Player/PlayerJournal.hpp>
 #include <components/openmw-mp/Packets/Player/QuestAuthority.hpp>
 #include <components/openmw-mp/Packets/Player/CoopParty.hpp>
+#include <components/openmw-mp/PartyIdentity.hpp>
 #include <components/openmw-mp/Packets/Worldstate/WorldSync.hpp>
 #include <components/openmw-mp/Packets/Worldstate/RegionalWeather.hpp>
 #include <components/openmw-mp/Packets/Worldstate/GlobalSync.hpp>
@@ -107,6 +108,7 @@ namespace  mwmp
         void sendQuestAuthority(RakNet::RakNetGUID target);
         QuestAuthorityRegistry questAuthority;
         CoopPartyRegistry coopParties;
+        PartyIdentityDirectory partyDirectory;
         std::map<RemotePlayerId, std::uint32_t> partySequences;
         std::map<RemotePlayerId, std::chrono::steady_clock::time_point> partyRequests;
         void processCoopParty(RakNet::Packet* packet);

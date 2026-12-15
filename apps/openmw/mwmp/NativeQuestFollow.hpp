@@ -3,6 +3,8 @@
 #include "NativeQuestStage.hpp"
 #include "QuestRewardCapture.hpp"
 #include <set>
+#include <fstream>
+#include <filesystem>
 #include <components/openmw-mp/QuestFollowPolicy.hpp>
 
 namespace mwmp
@@ -18,6 +20,8 @@ namespace mwmp
         QuestFollowMode mMode = QuestFollowMode::Off;
         std::uint64_t mCharacter = 0;
         std::uint64_t mSession = 0, mParty = 0;
+        bool mPreferProgress = true;
+        std::filesystem::path mPreference;
 
     public:
         std::set<std::string>& ids(const ClientSession& session)
@@ -29,13 +33,38 @@ namespace mwmp
                 mFinishIds.clear();
                 mExcludedIds.clear();
                 mParty = session.party().id;
-                mMode = mParty && session.isConnected() && rewardCaptureEnabled ? QuestFollowMode::Progress : QuestFollowMode::Off;
+                mMode = mParty && session.isConnected() && rewardCaptureEnabled && mPreferProgress ? QuestFollowMode::Progress : QuestFollowMode::Off;
                 mCharacter = rewardCaptureGeneration;
                 mSession = session.sessionGeneration();
             }
             return mIds;
         }
 
+        void loadPreference(const std::filesystem::path& path)
+        {
+            mPreference = path;
+            std::ifstream in(path);
+            int value = 1;
+            if (in >> value && (value == 0 || value == 1)) mPreferProgress = value == 1;
+        }
+        bool setPreferredMode(const ClientSession& session, QuestFollowMode mode)
+        {
+            setMode(session, mode);
+            mPreferProgress = mode != QuestFollowMode::Off;
+            // Do not remember permission to auto-complete quests across characters.
+            if (mPreference.empty()) return false;
+            const auto temp = std::filesystem::path(mPreference).concat(".tmp");
+            try
+            {
+                std::ofstream out(temp, std::ios::trunc);
+                out << (mPreferProgress ? 1 : 0) << '\n';
+                out.flush(); out.close();
+                if (!out) return false;
+                std::filesystem::rename(temp, mPreference);
+                return true;
+            }
+            catch (const std::exception&) { return false; }
+        }
         QuestFollowMode mode(const ClientSession& session) { ids(session); return mMode; }
         void setMode(const ClientSession& session, QuestFollowMode mode)
         {

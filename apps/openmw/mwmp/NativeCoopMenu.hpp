@@ -11,11 +11,12 @@ namespace mwmp
     // Native modal pages, not an independent MyGUI tab layout yet.
     class NativeCoopMenu
     {
-        enum class Page { Closed, Home, Players, Quests, World, Settings, Invite, Transfer };
+        enum class Page { Closed, Home, Players, Quests, World, Settings, Invite, Transfer, Kick };
         Page mPage = Page::Closed;
         std::uint64_t mSession = 0, mGame = 0, mParty = 0;
         RemotePlayerId mTarget = 0, mLeader = 0, mInvitation = 0;
         RemotePlayerId mNotifiedInvitation = 0;
+        bool mOfflineTarget = false;
         std::uint64_t mNotificationSession = 0;
         std::size_t mInviteIndex = 0;
         std::string name(const ClientSession& session, RemotePlayerId id) const
@@ -29,7 +30,7 @@ namespace mwmp
             const auto& group = session.party();
             std::string text = "OpenMW Multiplayer\n";
             std::vector<std::string> buttons{coopText("Back", "Назад")};
-            mTarget = 0;
+            mTarget = 0; mOfflineTarget = false;
             switch (page)
             {
                 case Page::Home:
@@ -47,6 +48,9 @@ namespace mwmp
                               + (group.members.contains(id) ? coopText(" [party]", " [отряд]") : "") + (group.leader == id ? coopText(" [leader]", " [лидер]") : "");
                       }
                     }
+                    for (const auto& [id, player] : group.offline)
+                        text += "\n" + player + coopText(" [offline]", " [не в сети]");
+                    if (group.id && !group.leader) text += coopText("\nLeader offline", "\nЛидер не в сети");
                     if (!session.partyReady()) text += coopText("\nWaiting for server confirmation.", "\nОжидание подтверждения сервера.");
                     else if (!group.id)
                     {
@@ -58,22 +62,25 @@ namespace mwmp
                         }
                         else buttons = {coopText("Back", "Назад"), coopText("Create party", "Создать отряд")};
                     }
-                    else if (session.isLocalPlayer(group.leader)) buttons = {coopText("Back", "Назад"), coopText("Invite player", "Пригласить"), coopText("Disband", "Распустить"), coopText("Transfer leadership", "Передать лидерство")};
+                    else if (session.isLocalPlayer(group.leader)) buttons = {coopText("Back", "Назад"), coopText("Invite player", "Пригласить"), coopText("Disband", "Распустить"), coopText("Transfer leadership", "Передать лидерство"), coopText("Remove member", "Исключить участника")};
                     else buttons = {coopText("Back", "Назад"), coopText("Leave party", "Покинуть отряд")};
                     break;
                 case Page::Invite:
                 case Page::Transfer:
+                case Page::Kick:
                     { const bool transfer = page == Page::Transfer;
-                      std::vector<RemotePlayerId> eligible;
+                      const bool kick = page == Page::Kick;
+                      std::vector<std::pair<RemotePlayerId, bool>> eligible;
                       for (const auto& [id, player] : session.roster())
-                          if (!session.isLocalPlayer(id) && (group.members.contains(id) == transfer) && session.isRemotePlayerFresh(id)) eligible.push_back(id);
-                      text += transfer ? coopText("Select new leader", "Выберите нового лидера") : coopText("Invite a player", "Пригласить игрока");
+                          if (!session.isLocalPlayer(id) && (group.members.contains(id) == (transfer || kick)) && session.isRemotePlayerFresh(id)) eligible.emplace_back(id, false);
+                      if (kick) for (const auto& [id, name] : group.offline) eligible.emplace_back(id, true);
+                      text += kick ? coopText("Remove member", "Исключить участника") : transfer ? coopText("Select new leader", "Выберите нового лидера") : coopText("Invite a player", "Пригласить игрока");
                       if (!eligible.empty() && session.isLocalPlayer(group.leader))
                       {
                           mInviteIndex %= eligible.size();
-                          mTarget = eligible[mInviteIndex];
-                          text += "\n" + name(session, mTarget) + " (" + std::to_string(mInviteIndex + 1) + "/" + std::to_string(eligible.size()) + ")";
-                          buttons = {coopText("Back", "Назад"), transfer ? coopText("Transfer", "Передать") : coopText("Invite", "Пригласить"), coopText("Next", "Далее")};
+                          mTarget = eligible[mInviteIndex].first; mOfflineTarget = eligible[mInviteIndex].second;
+                          text += "\n" + (mOfflineTarget ? group.offline.at(mTarget) : name(session, mTarget)) + " (" + std::to_string(mInviteIndex + 1) + "/" + std::to_string(eligible.size()) + ")";
+                          buttons = {coopText("Back", "Назад"), kick ? coopText("Remove", "Исключить") : transfer ? coopText("Transfer", "Передать") : coopText("Invite", "Пригласить"), coopText("Next", "Далее")};
                       }
                       else text += coopText("\nNo available players.", "\nНет доступных игроков.");
                     }
@@ -143,7 +150,10 @@ namespace mwmp
                     const auto& group = session->party();
                     if (choice == 0) open(Page::Home, *session, ui, follow, game);
                     else if (page == Page::Settings && group.id && session->partyReady() && choice <= 3)
-                        follow.setMode(*session, static_cast<QuestFollowMode>(choice - 1));
+                    {
+                        if (!follow.setPreferredMode(*session, static_cast<QuestFollowMode>(choice - 1)))
+                            ui.messageBox(coopText("[MT] Preference not saved.", "[MT] Настройка не сохранена."), MWGui::ShowInDialogueMode_Never);
+                    }
                     else if (page == Page::Players && session->partyReady())
                     {
                         if (!group.id && group.invitation && mTarget == group.invitation)
@@ -153,12 +163,15 @@ namespace mwmp
                         { mInviteIndex = 0; open(Page::Invite, *session, ui, follow, game); }
                         else if (group.id && session->isLocalPlayer(group.leader) && choice == 3)
                         { mInviteIndex = 0; open(Page::Transfer, *session, ui, follow, game); }
+                        else if (group.id && session->isLocalPlayer(group.leader) && choice == 4)
+                        { mInviteIndex = 0; open(Page::Kick, *session, ui, follow, game); }
                         else if (group.id && ((session->isLocalPlayer(group.leader) && choice == 2)
                             || (!session->isLocalPlayer(group.leader) && choice == 1))) session->requestParty(PartyAction::Leave);
                     }
-                    else if ((page == Page::Invite || page == Page::Transfer) && session->partyReady() && mTarget)
+                    else if ((page == Page::Invite || page == Page::Transfer || page == Page::Kick) && session->partyReady() && mTarget)
                     {
-                        if (choice == 1) session->requestParty(page == Page::Transfer ? PartyAction::TransferLeader : PartyAction::Invite, mTarget);
+                        if (choice == 1) session->requestParty(page == Page::Kick ? (mOfflineTarget ? PartyAction::KickOffline : PartyAction::Kick)
+                            : page == Page::Transfer ? PartyAction::TransferLeader : PartyAction::Invite, mTarget);
                         else if (choice == 2) { ++mInviteIndex; open(page, *session, ui, follow, game); }
                     }
                 }

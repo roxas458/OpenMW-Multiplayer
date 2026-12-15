@@ -552,7 +552,7 @@ void Networking::sendQuestAuthority(RakNet::RakNetGUID target)
 
 void Networking::sendCoopParty(RakNet::RakNetGUID target)
 {
-    auto state = coopParties.state(target.g);
+    auto state = partyDirectory.wireState(coopParties, target.g);
     const auto seq = partySequences.find(target.g);
     if (seq != partySequences.end()) state.acknowledged = seq->second;
     RakNet::BitStream out;
@@ -568,29 +568,30 @@ void Networking::refreshCoopParties()
         std::map<RemotePlayerId, const PlayerJournal*> reports;
         for (const auto& [guid, participant] : previewPlayers)
         {
-            if (!group.members.contains(guid.g)) continue;
+            const auto stable = partyDirectory.identity(guid.g);
+            if (!group.members.contains(stable)) continue;
             const auto entry = previewJournals.find(guid);
             const bool available = authorityParticipant(guid, now) && entry != previewJournals.end()
                 && journalFresh(entry->second.received, now);
-            reports.emplace(guid.g, available ? &entry->second.value : nullptr);
+            reports.emplace(stable, available ? &entry->second.value : nullptr);
         }
         if (group.quests.refresh(reports))
         {
             coopParties.checkpoint(id);
             for (const auto& [guid, participant] : previewPlayers)
-                if (group.members.contains(guid.g)) sendCoopParty(guid);
+                if (group.members.contains(partyDirectory.identity(guid.g))) sendCoopParty(guid);
         }
     }
 }
 
 void Networking::processCoopParty(RakNet::Packet* packet)
 {
-    if (!packet || packet->length > 64 || !previewPlayers.contains(packet->guid)) return;
+    if (!packet || packet->length > 128 || !previewPlayers.contains(packet->guid)) return;
     RakNet::BitStream in(packet->data, packet->length, false);
     unsigned char type{}; RakNet::RakNetGUID claimed;
-    std::uint32_t sequence{}; PartyAction action{}; RemotePlayerId target{};
+    std::uint32_t sequence{}; PartyAction action{}; RemotePlayerId target{}; std::string key;
     if (!in.Read(type) || type != ID_MT_COOP_PARTY || !in.Read(claimed) || claimed != packet->guid
-        || !readPartyRequest(in, sequence, action, target)) return;
+        || !readPartyRequest(in, sequence, action, target, key)) return;
     const auto player = packet->guid.g;
     if (sequence <= partySequences[player]) return;
     partySequences[player] = sequence;
@@ -599,15 +600,50 @@ void Networking::processCoopParty(RakNet::Packet* packet)
     if (previous != partyRequests.end() && now - previous->second < std::chrono::milliseconds(250))
     { sendCoopParty(packet->guid); return; }
     partyRequests[player] = now;
-    const bool targetOnline = !target || std::any_of(previewPlayers.begin(), previewPlayers.end(),
-        [&](const auto& entry) { return entry.first.g == target && authorityParticipant(entry.first, now); });
-    if (targetOnline && (action == PartyAction::Leave || action == PartyAction::Decline
-        || authorityParticipant(packet->guid, now)) && coopParties.apply(player, action, target))
+    if (!authorityParticipant(packet->guid, now) && action != PartyAction::Leave && action != PartyAction::Decline)
+    { sendCoopParty(packet->guid); return; }
+    // A name or transport GUID is never sufficient to recover an identity.
+    if (action == PartyAction::BindIdentity)
     {
+        const auto* participant = Players::getPlayer(packet->guid);
+        if (!participant) { sendCoopParty(packet->guid); return; }
+        auto before = partyDirectory;
+        if (!partyDirectory.bind(player, key, participant->previewName))
+        { sendCoopParty(packet->guid); return; }
+        const bool dirtyBefore = worldStorageDirty;
+        if (partyDirectory.records != before.records)
+        {
+            worldStorageDirty = true;
+            if (!flushWorldStorage())
+            {
+                partyDirectory = std::move(before); worldStorageDirty = dirtyBefore;
+                sendCoopParty(packet->guid); return;
+            }
+        }
         refreshCoopParties();
         for (const auto& [guid, entry] : previewPlayers) sendCoopParty(guid);
+        return;
     }
-    else sendCoopParty(packet->guid);
+    const auto stable = partyDirectory.identity(player);
+    if (!stable) { sendCoopParty(packet->guid); return; }
+    const auto targetStable = action == PartyAction::KickOffline ? target : partyDirectory.identity(target);
+    if (target && (!targetStable || (action == PartyAction::KickOffline && partyDirectory.live(targetStable))))
+    { sendCoopParty(packet->guid); return; }
+    auto before = coopParties;
+    const bool dirtyBefore = worldStorageDirty;
+    if (!coopParties.apply(stable, action, targetStable))
+    { sendCoopParty(packet->guid); return; }
+    if (coopParties.rosters() != before.rosters())
+    {
+        worldStorageDirty = true;
+        if (!flushWorldStorage())
+        {
+            coopParties = std::move(before); worldStorageDirty = dirtyBefore;
+            sendCoopParty(packet->guid); return;
+        }
+    }
+    refreshCoopParties();
+    for (const auto& [guid, entry] : previewPlayers) sendCoopParty(guid);
 }
 
 void Networking::refreshQuestAuthority()
@@ -1990,7 +2026,23 @@ void Networking::removePreviewSnapshot(RakNet::RakNetGUID guid)
     previewJournals.erase(guid);
     previewDialogues.erase(guid);
     partySequences.erase(guid.g); partyRequests.erase(guid.g);
-    coopParties.disconnect(guid.g);
+    const auto stable = partyDirectory.identity(guid.g);
+    if (stable)
+    {
+        const auto state = coopParties.state(stable);
+        // Keep membership on disconnect. If another member is live, hand leadership over.
+        if (state.id && state.leader == stable)
+            for (auto candidate : state.members)
+                if (candidate != stable && partyDirectory.live(candidate))
+                {
+                    if (coopParties.apply(stable, PartyAction::TransferLeader, candidate)) worldStorageDirty = true;
+                    break;
+                }
+        coopParties.invites.erase(stable);
+        if (state.id && state.leader == stable)
+            std::erase_if(coopParties.invites, [&](const auto& entry) { return entry.second == state.id; });
+        partyDirectory.detach(guid.g);
+    }
     if (!previewPlayers.erase(guid)) return;
     refreshCoopParties();
     for (const auto& [target, entry] : previewPlayers) sendCoopParty(target);
@@ -2265,7 +2317,10 @@ void Networking::configureWorldStorage(const std::filesystem::path& path, const 
     for (const auto& [cell, progress] : loaded.cells)
         if (progress.archive) recoveredCells.insert(cell);
     if (!questAuthority.restore(loaded.quests)) throw std::runtime_error("Invalid persisted quest archive");
-    if (!coopParties.restoreArchives(loaded.partyArchives)) throw std::runtime_error("Invalid persisted party archive");
+    if (!coopParties.restoreArchives(loaded.partyArchives)
+        || !coopParties.restoreRosters(loaded.partyRosters, loaded.partyIdentities))
+        throw std::runtime_error("Invalid persisted party archive");
+    partyDirectory.records = std::move(loaded.partyIdentities);
     sharedWorld.checkpoint = std::move(loaded.world);
     regionalWeather.states = std::move(loaded.weather);
     sharedGlobals.checkpoint = std::move(loaded.globals);
@@ -2312,7 +2367,7 @@ bool Networking::flushWorldStorage()
     try
     {
         const PersistentWorld state{sharedWorld.checkpoint, regionalWeather.states, sharedGlobals.checkpoint,
-            cellProgress.cells, questAuthority.persistentQuests(), transferReceipts, persistentNpcs, npcInventoryEvidence, dynamicNpcRegistry.records, dynamicNpcInventories, dynamicNpcAi, dynamicRecoveryReceipts, coopParties.archives};
+            cellProgress.cells, questAuthority.persistentQuests(), transferReceipts, persistentNpcs, npcInventoryEvidence, dynamicNpcRegistry.records, dynamicNpcInventories, dynamicNpcAi, dynamicRecoveryReceipts, coopParties.archives, partyDirectory.records, coopParties.rosters()};
         savePersistentWorld(worldStoragePath, worldStorageIdentity, state);
         worldStorageDirty = false;
         coopParties.archiveDirty = false;

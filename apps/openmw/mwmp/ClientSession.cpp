@@ -56,6 +56,7 @@
 #include <charconv>
 #include <chrono>
 #include <fstream>
+#include "PartyProfile.hpp"
 #include <iostream>
 #include <stdexcept>
 #include <string_view>
@@ -109,6 +110,7 @@ struct mwmp::ClientSession::Impl
     QuestAuthoritySnapshot questAuthority;
     PartyState party;
     std::uint32_t partySequence = 0;
+    std::chrono::steady_clock::time_point lastPartyBind{};
     SharedWorld world;
     GlobalCheckpoint globals;
     CellProgressMap progress;
@@ -279,7 +281,7 @@ void mwmp::ClientSession::disconnect()
     mImpl->npcReceived.clear();
     mImpl->inventories.clear();
     mImpl->questAuthority = {};
-    mImpl->party = {}; mImpl->partySequence = 0;
+    mImpl->party = {}; mImpl->partySequence = 0; mImpl->lastPartyBind = {};
     mImpl->world = {}; mImpl->sentWorld = {}; mImpl->lastWorldSend = {};
     mImpl->globals = {}; mImpl->sentGlobals = {}; mImpl->lastGlobalsSend = {};
     mImpl->progress.clear(); mImpl->replayReady = mImpl->recoveredWorld = false;
@@ -1371,15 +1373,35 @@ const std::map<mwmp::RemotePlayerId, mwmp::PlayerJournal>& mwmp::ClientSession::
 const mwmp::PartyState& mwmp::ClientSession::party() const { return mImpl->party; }
 bool mwmp::ClientSession::partyReady() const
 {
-    return isConnected() && mImpl->party.acknowledged == mImpl->partySequence;
+    return isConnected() && mImpl->party.identity && mImpl->party.acknowledged == mImpl->partySequence;
 }
 int mwmp::ClientSession::serverPing() const
 {
     return isConnected() ? mImpl->peer->GetAveragePing(mImpl->server) : -1;
 }
+void mwmp::ClientSession::configurePartyIdentity(const std::filesystem::path& directory, const std::string& address, unsigned short port)
+{
+    mPartyKey = loadPartyProfileKey(directory, address, port);
+    mPartyEndpoint = address; mPartyPort = port;
+}
+void mwmp::ClientSession::ensurePartyIdentity()
+{
+    if (!worldReplayReady() || mImpl->party.identity || mPartyKey.empty()
+        || mPartyEndpoint != mLastAddress || mPartyPort != mLastPort
+        || !mImpl->roster.contains(localPlayerId())
+        || mImpl->party.acknowledged != mImpl->partySequence
+        || mImpl->partySequence == std::numeric_limits<std::uint32_t>::max()) return;
+    const auto now = std::chrono::steady_clock::now();
+    if (now - mImpl->lastPartyBind < std::chrono::seconds(3)) return;
+    mImpl->lastPartyBind = now;
+    RakNet::BitStream out;
+    if (writePartyRequest(out, mImpl->peer->GetMyGUID(), mImpl->partySequence + 1, PartyAction::BindIdentity, 0, mPartyKey)
+        && mImpl->peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, mImpl->server, false))
+        ++mImpl->partySequence;
+}
 bool mwmp::ClientSession::requestParty(PartyAction action, RemotePlayerId target)
 {
-    if (!worldReplayReady() || !partyReady() || mImpl->partySequence == std::numeric_limits<std::uint32_t>::max()) return false;
+    if (action == PartyAction::BindIdentity || !worldReplayReady() || !partyReady() || mImpl->partySequence == std::numeric_limits<std::uint32_t>::max()) return false;
     RakNet::BitStream out;
     if (!writePartyRequest(out, mImpl->peer->GetMyGUID(), mImpl->partySequence + 1, action, target)
         || !mImpl->peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, mImpl->server, false)) return false;

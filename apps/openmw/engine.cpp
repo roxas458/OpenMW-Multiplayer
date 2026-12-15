@@ -1081,6 +1081,12 @@ void OMW::Engine::go()
             manifest.emplace_back(name, mwmp::clientFileChecksum(mFileCollections.getPath(name)));
         }
         mMtSession = std::make_unique<mwmp::ClientSession>();
+        if (!mMtRemoteValidation)
+        {
+            try { mMtSession->configurePartyIdentity(mCfgMgr.getUserDataPath(), mMtAddress, mMtPort); }
+            catch (const std::exception&) { Log(Debug::Warning) << "MT_PARTY_PROFILE_UNAVAILABLE; party recovery disabled"; }
+            mtFollow.loadPreference(mCfgMgr.getUserDataPath() / "mt-party-preference.txt");
+        }
         const int result = mMtSession->connect(mMtPort, manifest, mMtName, mMtAddress);
         if (result != 0)
         {
@@ -1561,6 +1567,7 @@ void OMW::Engine::go()
                     Log(Debug::Warning) << "MT_SAVE_RECONNECT_FAILED; /mt reconnect is available";
             }
             const bool connected = mMtSession->poll();
+            if (connected && !mMtRemoteValidation) mMtSession->ensurePartyIdentity();
             // The Lua worker must never observe an authority from a previous
             // server checkpoint while the native application tick is delayed.
             const auto scriptView = mwmp::scriptSyncBridge.view();
