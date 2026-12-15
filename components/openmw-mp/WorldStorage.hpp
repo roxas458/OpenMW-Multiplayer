@@ -52,7 +52,7 @@ namespace mwmp
     };
     using WorldStorageBytes = std::vector<unsigned char>;
     inline constexpr std::string_view worldStorageMagic = "MTWORLD1";
-    inline constexpr std::uint32_t worldStorageVersion = 19;
+    inline constexpr std::uint32_t worldStorageVersion = 20;
     inline constexpr unsigned maxTransferReceipts = 16384;
     inline constexpr unsigned legacyMaxTransferReceipts = 4096;
     inline constexpr std::size_t maxWorldStorageBytes = 24u * 1024u * 1024u;
@@ -311,7 +311,7 @@ namespace mwmp
                 {
                     DynamicAiMessage entry;
                     if (version < 17 || state.dynamicAi.size() >= maxDynamicNpcRecords
-                        || length > maxDynamicAiPacketBytes || !readDynamicAi(in, entry, true, version >= 18)) return Status::Invalid;
+                        || length > maxDynamicAiPacketBytes || !readDynamicAi(in, entry, true, version >= 18, version >= 20)) return Status::Invalid;
                     const auto id = entry.state.id;
                     if (!state.dynamicAi.emplace(id, std::move(entry.state)).second) return Status::Invalid;
                     continue;
