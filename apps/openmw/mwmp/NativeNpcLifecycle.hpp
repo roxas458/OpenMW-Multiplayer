@@ -35,7 +35,11 @@ namespace mwmp
         void remove(MWBase::World& world, const Replica& replica)
         {
             const auto ptr = resolve(replica);
-            if (!ptr.isEmpty()) world.deleteObject(ptr);
+            if (!ptr.isEmpty())
+            {
+                ptr.getRefData().revokeMtDynamicNpc();
+                world.deleteObject(ptr);
+            }
         }
     public:
         void clear(MWBase::World& world)
@@ -66,6 +70,15 @@ namespace mwmp
                     : State::None;
                 if (state != State::None)
                 {
+                    // A script attached after creation makes the native object
+                    // ineligible for authority; do not renew or execute its AI.
+                    if (!eligibleDynamicAi(ptr))
+                    {
+                        ptr.getRefData().revokeMtDynamicNpc();
+                        remove(world, it->second);
+                        it = mReplicas.erase(it);
+                        continue;
+                    }
                     if (!ptr.getRefData().getMtDynamicNpcId())
                     {
                         if (const auto ai = session.takeDynamicNpcAi(cell, it->first, it->second.local.mIndex, it->second.base))
