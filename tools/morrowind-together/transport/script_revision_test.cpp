@@ -21,6 +21,10 @@ int main()
     auto change = bridge.take(cp, true);
     if (!change || change->revision != cp.revision || change->desired.value != 3) return 9;
     if (!bridge.request(id, 2, 3)) return 10;
+    bridge.publish(true, false, cp);
+    if (bridge.take(cp, true)) return 12;
+    bridge.publish(true, true, cp);
+    if (!bridge.request(id, 2, 3)) return 13;
     bridge.reset();
     if (bridge.take(cp, true) || bridge.view().ready) return 11;
     return 0;
