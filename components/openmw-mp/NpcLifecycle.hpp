@@ -9,9 +9,9 @@ namespace mwmp
             if (actor.contentFile == -1 && actor.reference == reference) return &actor;
         return nullptr;
     }
-    inline bool removeGeneratedReplica(const NpcBatch& batch, std::uint32_t reference, std::string_view base)
+    inline bool removeGeneratedReplica(const NpcBatch& batch, std::uint32_t reference, std::string_view base, bool summoned = false)
     {
         const auto* actor = findGeneratedNpc(batch, reference);
-        return actor ? canonicalCellId(actor->baseId) != canonicalCellId(base) : batch.complete;
+        return actor ? canonicalCellId(actor->baseId) != canonicalCellId(base) || actor->summoned != summoned : batch.complete;
     }
 }

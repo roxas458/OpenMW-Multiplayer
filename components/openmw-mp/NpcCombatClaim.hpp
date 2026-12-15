@@ -53,7 +53,7 @@ namespace mwmp
         // Do not interrupt an existing fight or move publisher-local generated
         // references to a different identity namespace.
         if (std::any_of(batch.actors.begin(), batch.actors.end(), [](const NpcState& actor) {
-            return !validNpcState(actor) || actor.contentFile < 0 || !actor.statistics.present || actor.combat.engaged
+            return !validNpcState(actor) || actor.contentFile < 0 || actor.companion || !actor.statistics.present || actor.combat.engaged
                 || !actor.combat.group.empty();
         })) return false;
         const auto actor = std::find_if(batch.actors.begin(), batch.actors.end(),

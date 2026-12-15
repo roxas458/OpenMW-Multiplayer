@@ -20,7 +20,7 @@ namespace mwmp
         if (record.sequence < 2 || record.cell.kind == CellKind::Unavailable
             || record.actors.size() != 1 || !validNpcBatch(record)) return false;
         const auto& actor = record.actors.front();
-        return actor.contentFile == -1 && actor.reference == record.sequence
+        return durableGeneratedNpc(actor) && !actor.companion && actor.reference == record.sequence
             && actor.statistics.present && !actor.targetPlayer && actor.combat == NpcCombat{}
             && actor.motion == MotionGroup::Idle && actor.motionSpeed == 1.f && !actor.grounded;
     }
@@ -95,7 +95,7 @@ namespace mwmp
             || value.sequence != sent.sequence || value.cell != sent.cell) return false;
         for (const auto& [ref, id] : value.ids)
             if (std::none_of(sent.actors.begin(), sent.actors.end(), [ref](const auto& actor) {
-                return actor.contentFile == -1 && actor.reference == ref && actor.statistics.present;
+                return durableGeneratedNpc(actor) && actor.reference == ref;
             })) return false;
         return true;
     }
@@ -187,7 +187,7 @@ namespace mwmp
                     [](unsigned char ch) { return ch >= 33 && ch <= 126; })
                 || !ids.emplace(hint.world, hint.id).second
                 || std::none_of(batch.actors.begin(), batch.actors.end(), [ref](const auto& actor) {
-                    return actor.contentFile == -1 && actor.reference == ref && actor.statistics.present;
+                    return durableGeneratedNpc(actor) && actor.reference == ref;
                 })) return false;
         }
         return true;
@@ -235,7 +235,7 @@ namespace mwmp
     }
     inline bool dynamicNpcCheckpointMatches(const NpcState& source, const NpcState& expected)
     {
-        if (source.contentFile != -1 || expected.contentFile != -1 || !source.statistics.present
+        if (!durableGeneratedNpc(source) || !durableGeneratedNpc(expected) || !source.statistics.present
             || !expected.statistics.present || canonicalCellId(source.baseId) != canonicalCellId(expected.baseId))
             return false;
         for (unsigned i = 0; i < 3; ++i)
@@ -390,7 +390,7 @@ namespace mwmp
             if (!owner || !validNpcBatch(batch)) return result;
             for (const auto& actor : batch.actors)
             {
-                if (actor.contentFile != -1 || !actor.statistics.present) continue;
+                if (!durableGeneratedNpc(actor)) continue;
                 const auto id = boundId(owner, actor.reference);
                 if (!id) continue;
                 const auto hint = hints.find(actor.reference);
@@ -423,8 +423,19 @@ namespace mwmp
             // from a prior session. Do not register another until reconciled.
             for (const auto& source : batch.actors)
             {
-                if (source.contentFile != -1 || !source.statistics.present) continue;
                 const Source key{owner, source.reference};
+                // A reference newly identified as temporary must not leave a recoverable old record.
+                if (source.summoned)
+                {
+                    if (const auto binding = mBindings.find(key); binding != mBindings.end())
+                    {
+                        auto& record = records.at(binding->second);
+                        if (record.complete) { record.complete = false; changed = true; }
+                        mBindings.erase(binding); mLastObserved.erase(key); mAdoptions.erase(key);
+                    }
+                    continue;
+                }
+                if (!durableGeneratedNpc(source)) continue;
                 auto binding = mBindings.find(key);
                 const auto hint = hints.find(source.reference);
                 if (hint != hints.end())
@@ -477,7 +488,7 @@ namespace mwmp
                     auto actor = source;
                     actor.reference = id;
                     actor.targetPlayer = 0; actor.combat = {}; actor.motion = MotionGroup::Idle;
-                    actor.motionSpeed = 1.f; actor.grounded = false;
+                    actor.motionSpeed = 1.f; actor.grounded = false; actor.companion = false;
                     NpcBatch record{id, batch.cell, {std::move(actor)}, true};
                     if (!validDynamicNpcRecord(record)) continue;
                     records.emplace(id, std::move(record));
@@ -496,7 +507,7 @@ namespace mwmp
                 auto actor = source;
                 actor.reference = binding->second;
                 actor.targetPlayer = 0; actor.combat = {}; actor.motion = MotionGroup::Idle;
-                actor.motionSpeed = 1.f; actor.grounded = false;
+                actor.motionSpeed = 1.f; actor.grounded = false; actor.companion = false;
                 NpcBatch next{binding->second, batch.cell, {std::move(actor)}, true};
                 if (validDynamicNpcRecord(next) && (record.cell != next.cell || !record.complete || record.actors != next.actors))
                 { record = std::move(next); changed = true; }
@@ -508,7 +519,7 @@ namespace mwmp
                     auto& record = records.at(id);
                     if (record.cell != batch.cell || !record.complete || mAdoptions.contains(key)) continue;
                     if (std::none_of(batch.actors.begin(), batch.actors.end(), [&](const auto& actor) {
-                        return actor.contentFile == -1 && actor.reference == key.second;
+                        return durableGeneratedNpc(actor) && actor.reference == key.second;
                     }))
                     { record.complete = false; changed = true; }
                 }

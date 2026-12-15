@@ -17,6 +17,7 @@ namespace mwmp
             std::string base;
             const MWWorld::LiveCellRefBase* identity;
             bool requiresFreshAi = false;
+            bool summoned = false;
         };
         std::map<std::uint32_t, Replica> mReplicas;
         RemotePlayerId mOwner{};
@@ -65,7 +66,7 @@ namespace mwmp
             {
                 const auto ptr = resolve(it->second);
                 if (ptr.isEmpty()) { it = mReplicas.erase(it); continue; }
-                const auto state = enabled && captureCell(*ptr.getCell()->getCell()) == cell
+                const auto state = enabled && !it->second.summoned && captureCell(*ptr.getCell()->getCell()) == cell
                     ? session.dynamicNpcAdoptionState(cell, it->first, it->second.local.mIndex)
                     : State::None;
                 if (state != State::None)
@@ -163,7 +164,7 @@ namespace mwmp
                 const bool keepAdopted = retainAdopted && !managed.isEmpty()
                     && managed.getRefData().isMtDynamicNpcPublishing()
                     && managed.getRefData().getMtDynamicNpcId() == it->first;
-                if ((!keepAdopted && removeGeneratedReplica(batch, it->first, it->second.base))
+                if ((!keepAdopted && removeGeneratedReplica(batch, it->first, it->second.base, it->second.summoned))
                     || (recheckConflicts && conflicts(it->second.base)))
                 {
                     remove(world, it->second);
@@ -214,7 +215,7 @@ namespace mwmp
                         continue;
                     }
                     MWBase::Environment::get().getWorldModel()->registerPtr(ptr);
-                    it = mReplicas.emplace(actor.reference, Replica{ptr.getCellRef().getRefNum(), actor.baseId, ptr.mRef}).first;
+                    it = mReplicas.emplace(actor.reference, Replica{ptr.getCellRef().getRefNum(), actor.baseId, ptr.mRef, false, actor.summoned}).first;
                 }
                 const auto ptr = resolve(it->second);
                 if (!ptr.isEmpty()) visitor(ptr, actor);

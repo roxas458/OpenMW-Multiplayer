@@ -10,6 +10,8 @@ namespace mwmp
 {
     static_assert(ID_MT_NPC_SNAPSHOT <= 255);
     constexpr unsigned maxNpcPacketBytes = 60000;
+    inline constexpr std::uint8_t npcCompanionBit = 0x20, npcSummonedBit = 0x40;
+    static_assert(static_cast<unsigned>(MotionGroup::Count) <= npcCompanionBit);
     inline bool validNpcBatch(const NpcBatch& value)
     {
         if (!value.sequence || !validCell(value.cell) || value.cell.kind == CellKind::Unavailable
@@ -35,7 +37,8 @@ namespace mwmp
             writeAppearanceId(out, actor.baseId);
             for (float f : actor.position) out.Write(f);
             for (float f : actor.rotation) out.Write(f);
-            out.Write(static_cast<std::uint8_t>(static_cast<unsigned>(actor.motion) | (actor.grounded ? groundedMotionBit : 0)));
+            out.Write(static_cast<std::uint8_t>(static_cast<unsigned>(actor.motion) | (actor.grounded ? groundedMotionBit : 0)
+                | (actor.companion ? npcCompanionBit : 0) | (actor.summoned ? npcSummonedBit : 0)));
             out.Write(actor.motionSpeed);
             writeNpcStatistics(out, actor.statistics);
             writeNpcCombat(out, actor.combat);
@@ -60,7 +63,9 @@ namespace mwmp
             if (!in.Read(motion) || !in.Read(actor.motionSpeed) || !readNpcStatistics(in, actor.statistics)
                 || !readNpcCombat(in, actor.combat) || !in.Read(actor.targetPlayer)) return false;
             actor.grounded = (motion & groundedMotionBit) != 0;
-            actor.motion = static_cast<MotionGroup>(motion & ~groundedMotionBit);
+            actor.companion = (motion & npcCompanionBit) != 0;
+            actor.summoned = (motion & npcSummonedBit) != 0;
+            actor.motion = static_cast<MotionGroup>(motion & ~(groundedMotionBit | npcCompanionBit | npcSummonedBit));
             value.actors.push_back(std::move(actor));
         }
         if (in.GetNumberOfUnreadBits() != 0 || !validNpcBatch(value)) return false;

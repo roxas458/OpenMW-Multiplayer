@@ -12,6 +12,7 @@
 #include <map>
 #include <iterator>
 #include <tuple>
+#include "../mwmechanics/aipackage.hpp"
 
 namespace mwmp
 {
@@ -34,6 +35,16 @@ namespace mwmp
         bool truncated = false;
         const auto cell = captureCell(*store->getCell());
         const auto playerCell = captureCell(*player.getCell()->getCell());
+        std::set<ESM::RefNum> summoned;
+        const auto collectSummons = [&](const MWWorld::Ptr& caster) {
+            if (caster.isEmpty() || !caster.getClass().isActor() || caster.getRefData().getMtRemotePlayer()
+                || caster.getRefData().isMtObjectReplica()) return;
+            for (const auto& [effect, ref] : caster.getClass().getCreatureStats(caster).getSummonedCreatureMap())
+                if (ref.isSet() && !ref.hasContentFile()) summoned.insert(ref);
+        };
+        collectSummons(player);
+        // Scan loaded casters before the bounded roster selection; no base-ID heuristics.
+        store->forEach([&](const MWWorld::Ptr& ptr) { collectSummons(ptr); return true; });
         const bool visited = store->forEach([&](const MWWorld::Ptr& ptr) {
             if (ptr == player || ptr.getRefData().getMtRemotePlayer() || (ptr.getRefData().isMtObjectReplica()
                     && (!ptr.getRefData().isMtDynamicNpcPublishing() || cell != playerCell))
@@ -64,7 +75,7 @@ namespace mwmp
             }
             if (seen.size() > maxScannedIdentities) { invalidRoster = true; return false; }
             // Count all scanned eligible save identities before the bounded roster truncation.
-            if (hints && !ref.hasContentFile() && !ptr.getRefData().isMtObjectReplica())
+            if (hints && !ref.hasContentFile() && !summoned.contains(ref) && !ptr.getRefData().isMtObjectReplica())
             {
                 const auto& saved = ptr.getRefData().getMtPersistentNpcIdentity();
                 if (saved.valid()) ++savedIdentityCounts[{saved.world, saved.id}];
@@ -90,6 +101,9 @@ namespace mwmp
             NpcState actor{ref.mContentFile, ref.mIndex, std::string(base),
                 {pos.pos[0], pos.pos[1], pos.pos[2]}, {pos.rot[0], pos.rot[1], pos.rot[2]},
                 motion.group, motion.speed, captureNpcStatistics(ptr), captureNpcCombat(ptr, animation)};
+            const auto& ai = ptr.getClass().getCreatureStats(ptr).getAiSequence();
+            actor.companion = ai.hasPackage(MWMechanics::AiPackageTypeId::Follow) || ai.hasPackage(MWMechanics::AiPackageTypeId::Escort);
+            actor.summoned = summoned.contains(ref);
             actor.grounded = groundMotion(actor.motion) && !actor.statistics.dead && world.isOnGround(ptr)
                 && !world.isSwimming(ptr) && !world.isFlying(ptr);
             // Only observe the current native AI package. Never infer a
@@ -107,7 +121,7 @@ namespace mwmp
                 truncated = true;
                 continue;
             }
-            if (hints && actor.contentFile == -1 && !ptr.getRefData().isMtObjectReplica())
+            if (hints && durableGeneratedNpc(actor) && !ptr.getRefData().isMtObjectReplica())
             {
                 const auto& saved = ptr.getRefData().getMtPersistentNpcIdentity();
                 if (saved.valid() && actor.statistics.present)

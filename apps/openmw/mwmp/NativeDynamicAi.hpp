@@ -141,7 +141,7 @@ namespace mwmp
             else if (entry.mType == ESM::AiSequence::Ai_Follow)
             {
                 const auto& t = static_cast<const ESM::AiSequence::AiFollow&>(*entry.mPackage);
-                if (t.mCommanded) return std::nullopt;
+                if (t.mCommanded) return std::nullopt; // native command/summon effects are not transferable
                 const auto player = MWBase::Environment::get().getWorld()->getPlayerPtr();
                 const auto nativeTarget = t.mTargetActor.isSet()
                     ? MWBase::Environment::get().getWorldModel()->getPtr(t.mTargetActor) : MWWorld::Ptr{};

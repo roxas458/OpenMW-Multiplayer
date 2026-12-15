@@ -1103,7 +1103,7 @@ const NpcBatch* Networking::resolveDynamicActorAuthority(RakNet::RakNetGUID owne
         || canonicalCellId(record->second.actors.front().baseId) != canonicalCellId(base)
         || std::none_of(lease->second.value.actors.begin(), lease->second.value.actors.end(),
             [&](const auto& actor) {
-                return actor.contentFile == -1 && actor.reference == nativeRef && actor.statistics.present
+                return durableGeneratedNpc(actor) && actor.reference == nativeRef
                     && canonicalCellId(actor.baseId) == canonicalCellId(base);
             })) return nullptr;
     return &record->second;

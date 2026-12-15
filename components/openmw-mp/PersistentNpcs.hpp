@@ -20,7 +20,7 @@ namespace mwmp
         return std::all_of(batch.actors.begin(), batch.actors.end(), [](const NpcState& actor) {
             return actor.contentFile >= 0 && !actor.targetPlayer && actor.combat == NpcCombat{}
                 && actor.motion == MotionGroup::Idle && actor.motionSpeed == 1.f && !actor.grounded
-                && actor.statistics.present;
+                && actor.statistics.present && !actor.companion && !actor.summoned;
         });
     }
 
@@ -104,6 +104,7 @@ namespace mwmp
             actor.motion = MotionGroup::Idle;
             actor.motionSpeed = 1.f;
             actor.grounded = false;
+            actor.companion = false; // only the native save owns follower AI
             actors.emplace(Key{actor.contentFile, actor.reference}, std::move(actor));
         }
         if (old != cells.end())

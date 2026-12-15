@@ -22,12 +22,15 @@ namespace mwmp
         NpcCombat combat;
         RemotePlayerId targetPlayer = 0; // Observed native target; never an AI command.
         bool grounded = false;
+        bool companion = false; // observed native Follow/Escort, not an ownership grant
+        bool summoned = false; // temporary native summon, never a durable NPC identity
         bool operator==(const NpcState&) const = default;
     };
     inline bool validNpcState(const NpcState& actor)
     {
         if (actor.contentFile < -1 || actor.contentFile >= 1000 || !actor.reference
             || actor.baseId.empty() || actor.baseId.size() > 128 || actor.baseId.find('\0') != std::string::npos
+            || (actor.summoned && actor.contentFile != -1)
             || (actor.grounded && !groundMotion(actor.motion))
             || static_cast<unsigned>(actor.motion) >= motionNames.size()
             || !std::isfinite(actor.motionSpeed) || actor.motionSpeed < 0.1f || actor.motionSpeed > 4.f) return false;
@@ -36,6 +39,8 @@ namespace mwmp
         return validNpcStatistics(actor.statistics) && validNpcCombat(actor.combat)
             && (!actor.targetPlayer || (actor.combat.engaged && actor.statistics.present && !actor.statistics.dead));
     }
+    inline bool durableGeneratedNpc(const NpcState& actor)
+    { return actor.contentFile == -1 && actor.statistics.present && !actor.summoned; }
     constexpr unsigned maxNpcStates = 96;
     // Static content identities take priority over publisher-local generated
     // references. Stable ordering avoids churn when a crowded cell is partial.
