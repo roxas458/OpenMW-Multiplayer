@@ -138,11 +138,12 @@ namespace mwmp
     {
         std::uint32_t visit = 0, id = 0, nativeRef = 0;
         PlayerCell cell;
+        std::uint32_t nonce = 0;
         bool operator==(const DynamicNpcAdoption&) const = default;
     };
     inline bool validDynamicNpcAdoption(const DynamicNpcAdoption& value)
     {
-        return value.visit && value.id >= 2 && value.nativeRef
+        return value.visit && value.id >= 2 && value.nativeRef && value.nonce
             && validCell(value.cell) && value.cell.kind != CellKind::Unavailable;
     }
     inline bool writeDynamicNpcAdoption(RakNet::BitStream& out, RakNet::RakNetGUID sender,
@@ -152,14 +153,14 @@ namespace mwmp
         out.Write(static_cast<unsigned char>(ID_MT_NPC_SNAPSHOT)); out.Write(sender);
         out.Write(dynamicNpcRecoveryMarker);
         out.Write(grant ? dynamicNpcAdoptionGrantSubtype : dynamicNpcAdoptionRequestSubtype);
-        out.Write(value.visit); out.Write(value.id); out.Write(value.nativeRef); writeCell(out, value.cell);
+        out.Write(value.visit); out.Write(value.id); out.Write(value.nativeRef); writeCell(out, value.cell); out.Write(value.nonce);
         return true;
     }
     inline bool readDynamicNpcAdoption(RakNet::BitStream& in, DynamicNpcAdoption& result)
     {
         DynamicNpcAdoption value;
         if (!in.Read(value.visit) || !in.Read(value.id) || !in.Read(value.nativeRef)
-            || !readCell(in, value.cell) || in.GetNumberOfUnreadBits() || !validDynamicNpcAdoption(value))
+            || !readCell(in, value.cell) || !in.Read(value.nonce) || in.GetNumberOfUnreadBits() || !validDynamicNpcAdoption(value))
             return false;
         result = std::move(value);
         return true;
