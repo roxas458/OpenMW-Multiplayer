@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include <components/esm3/savedgame.hpp>
+#include <components/esm3/formatversion.hpp>
 
 namespace MWState
 {
@@ -13,6 +14,7 @@ namespace MWState
         std::filesystem::path mPath;
         ESM::SavedGame mProfile;
         std::filesystem::file_time_type mTimeStamp;
+        ESM::FormatVersion mFormatVersion = ESM::CurrentSaveGameFormatVersion;
     };
 
     std::string_view getFirstGameFile(const std::vector<std::string>& contentFiles);

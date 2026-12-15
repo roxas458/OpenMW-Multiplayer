@@ -171,10 +171,53 @@ namespace Launcher::Multiplayer
         return {directory, namedId.isEmpty()?contentId:namedWorldIdentity(namedId,contentId),contentId};
     }
 
-    inline QStringList clientArguments(const QString& address, int port, const QString& name, const QDir& root)
+    // Each client profile has its own saves, screenshots and recovery fence.
+    // Never archive/delete the legacy fence or reset the remote world's state.
+    inline QString clientProfilePath(const QDir& root, const QString& id)
     {
-        return {QStringLiteral("--mt-server-address"), address, QStringLiteral("--mt-session-port"), QString::number(port),
+        if (!validProfileId(id)) throw std::runtime_error("Invalid client profile ID");
+        const auto path = root.absoluteFilePath("mt-client-" + id);
+        const QFileInfo info(path);
+        if (!info.isDir() || info.isSymLink() || info.isJunction())
+            throw std::runtime_error("Client profile is missing or is a link");
+        // Do not allow a linked saves directory to defeat profile isolation.
+        const QFileInfo saves(path + "/saves");
+        if (!saves.isDir() || saves.isSymLink() || saves.isJunction())
+            throw std::runtime_error("Client profile saves directory is invalid");
+        return path;
+    }
+
+    inline QString createClientProfile(const QDir& root, const QString& importSave = {})
+    {
+        if (!importSave.isEmpty())
+        {
+            const QFileInfo source(importSave);
+            if (!source.isFile() || source.isSymLink() || source.suffix().compare("omwsave", Qt::CaseInsensitive) != 0)
+                throw std::runtime_error("Select a regular .omwsave file");
+        }
+        const auto id = newWorldId();
+        if (!root.mkdir("mt-client-" + id))
+            throw std::runtime_error("Cannot create new client profile");
+        const QDir profile(root.absoluteFilePath("mt-client-" + id));
+        if (!profile.mkdir("saves"))
+            throw std::runtime_error("Cannot create isolated saves directory");
+        if (!importSave.isEmpty())
+        {
+            // Fixed destination in a new directory; QFile::copy never overwrites.
+            if (!profile.mkdir("saves/Imported")
+                || !QFile::copy(importSave, profile.absoluteFilePath("saves/Imported/Original.omwsave")))
+                throw std::runtime_error("Cannot copy original save; source was not modified");
+        }
+        return id;
+    }
+
+    inline QStringList clientArguments(const QString& address, int port, const QString& name, const QDir& root,
+        const QString& profileId = {})
+    {
+        QStringList args{QStringLiteral("--mt-server-address"), address, QStringLiteral("--mt-session-port"), QString::number(port),
             QStringLiteral("--mt-player-name"), name, QStringLiteral("--resources"), root.absoluteFilePath("resources")};
+        if (!profileId.isEmpty()) args << "--user-data" << clientProfilePath(root, profileId);
+        return args;
     }
 
     inline bool showDialog(QWidget* parent, const QStringList& paths, bool smokeTest = false,
@@ -290,6 +333,53 @@ namespace Launcher::Multiplayer
         form.addRow(mtTr("Player name"), &name);
         form.addRow(mtTr("Server IPv4"), &address);
         form.addRow(mtTr("UDP port"), &port);
+        QComboBox clientProfiles;
+        clientProfiles.addItem(mtTr("Existing OpenMW saves / recovery"), QString());
+        for (const auto& dir : root.entryList({"mt-client-*"}, QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks))
+        {
+            const auto id = dir.mid(10);
+            try
+            {
+                clientProfilePath(root, id);
+                clientProfiles.addItem(mtTr("Isolated profile %1").arg(id.left(8)), id);
+            }
+            catch (const std::exception&) {} // Never repair or overwrite malformed profiles.
+        }
+        const auto remembered = clientProfiles.findData(prefs.value("clientProfile", "").toString());
+        if (remembered >= 0) clientProfiles.setCurrentIndex(remembered);
+        form.addRow(mtTr("Client save profile"), &clientProfiles);
+        QPushButton freshClient(mtTr("New game profile")), importClient(mtTr("Import OpenMW save"));
+        QHBoxLayout clientActions;
+        clientActions.addWidget(&freshClient); clientActions.addWidget(&importClient);
+        form.addRow(&clientActions);
+        auto addClientProfile = [&](const QString& source) {
+            try
+            {
+                const auto id = createClientProfile(root, source);
+                clientProfiles.addItem(mtTr("Isolated profile %1").arg(id.left(8)), id);
+                clientProfiles.setCurrentIndex(clientProfiles.count() - 1);
+                prefs.setValue("clientProfile", id);
+                QMessageBox::information(&dialog, mtTr("Client save profile"), source.isEmpty()
+                    ? mtTr("New empty profile created. Select New Game in the game menu.")
+                    : mtTr("Save copied. Select Load Game in the game menu. Use the same mods and load order."));
+            }
+            catch (const std::exception& e) { QMessageBox::warning(&dialog, mtTr("Client save profile"), QString::fromUtf8(e.what())); }
+        };
+        auto confirmIsolated = [&] {
+            return QMessageBox::question(&dialog, mtTr("Client save profile"),
+                mtTr("Create an isolated client profile? Old saves and recovery journals stay unchanged. "
+                    "This does not reset or settle the server world. Use a new server world for a fresh campaign; "
+                    "do not re-import a character to replay an unresolved transfer."))
+                == QMessageBox::Yes;
+        };
+        QObject::connect(&freshClient, &QPushButton::clicked, &dialog, [&] {
+            if (confirmIsolated()) addClientProfile({});
+        });
+        QObject::connect(&importClient, &QPushButton::clicked, &dialog, [&] {
+            const auto source = QFileDialog::getOpenFileName(&dialog, mtTr("Import OpenMW save"), {},
+                QStringLiteral("OpenMW saves (*.omwsave)"));
+            if (!source.isEmpty() && confirmIsolated()) addClientProfile(source);
+        });
         QLineEdit registry(prefs.value("registryAddress", "").toString());
         registry.setPlaceholderText(mtTr("Optional private registry IPv4"));
         QSpinBox registryPort;
@@ -701,7 +791,10 @@ namespace Launcher::Multiplayer
             QProcess client;
             client.setProgram(root.absoluteFilePath("openmw-mp.exe"));
             client.setWorkingDirectory(root.absolutePath());
-            client.setArguments(clientArguments(address.text(), port.value(), name.text(), root));
+            const auto profileId = clientProfiles.currentData().toString();
+            try { client.setArguments(clientArguments(address.text(), port.value(), name.text(), root, profileId)); }
+            catch (const std::exception& e) { status.setText(QString::fromUtf8(e.what())); return; }
+            prefs.setValue("clientProfile", profileId);
             auto env = QProcessEnvironment::systemEnvironment();
             env.insert("OSG_LIBRARY_PATH", root.absoluteFilePath("osgPlugins-3.6.5"));
             client.setProcessEnvironment(env);
@@ -786,6 +879,17 @@ namespace Launcher::Multiplayer
             if (readServerProfile(root,idA).port!=25575 || listServerProfiles(root).size()!=1) return 16;
             const auto args = clientArguments("26.1.2.3", 25565, "Guest", root);
             if (args.value(1) != "26.1.2.3" || args.value(3) != "25565" || args.value(5) != "Guest") return 4;
+            const auto freshId = createClientProfile(root);
+            const auto sourceSave = root.absoluteFilePath("source.omwsave");
+            createFile(sourceSave, "native save fixture");
+            const auto importedId = createClientProfile(root, sourceSave);
+            const auto freshPath = clientProfilePath(root, freshId);
+            const auto importedPath = clientProfilePath(root, importedId);
+            const auto isolatedArgs = clientArguments("26.1.2.3", 25565, "Guest", root, importedId);
+            if (freshPath == importedPath || !QDir(freshPath + "/saves").isEmpty()
+                || readFile(importedPath + "/saves/Imported/Original.omwsave") != readFile(sourceSave)
+                || isolatedArgs.value(isolatedArgs.size()-2) != "--user-data" || isolatedArgs.last() != importedPath)
+                return 27;
             if (mwmp::validServerAddress("0.0.0.0") || validName("bad#name") || !validHostname("Private server")
                 || validHostname(" ") || validHostname("bad\nname")) return 5;
             const auto modA=parseManifest("[[\"A.esm\",1],[\"B.esp\",4294967295]]");

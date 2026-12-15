@@ -303,6 +303,15 @@ void MWState::StateManager::saveGame(std::string_view description, const Slot* s
         Log(Debug::Info) << "Making a screenshot for saved game '" << description << "'";
         writeScreenshot(profile.mScreenshot);
 
+        // Never upgrade an original OpenMW save in place. Save As is also
+        // used for quicksave/autosave targets from a pre-multiplayer format.
+        if (slot)
+        {
+            ESM::ESMReader existing;
+            existing.open(slot->mPath);
+            if (existing.getFormatVersion() <= ESM::MaxOldMtNpcIdentityFormatVersion)
+                slot = nullptr;
+        }
         // Do not change the existing slot metadata before disk commit.
         if (!slot)
         {
@@ -433,7 +442,8 @@ void MWState::StateManager::quickSave(std::string name)
         for (auto& save : *currentCharacter)
         {
             // Visiting slots allows the quicksave finder to find the oldest quicksave
-            saveFinder.visitSave(&save);
+            if (save.mFormatVersion > ESM::MaxOldMtNpcIdentityFormatVersion)
+                saveFinder.visitSave(&save);
         }
     }
 
@@ -510,7 +520,17 @@ void MWState::StateManager::loadGame(const Character* character, const std::file
             if (current.size() != profile.mContentFiles.size()
                 || !std::equal(current.begin(), current.end(), profile.mContentFiles.begin(),
                     [](const auto& a, const auto& b) { return Misc::StringUtils::ciEqual(a, b); }))
-                throw std::runtime_error("[MT] Save content or load order differs from the active game. Load with matching content in singleplayer first.");
+            {
+                const auto mismatch = std::mismatch(current.begin(), current.end(),
+                    profile.mContentFiles.begin(), profile.mContentFiles.end(),
+                    [](const auto& a, const auto& b) { return Misc::StringUtils::ciEqual(a, b); });
+                const auto active = mismatch.first == current.end() ? std::string("<end>") : std::string(*mismatch.first);
+                const auto saved = mismatch.second == profile.mContentFiles.end() ? std::string("<end>") : std::string(*mismatch.second);
+                Log(Debug::Warning) << "MT_SAVE_CONTENT_MISMATCH slot " << (mismatch.first - current.begin() + 1)
+                    << ": active=" << active << ", saved=" << saved;
+                throw std::runtime_error("[MT] Save content or load order differs. Check openmw.log for the first mismatch. "
+                    "Use the same content profile as the original save.");
+            }
         }
     }
     catch (const std::exception& e)

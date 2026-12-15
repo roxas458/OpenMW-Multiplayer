@@ -25,6 +25,14 @@ namespace Launcher::Multiplayer
     {
         if (activeLanguage()!="ru") return QString::fromUtf8(source);
         static const QHash<QString,QString> dictionary{
+            {QString::fromUtf8("Existing OpenMW saves / recovery"),QString::fromUtf8("Существующие сохранения OpenMW / восстановление")},
+            {QString::fromUtf8("Isolated profile %1"),QString::fromUtf8("Отдельный профиль %1")},
+            {QString::fromUtf8("Client save profile"),QString::fromUtf8("Профиль сохранений")},
+            {QString::fromUtf8("New game profile"),QString::fromUtf8("Новый игровой профиль")},
+            {QString::fromUtf8("Import OpenMW save"),QString::fromUtf8("Импорт сохранения OpenMW")},
+            {QString::fromUtf8("New empty profile created. Select New Game in the game menu."),QString::fromUtf8("Создан пустой профиль. В меню игры выберите «Новая игра».")},
+            {QString::fromUtf8("Save copied. Select Load Game in the game menu. Use the same mods and load order."),QString::fromUtf8("Сохранение скопировано. В меню выберите «Загрузить». Используйте те же моды и порядок загрузки.")},
+            {QString::fromUtf8("Create an isolated client profile? Old saves and recovery journals stay unchanged. This does not reset or settle the server world. Use a new server world for a fresh campaign; do not re-import a character to replay an unresolved transfer."),QString::fromUtf8("Создать отдельный профиль? Старые сохранения и журналы останутся без изменений. Мир сервера не сбрасывается. Для нового прохождения создайте новый мир; не импортируйте персонажа повторно для незавершённых операций.")},
             {QString::fromUtf8("OpenMW Multiplayer - Multiplayer"),QString::fromUtf8("OpenMW Multiplayer — Кооператив")},
             {QString::fromUtf8("Use the selected OpenMW content profile. Connect only to a trusted private LAN or VPN."),QString::fromUtf8("Выберите профиль OpenMW. Подключайтесь только через доверенную локальную сеть или VPN.")},
             {QString::fromUtf8("Current OpenMW content profile: %1"),QString::fromUtf8("Текущий профиль OpenMW: %1")},

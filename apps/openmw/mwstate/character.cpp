@@ -50,6 +50,7 @@ void MWState::Character::addSlot(const std::filesystem::path& path, const std::s
 
     ESM::ESMReader reader;
     reader.open(slot.mPath);
+    slot.mFormatVersion = reader.getFormatVersion();
 
     if (reader.getRecName() != ESM::REC_SAVE)
         return; // invalid save file -> ignore
@@ -173,6 +174,7 @@ const MWState::Slot* MWState::Character::updateSlot(const Slot* slot, const ESM:
 
     Slot newSlot = *slot;
     newSlot.mProfile = profile;
+    newSlot.mFormatVersion = ESM::CurrentSaveGameFormatVersion;
     newSlot.mTimeStamp = std::filesystem::file_time_type::clock::now();
 
     mSlots.erase(mSlots.begin() + index);
