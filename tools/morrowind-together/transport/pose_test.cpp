@@ -3,6 +3,8 @@
 #include <components/openmw-mp/PlayerSnapshotTraffic.hpp>
 #include <components/openmw-mp/PersistentDynamicInventory.hpp>
 #include <components/openmw-mp/RemoteActorDirectory.hpp>
+#include <components/openmw-mp/NpcLifecycle.hpp>
+#include <components/openmw-mp/PersistentDynamicNpcs.hpp>
 #include <iostream>
 
 int main()
@@ -60,6 +62,37 @@ int main()
     RakNet::BitStream packet;
     if (!writeNpcBatch(packet, sender, batch) || !packet.Read(id) || id != ID_MT_NPC_SNAPSHOT
         || !packet.Read(sender) || !readNpcBatch(packet, remote) || remote.actors != batch.actors) return 3;
+    NpcState companion{-1, 23, "mod-companion"};
+    companion.statistics.present = true;
+    companion.statistics.dynamics[0] = {100.f, 0.f, 100.f};
+    companion.companion = true;
+    NpcState summon = companion;
+    summon.reference = 24; summon.baseId = "mod-summon"; summon.summoned = true;
+    NpcBatch followers{2, cell, {companion, summon}, true}, decodedFollowers;
+    RakNet::BitStream followerWire;
+    if (!validNpcBatch(followers) || !writeNpcBatch(followerWire, sender, followers)
+        || !followerWire.Read(id) || id != ID_MT_NPC_SNAPSHOT || !followerWire.Read(sender)
+        || !readNpcBatch(followerWire, decodedFollowers) || decodedFollowers.actors != followers.actors) return 15;
+    if (!durableGeneratedNpc(companion) || durableGeneratedNpc(summon)) return 16;
+    auto invalidSummon = summon;
+    invalidSummon.contentFile = 2;
+    if (validNpcState(invalidSummon)) return 17;
+    DynamicNpcRegistry registry;
+    if (!registry.observe(44, followers, time) || registry.records.size() != 1
+        || registry.bindingsFor(44, followers).ids.contains(summon.reference)
+        || !registry.bindingsFor(44, followers).ids.contains(companion.reference)) return 18;
+    const auto persistent = registry.records.begin()->second;
+    if (!validDynamicNpcRecord(persistent) || persistent.actors.front().companion
+        || persistent.actors.front().summoned) return 19;
+    auto previousSummon = companion;
+    previousSummon.summoned = true;
+    NpcBatch temporary{3, cell, {previousSummon, summon}, true};
+    if (!registry.observe(44, temporary, time + seconds(1))
+        || registry.records.begin()->second.complete || !registry.bindingsFor(44, temporary).ids.empty()) return 20;
+    if (removeGeneratedReplica(followers, summon.reference, summon.baseId, true)
+        || !removeGeneratedReplica(followers, summon.reference, summon.baseId, false)
+        || !removeGeneratedReplica({3, cell, {companion}, true}, summon.reference, summon.baseId, true)
+        || removeGeneratedReplica({3, cell, {companion}, false}, summon.reference, summon.baseId, true)) return 21;
     actor.motion = MotionGroup::SwimIdle;
     if (validNpcState(actor)) return 4;
     auto bad = player;

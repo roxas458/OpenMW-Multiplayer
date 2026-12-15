@@ -237,7 +237,22 @@ namespace mwmp
                     text += std::string(coopText("Shared world\nWorld revision: ", "Общий мир\nРевизия мира: ")) + std::to_string(session.sharedWorld().revision)
                         + coopText("\nTracked cells: ", "\nОтслеживаемые ячейки: ") + std::to_string(session.cellProgress().size())
                         + coopText("\nWeather and physical world are shared across the server.", "\nПогода и физическое состояние мира общие для сервера.");
-                    if (group.id && session.partyReady()) buttons.push_back(coopText("Waypoints", "Путевые точки"));
+                    if (group.id && session.partyReady())
+                    {
+                        unsigned companions = 0, summons = 0;
+                        for (const auto& [key, batch] : session.npcSnapshots())
+                        {
+                            if (!group.members.contains(key.first) || !session.isNpcSnapshotFresh(key)) continue;
+                            for (const auto& actor : batch.actors)
+                            {
+                                if (actor.summoned) ++summons;
+                                else if (actor.companion) ++companions;
+                            }
+                        }
+                        text += "\n" + std::string(coopText("Observed companion snapshots: ", "Наблюдаемые спутники: ")) + std::to_string(companions);
+                        text += "\n" + std::string(coopText("Temporary summoned creatures: ", "Временные призванные существа: ")) + std::to_string(summons);
+                        buttons.push_back(coopText("Waypoints", "Путевые точки"));
+                    }
                     break;
                 case Page::Waypoints:
                 {

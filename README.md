@@ -8,16 +8,16 @@ Independent open-source multiplayer project based on OpenMW 0.51.0 and TES3MP, p
 
 [![Windows validation](https://github.com/roxas458/OpenMW-Multiplayer/actions/workflows/mt-windows-server.yml/badge.svg?branch=main)](https://github.com/roxas458/OpenMW-Multiplayer/actions/workflows/mt-windows-server.yml)
 ![Development status](https://img.shields.io/badge/status-release%20candidate-orange)
-![Protocol](https://img.shields.io/badge/protocol-76-blue)
+![Protocol](https://img.shields.io/badge/protocol-77-blue)
 ![License](https://img.shields.io/badge/license-GPL--3.0-blue)
 
 ## Development status
 
 | Component | Current state |
 | --- | --- |
-| Development candidate | 1.0.0 RC4.23.0 cooperative journal and dialogue observations (source candidate; validation pending) |
+| Development candidate | 1.0.0 RC4.24.0 cooperative NPC and companion snapshots (source candidate; validation pending) |
 | Engine | OpenMW 0.51.0 |
-| Network protocol | 76 (matching RC4.23.0 client/server recommended) |
+| Network protocol | 77 (matching RC4.24.0 client/server required) |
 | World archive | MTW v24 (reads v23 and older supported archives; back up before upgrade) |
 | Windows x64 | Last verified: [RC4.11.2 validation](https://github.com/roxas458/OpenMW-Multiplayer/actions/runs/49473670840) |
 | Public stable release | Not yet published |
@@ -53,6 +53,7 @@ During connected gameplay, press F6 (if not bound) for the native MyGUI window w
 - [Mod compatibility](docs/morrowind-together/RC4.6.3-MOD-COMPATIBILITY.md)
 - [Lua multiplayer API](docs/morrowind-together/RC4.6.4-LUA-SYNC.md)
 - [Modded world validation](docs/morrowind-together/RC4.6.5-MODDED-WORLD.md)
+- [RC4.24.0 cooperative NPC and companion snapshots](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.24.0.md)
 - [RC4.23.0 cooperative journal and dialogue observations](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.23.0.md)
 - [RC4.22.0 manual map notes and journal notifications](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.22.0.md)
 - [RC4.21.0 shared party waypoints](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.21.0.md)

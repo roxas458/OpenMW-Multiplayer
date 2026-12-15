@@ -1,4 +1,4 @@
-name: OpenMW Multiplayer - 1.0.0-rc4.23.0 Windows multiplayer validation
+name: OpenMW Multiplayer - 1.0.0-rc4.24.0 Windows multiplayer validation
 on:
   workflow_dispatch:
   push:
@@ -335,8 +335,8 @@ jobs:
       if: success()
       uses: actions/upload-artifact@v4
       with:
-        name: OMWMP-1.0.0-rc4.23.0-Windows-x64
-        path: release-output/OMWMP-1.0.0-rc4.23.0-Windows-x64/
+        name: OMWMP-1.0.0-rc4.24.0-Windows-x64
+        path: release-output/OMWMP-1.0.0-rc4.24.0-Windows-x64/
         if-no-files-found: error
         include-hidden-files: true
 

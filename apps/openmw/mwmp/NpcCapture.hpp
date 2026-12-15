@@ -38,7 +38,8 @@ namespace mwmp
         std::set<ESM::RefNum> summoned;
         const auto collectSummons = [&](const MWWorld::Ptr& caster) {
             if (caster.isEmpty() || !caster.getClass().isActor() || caster.getRefData().getMtRemotePlayer()
-                || caster.getRefData().isMtObjectReplica()) return;
+                || caster.getRefData().isMtObjectReplica() || caster.getRefData().isDeletedByContentFile()
+                || !caster.getRefData().isEnabled() || caster.getCellRef().getCount() <= 0) return;
             for (const auto& [effect, ref] : caster.getClass().getCreatureStats(caster).getSummonedCreatureMap())
                 if (ref.isSet() && !ref.hasContentFile()) summoned.insert(ref);
         };
