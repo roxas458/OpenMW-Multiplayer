@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <components/openmw-mp/PartyHudModel.hpp>
+#include <components/openmw-mp/PartyJournalView.hpp>
 #include <vector>
 
 namespace mwmp
@@ -16,7 +17,7 @@ namespace mwmp
     // Native MyGUI window backed by session-scoped, server-validated actions.
     class NativeCoopMenu
     {
-        enum class Page { Closed, Home, Players, Quests, World, Settings, Invite, Transfer, Kick, HudSettings, HudAppearance, Waypoints, WaypointSettings };
+        enum class Page { Closed, Home, Players, Quests, World, Settings, Invite, Transfer, Kick, HudSettings, HudAppearance, Waypoints, WaypointSettings, JournalMembers, DialogueMembers, QuestDetail };
         Page mPage = Page::Closed;
         std::uint64_t mSession = 0, mGame = 0, mParty = 0;
         RemotePlayerId mTarget = 0, mLeader = 0, mInvitation = 0;
@@ -26,7 +27,9 @@ namespace mwmp
         std::map<RemotePlayerId, DialogueValues> mObservedDialogues;
         bool mDialogueNoticeInitialized = false;
         std::chrono::steady_clock::time_point mNextDialogueNotice{};
-        std::size_t mInviteIndex = 0, mWaypointIndex = 0;
+        std::size_t mInviteIndex = 0, mWaypointIndex = 0, mJournalIndex = 0, mQuestIndex = 0;
+        std::string mSelectedQuest;
+        std::uint64_t mQuestViewRevision = 0;
         std::uint64_t mWaypointTarget = 0;
         std::uint32_t mWaypointRevision = 0;
         std::uint64_t mNoticeParty = 0;
@@ -135,6 +138,12 @@ namespace mwmp
                     }
                     break;
                 case Page::Quests:
+                    if (group.id && session.partyReady())
+                    {
+                        buttons.push_back(coopText("Member journals", "Журналы игроков"));
+                        buttons.push_back(coopText("Conversations", "Диалоги"));
+                        if (!group.quests.entries.empty()) buttons.push_back(coopText("Quest details", "Подробнее"));
+                    }
                     text += coopText("Party quests", "Квесты отряда");
                     if (!group.id) text += coopText("\nJoin a party to synchronize journal entries.", "\nВступите в отряд для синхронизации журнала.");
                     {
@@ -147,6 +156,83 @@ namespace mwmp
                       }
                     }
                     break;
+                case Page::JournalMembers:
+                case Page::DialogueMembers:
+                {
+                    const bool dialogueView = page == Page::DialogueMembers;
+                    text += dialogueView ? coopText("Party conversations (observations only)", "Диалоги отряда (наблюдение)")
+                        : coopText("Party journals and known topics", "Журналы отряда и известные темы");
+                    std::vector<RemotePlayerId> peers;
+                    for (auto id : group.members) if (!session.isLocalPlayer(id)) peers.push_back(id);
+                    if (peers.empty()) { text += coopText("\nNo online members.", "\nНет участников в сети."); break; }
+                    mJournalIndex %= peers.size(); const auto id = peers[mJournalIndex];
+                    text += "\n" + name(session, id) + " (" + std::to_string(mJournalIndex + 1) + "/" + std::to_string(peers.size()) + ")";
+                    buttons.push_back(coopText("Next member", "Следующий"));
+                    if (!session.partyReady() || !session.isRemotePlayerFresh(id))
+                    { text += coopText("\nWaiting for fresh data.", "\nОжидание свежих данных."); break; }
+                    if (dialogueView)
+                    {
+                        const auto found = session.remoteDialogues().find(id);
+                        if (!session.isDialogueFresh(id) || found == session.remoteDialogues().end() || !found->second.values.active)
+                        { text += coopText("\nNo confirmed active conversation.", "\nНет подтверждённого разговора."); break; }
+                        const auto& d = found->second.values;
+                        text += "\n" + std::string(coopText("NPC: ", "NPC: ")) + d.baseId;
+                        text += "\n" + cellLabel(d.cell);
+                        if (!d.topicId.empty()) text += "\n" + std::string(coopText("Topic: ", "Тема: ")) + d.topicId;
+                        if (d.choices.awaiting)
+                        {
+                            text += coopText("\nWaiting for player's answer", "\nОжидается ответ игрока");
+                            text += " (" + std::to_string(d.choices.offered.size()) + ")";
+                            if (!d.choices.complete) text += coopText(" [partial]", " [частично]");
+                        }
+                        if (d.choices.selection) text += "\n" + std::string(coopText("Last choice ID: ", "ID последнего ответа: ")) + std::to_string(d.choices.selected);
+                        text += coopText("\nOnly the speaking player controls the conversation.", "\nРазговором управляет только собеседник NPC.");
+                    }
+                    else
+                    {
+                        const auto found = session.remoteJournals().find(id);
+                        if (!session.isJournalFresh(id) || found == session.remoteJournals().end())
+                        { text += coopText("\nJournal unavailable.", "\nЖурнал недоступен."); break; }
+                        const auto& remote = found->second.values;
+                        const auto& local = session.acknowledgedJournal();
+                        if (!remote.complete || !remote.historyComplete) text += coopText("\nPartial journal snapshot.", "\nНеполный снимок журнала.");
+                        for (const auto& [quest, progress] : remote.quests)
+                            text += "\n" + quest + " : " + std::to_string(progress.index)
+                                + (progress.finished ? coopText(" (finished)", " (завершено)") : "");
+                        text += coopText("\nKnown topics (read only):", "\nИзвестные темы (только просмотр):");
+                        const auto additional = local.revision && local.values.complete
+                            ? additionalPartyTopics(local.values, remote) : std::set<std::string>{};
+                        for (const auto& topic : remote.topics)
+                            text += "\n" + topic + (additional.contains(topic) ? coopText(" [not in your journal]", " [нет в вашем журнале]") : "");
+                    }
+                    break;
+                }
+                case Page::QuestDetail:
+                {
+                    mSelectedQuest.clear(); mQuestViewRevision = group.quests.revision;
+                    text += coopText("Shared quest detail", "Сведения о задании");
+                    if (!group.id || !session.partyReady() || group.quests.entries.empty()) break;
+                    mQuestIndex %= group.quests.entries.size();
+                    auto it = group.quests.entries.begin(); std::advance(it, mQuestIndex);
+                    mSelectedQuest = it->first; const auto& entry = it->second;
+                    text += "\n" + mSelectedQuest + " : " + std::to_string(entry.stage.index);
+                    const auto remote = session.remoteJournals().find(entry.owner);
+                    if (entry.status == QuestAuthorityStatus::Active && session.isJournalFresh(entry.owner)
+                        && remote != session.remoteJournals().end() && session.acknowledgedJournal().revision)
+                    {
+                        const auto relation = comparePartyJournal(session.acknowledgedJournal().values, remote->second.values, mSelectedQuest);
+                        const std::array<const char*, 6> labels{coopText("Unknown","Неизвестно"),coopText("Not started","Не начато"),
+                            coopText("Behind","Отстаёт"),coopText("Matched","Совпадает"),coopText("Ahead","Впереди"),coopText("Divergent","Разные ветки")};
+                        text += "\n" + std::string(labels[static_cast<unsigned>(relation)]);
+                    }
+                    if (entry.status != QuestAuthorityStatus::Active || entry.rewardObserved)
+                        text += coopText("\nAutomatic follow blocked.", "\nАвтосинхронизация заблокирована.");
+                    buttons.push_back(coopText("Next quest", "Далее"));
+                    buttons.push_back(follow.following(session, mSelectedQuest, entry.finished)
+                        ? coopText("Exclude quest", "Исключить задание") : coopText("Follow progress", "Следить за прогрессом"));
+                    text += coopText("\nNo rewards, topic grants or quest map markers.", "\nБез выдачи наград, открытия тем и квестовых меток.");
+                    break;
+                }
                 case Page::World:
                     text += std::string(coopText("Shared world\nWorld revision: ", "Общий мир\nРевизия мира: ")) + std::to_string(session.sharedWorld().revision)
                         + coopText("\nTracked cells: ", "\nОтслеживаемые ячейки: ") + std::to_string(session.cellProgress().size())
@@ -229,7 +315,7 @@ namespace mwmp
             }
             const std::array<std::string, 5> tabs{coopText("Overview", "Обзор"), coopText("Players", "Игроки"),
                 coopText("Quests", "Квесты"), coopText("World", "Мир"), coopText("Settings", "Настройки")};
-            const int selected = (page == Page::Waypoints || page == Page::WaypointSettings) ? 3 : (page == Page::HudSettings || page == Page::HudAppearance) ? 4 : page >= Page::Home && page <= Page::Settings ? static_cast<int>(page) - 1 : 1;
+            const int selected = (page == Page::JournalMembers || page == Page::DialogueMembers || page == Page::QuestDetail) ? 2 : (page == Page::Waypoints || page == Page::WaypointSettings) ? 3 : (page == Page::HudSettings || page == Page::HudAppearance) ? 4 : page >= Page::Home && page <= Page::Settings ? static_cast<int>(page) - 1 : 1;
             if (ui.showCoopPanel(text, buttons, tabs, selected, refresh))
             {
                 mPage = page; mSession = session.sessionGeneration(); mGame = game; mParty = group.id;
@@ -378,7 +464,30 @@ namespace mwmp
                 else if (page != Page::Closed)
                 {
                     const auto& group = session->party();
-                    if (page == Page::World && choice == 1 && group.id && session->partyReady())
+                    if (page == Page::Quests && choice >= 1 && choice <= 3 && group.id && session->partyReady())
+                    {
+                        mJournalIndex = 0; mQuestIndex = 0;
+                        open(choice == 1 ? Page::JournalMembers : choice == 2 ? Page::DialogueMembers : Page::QuestDetail, *session, ui, follow, game);
+                    }
+                    else if (page == Page::JournalMembers || page == Page::DialogueMembers)
+                    {
+                        if (choice == 0) open(Page::Quests, *session, ui, follow, game);
+                        else if (choice == 1) { ++mJournalIndex; open(page, *session, ui, follow, game); }
+                    }
+                    else if (page == Page::QuestDetail)
+                    {
+                        if (choice == 0) open(Page::Quests, *session, ui, follow, game);
+                        else if (choice == 1) { ++mQuestIndex; open(page, *session, ui, follow, game); }
+                        else if (choice == 2 && session->partyReady() && group.quests.revision == mQuestViewRevision
+                            && group.quests.entries.contains(mSelectedQuest))
+                        {
+                            if (follow.following(*session, mSelectedQuest, group.quests.entries.at(mSelectedQuest).finished))
+                                follow.exclude(*session, mSelectedQuest);
+                            else follow.allowProgress(*session, mSelectedQuest);
+                            open(page, *session, ui, follow, game);
+                        }
+                    }
+                    else if (page == Page::World && choice == 1 && group.id && session->partyReady())
                     { mWaypointIndex = 0; open(Page::Waypoints, *session, ui, follow, game); }
                     else if (page == Page::Waypoints)
                     {
@@ -456,7 +565,8 @@ namespace mwmp
                 }
             }
             else if (request) open(Page::Home, *session, ui, follow, game);
-            else if (ui.isCoopPanelVisible() && mPage >= Page::Home && mPage <= Page::Settings)
+            else if (ui.isCoopPanelVisible() && ((mPage >= Page::Home && mPage <= Page::Settings)
+                || mPage == Page::JournalMembers || mPage == Page::DialogueMembers))
             {
                 const auto now = std::chrono::steady_clock::now();
                 if (now - mRefresh >= std::chrono::milliseconds(500))

@@ -6,6 +6,7 @@
 #include <fstream>
 #include <filesystem>
 #include <components/openmw-mp/QuestFollowPolicy.hpp>
+#include <components/openmw-mp/PartyJournalView.hpp>
 
 namespace mwmp
 {
@@ -20,7 +21,7 @@ namespace mwmp
         QuestFollowMode mMode = QuestFollowMode::Off;
         std::uint64_t mCharacter = 0;
         std::uint64_t mSession = 0, mParty = 0;
-        bool mPreferProgress = true;
+        bool mPreferProgress = false;
         std::filesystem::path mPreference;
 
     public:
@@ -44,7 +45,7 @@ namespace mwmp
         {
             mPreference = path;
             std::ifstream in(path);
-            int value = 1;
+            int value = 0;
             if (in >> value && (value == 0 || value == 1)) mPreferProgress = value == 1;
         }
         bool setPreferredMode(const ClientSession& session, QuestFollowMode mode)
@@ -87,6 +88,16 @@ namespace mwmp
             else mFinishIds.erase(id);
         }
         void clearFinish() { mFinishIds.clear(); }
+        bool following(const ClientSession& session, const std::string& id, bool finished)
+        {
+            ids(session);
+            return !mExcludedIds.contains(id) && (mIds.contains(id) || automaticQuestSelected(mMode, finished));
+        }
+        void allowProgress(const ClientSession& session, const std::string& id)
+        {
+            ids(session);
+            mExcludedIds.erase(id); mIds.insert(id);
+        }
 
         // At most one native mutation per journal tick. The next one must
         // wait for the local journal to round-trip through the server.
@@ -97,6 +108,8 @@ namespace mwmp
             if (!session.partyReady() || !session.party().id || (mIds.empty() && mMode == QuestFollowMode::Off) || !session.worldReplayReady() || session.pendingTransfer()
                 || !session.acknowledgedJournal().revision
                 || session.acknowledgedJournal().values != local) return std::nullopt;
+            if (session.acknowledgedDialogue().values.active || partyDialogueBlocksFollow(session.party(), session.localPlayerId(),
+                    session.remoteDialogues(), [&](auto id) { return session.isDialogueFresh(id); })) return std::nullopt;
             auto candidates = mIds;
             for (const auto& [id, entry] : session.party().quests.entries)
                 if (automaticQuestSelected(mMode, entry.finished) && !mExcludedIds.contains(id)) candidates.insert(id);

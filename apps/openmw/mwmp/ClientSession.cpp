@@ -1420,7 +1420,16 @@ bool mwmp::ClientSession::requestWaypoint(PartyAction action, std::uint64_t targ
 bool mwmp::ClientSession::authorizesPartyQuestStage(RemotePlayerId owner, const PlayerJournal& journal, const JournalRecord& next, bool finished) const
 {
     if (!partyReady() || !partyAllows(mImpl->party, localPlayerId(), owner)
-        || !worldReplayReady() || mImpl->publishedCell.kind == CellKind::Unavailable || !isJournalFresh(owner)) return false;
+        || !worldReplayReady() || mImpl->publishedCell.kind == CellKind::Unavailable || !isJournalFresh(owner)
+        || !isRemotePlayerFresh(owner)) return false;
+    const auto dialogue = mImpl->sentDialogue.values;
+    if (dialogue.active || mImpl->acknowledgedDialogue.values.active) return false;
+    for (auto id : mImpl->party.members)
+        if (!isLocalPlayer(id) && isDialogueFresh(id))
+        {
+            const auto observed = remoteDialogues().find(id);
+            if (observed != remoteDialogues().end() && observed->second.values.active) return false;
+        }
     const auto current = mImpl->journals.find(owner);
     const auto found = mImpl->party.quests.entries.find(next.quest);
     return current != mImpl->journals.end() && current->second.revision == journal.revision

@@ -128,7 +128,7 @@ namespace mwmp
             *this = std::move(restored);
             return true;
         }
-        bool refresh(const std::map<RemotePlayerId, const PlayerJournal*>& journals)
+        bool refresh(const std::map<RemotePlayerId, const PlayerJournal*>& journals, bool conservativeParty = false)
         {
             storageChanged = false;
             using Reports = std::map<RemotePlayerId, AuthorityPath>;
@@ -226,7 +226,7 @@ namespace mwmp
                     }
                     // If the current owner reports an incomplete ledger, do not
                     // authorize replay on a replacement owner after disconnect.
-                    if (reporter == track.owner && path.history == track.committed.history
+                    if ((reporter == track.owner || conservativeParty) && path.history == track.committed.history
                         && path.finished == track.committed.finished && !journal.values.rewardHistoryComplete
                         && track.evidenceConsistent)
                     {

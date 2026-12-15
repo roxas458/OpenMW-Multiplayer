@@ -588,7 +588,7 @@ void Networking::refreshCoopParties()
                 && journalFresh(entry->second.received, now);
             reports.emplace(stable, available ? &entry->second.value : nullptr);
         }
-        if (group.quests.refresh(reports))
+        if (group.quests.refresh(reports, true))
         {
             coopParties.checkpoint(id);
             for (const auto& [guid, participant] : previewPlayers)
