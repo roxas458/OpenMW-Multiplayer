@@ -1048,7 +1048,8 @@ void Networking::processNpcSnapshot(RakNet::Packet* packet)
         std::uint8_t subtype{};
         if (!input.Read(subtype) || subtype == dynamicNpcRecoverySubtype
             || subtype == dynamicNpcBindingSubtype || subtype == dynamicNpcAdoptionGrantSubtype
-            || subtype == dynamicNpcInventoryOfferSubtype || subtype == dynamicNpcAiRecoverySubtype) return;
+            || subtype == dynamicNpcInventoryOfferSubtype || subtype == dynamicNpcAiRecoverySubtype
+            || subtype == dynamicNpcExchangeQuoteResultSubtype) return;
         if (subtype == dynamicNpcSavedRosterSubtype)
         {
             if (!readDynamicNpcSavedRoster(input, packet->guid, value, savedHints)) return;
@@ -1058,6 +1059,8 @@ void Networking::processNpcSnapshot(RakNet::Packet* packet)
         {
             if (subtype == dynamicNpcInventorySubtype)
                 processDynamicInventory(packet, input);
+            else if (subtype == dynamicNpcExchangeQuoteRequestSubtype)
+                processDynamicExchangeQuote(packet, input);
             else if (subtype == dynamicNpcAiObservationSubtype)
                 processDynamicAi(packet, input);
             else if (subtype == dynamicNpcAdoptionRequestSubtype)
@@ -1290,6 +1293,45 @@ void Networking::processDynamicInventory(RakNet::Packet* packet, RakNet::BitStre
     // dirty flag remains set for a later retry; no native success is asserted.
     if (committed && !flushWorldStorage())
         LOG_MESSAGE_SIMPLE(TimedLog::LOG_WARN, "MT_DYNAMIC_NPC_RECEIPT_SAVE_PENDING");
+}
+
+void Networking::processDynamicExchangeQuote(RakNet::Packet* packet, RakNet::BitStream& input)
+{
+    const auto now = std::chrono::steady_clock::now();
+    if (packet->length > maxDynamicExchangeQuoteBytes || !authorityParticipant(packet->guid, now)) return;
+    DynamicExchangeQuote q;
+    if (!readDynamicExchangeQuote(input, q, false)) return;
+    expireNpcAuthority(now);
+    const auto& e = q.exchange;
+    const auto* actor = resolveDynamicActorAuthority(packet->guid, q.visit, e.id,
+        q.nativeRef, e.expectedNpc.cell, e.expectedNpc.base, now);
+    const auto saved = dynamicNpcInventories.find(e.id);
+    const auto confirmed = dynamicInventoryConfirmed.find(e.id);
+    const auto inventory = previewInventories.find(packet->guid);
+    const auto participant = previewPlayers.find(packet->guid);
+    const auto stats = previewStatistics.find(packet->guid);
+    if (actor && saved != dynamicNpcInventories.end() && confirmed != dynamicInventoryConfirmed.end()
+        && confirmed->second == std::make_pair(packet->guid.g, q.nativeRef)
+        && !dynamicInventoryPending.contains(e.id)
+        && participant != previewPlayers.end() && inventory != previewInventories.end()
+        && stats != previewStatistics.end() && !stats->second.value.values.dead
+        && now >= inventory->second.received && now - inventory->second.received < std::chrono::seconds(12))
+    {
+        auto durable = saved->second;
+        durable.cell = actor->cell;
+        float squared = 0.f;
+        for (unsigned j = 0; j < 3; ++j)
+        {
+            const float delta = participant->second.value.position[j] - actor->actors.front().position[j];
+            squared += delta * delta;
+        }
+        q.feasible = std::isfinite(squared) && squared <= 512.f * 512.f
+            && planDynamicInventoryExchange(e, durable, inventory->second.value).has_value();
+    }
+    // No mutation of inventories, revision counters or transfer receipts.
+    RakNet::BitStream out;
+    if (writeDynamicExchangeQuote(out, peer->GetMyGUID(), q, true))
+        peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, packet->guid, false);
 }
 
 void Networking::publishCorpseInventory(const NpcInventoryEvidence& evidence)
