@@ -13,9 +13,6 @@
 
 #include "actions.hpp"
 #include "bindingsmanager.hpp"
-#ifdef MT_CLIENT_INTEGRATION
-#include "../mwmp/CoopMenuInput.hpp"
-#endif
 
 namespace MWInput
 {
@@ -34,19 +31,6 @@ namespace MWInput
 
     void KeyboardManager::keyPressed(const SDL_KeyboardEvent& arg)
     {
-#ifdef MT_CLIENT_INTEGRATION
-        if (mwmp::coopMenuAvailable && !arg.repeat && arg.keysym.scancode == SDL_SCANCODE_F6
-            && !(arg.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_SHIFT | KMOD_GUI))
-            && !mBindingsManager->isDetectingBindingState() && !mBindingsManager->isKeyBound(SDL_SCANCODE_F6)
-            && !MWBase::Environment::get().getInputManager()->controlsDisabled()
-            && !MWBase::Environment::get().getWindowManager()->isGuiMode()
-            && !MWBase::Environment::get().getWindowManager()->isConsoleMode()
-            && !MWBase::Environment::get().getWindowManager()->isInteractiveMessageBoxActive())
-        {
-            mwmp::coopMenuRequested = true;
-            return;
-        }
-#endif
         // HACK: to make default keybinding for the console work without printing an extra "^" upon closing
         // This assumes that SDL_TextInput events always come *after* the key event
         // (which is somewhat reasonable, and hopefully true for all SDL platforms)

@@ -1,5 +1,6 @@
 #include <components/openmw-mp/QuestStageSync.hpp>
 #include <components/openmw-mp/CoopParty.hpp>
+#include <components/openmw-mp/WorldStorage.hpp>
 #include <components/openmw-mp/QuestFollowPolicy.hpp>
 #include <components/openmw-mp/GlobalSync.hpp>
 #include <components/openmw-mp/QuestRewardSync.hpp>
@@ -184,6 +185,16 @@ int main()
     CoopPartyRegistry restarted;
     check(restarted.restoreArchives(split.archives));
     check(!restarted.state(11).id && restarted.archives == split.archives);
+    PersistentWorld disk;
+    disk.partyArchives = split.archives;
+    WorldStorageBytes bytes;
+    check(encodePersistentWorld(disk, "party-test", bytes));
+    PersistentWorld loaded;
+    check(decodePersistentWorld(bytes, "party-test", loaded) == WorldStorageStatus::Valid);
+    check(loaded.partyArchives == disk.partyArchives);
+    check(decodePersistentWorld(bytes, "another-world", loaded) == WorldStorageStatus::WrongIdentity);
+    bytes.back() ^= 1;
+    check(decodePersistentWorld(bytes, "party-test", loaded) == WorldStorageStatus::Invalid);
     check(restarted.apply(11, PartyAction::Create) && restarted.state(11).id == 3);
     CoopPartyRegistry handoff;
     check(handoff.apply(21, PartyAction::Create) && handoff.apply(21, PartyAction::Invite, 22));

@@ -23,6 +23,9 @@
 
 #include "actions.hpp"
 #include "bindingsmanager.hpp"
+#ifdef MT_CLIENT_INTEGRATION
+#include "../mwmp/CoopMenuInput.hpp"
+#endif
 
 namespace MWInput
 {
@@ -57,6 +60,17 @@ namespace MWInput
 
     void ActionManager::executeAction(int action)
     {
+        if (action == A_CoopMenu)
+        {
+#ifdef MT_CLIENT_INTEGRATION
+            const auto& env = MWBase::Environment::get();
+            const auto ui = env.getWindowManager();
+            if (mwmp::coopMenuAvailable && !env.getInputManager()->controlsDisabled()
+                && !ui->isGuiMode() && !ui->isConsoleMode() && !ui->isInteractiveMessageBoxActive())
+                mwmp::coopMenuRequested = true;
+#endif
+            return;
+        }
         MWBase::Environment::get().getLuaManager()->inputEvent({ MWBase::LuaManager::InputEvent::Action, action });
         const auto inputManager = MWBase::Environment::get().getInputManager();
         const auto windowManager = MWBase::Environment::get().getWindowManager();

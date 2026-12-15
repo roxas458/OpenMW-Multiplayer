@@ -67,6 +67,7 @@ namespace MWInput
         A_ZoomOut = 49,
 
         A_TogglePostProcessorHUD = 50,
+        A_CoopMenu = 51, // Appended: preserve every existing input_v3.xml action ID.
 
         A_Last // Marker for the last item
     };

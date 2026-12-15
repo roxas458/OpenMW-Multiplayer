@@ -1,5 +1,6 @@
 #pragma once
 #include "CoopMenuInput.hpp"
+#include "CoopLocale.hpp"
 #include "NativeQuestFollow.hpp"
 #include "../mwgui/windowmanagerimp.hpp"
 #include <algorithm>
@@ -10,94 +11,98 @@ namespace mwmp
     // Native modal pages, not an independent MyGUI tab layout yet.
     class NativeCoopMenu
     {
-        enum class Page { Closed, Home, Players, Quests, World, Settings, Invite };
+        enum class Page { Closed, Home, Players, Quests, World, Settings, Invite, Transfer };
         Page mPage = Page::Closed;
         std::uint64_t mSession = 0, mGame = 0, mParty = 0;
-        RemotePlayerId mTarget = 0;
+        RemotePlayerId mTarget = 0, mLeader = 0, mInvitation = 0;
+        RemotePlayerId mNotifiedInvitation = 0;
+        std::uint64_t mNotificationSession = 0;
         std::size_t mInviteIndex = 0;
         std::string name(const ClientSession& session, RemotePlayerId id) const
         {
             const auto person = session.roster().find(id);
-            return person == session.roster().end() ? std::string("Player") : person->second.name;
+            return person == session.roster().end() ? std::string(coopText("Player", "Игрок")) : person->second.name;
         }
         void open(Page page, ClientSession& session, MWGui::WindowManager& ui, NativeQuestFollow& follow, std::uint64_t game)
         {
             if (ui.isGuiMode() || ui.isConsoleMode() || ui.isInteractiveMessageBoxActive()) return;
             const auto& group = session.party();
             std::string text = "OpenMW Multiplayer\n";
-            std::vector<std::string> buttons{"Back"};
+            std::vector<std::string> buttons{coopText("Back", "Назад")};
             mTarget = 0;
             switch (page)
             {
                 case Page::Home:
-                    text += "Cooperative menu\n" + std::string(group.id ? "In a party" : "Playing solo");
-                    text += "\nServer ping: " + (session.serverPing() < 0 ? std::string("unknown") : std::to_string(session.serverPing()) + " ms");
-                    buttons = {"Close", "Players", "Quests", "World", "Settings"};
+                    text += std::string(coopText("Cooperative menu\n", "Меню кооператива\n")) + std::string(group.id ? coopText("In a party", "В отряде") : coopText("Playing solo", "Одиночное прохождение"));
+                    text += std::string(coopText("\nServer ping: ", "\nПинг сервера: ")) + (session.serverPing() < 0 ? std::string(coopText("unknown", "неизвестно")) : std::to_string(session.serverPing()) + coopText(" ms", " мс"));
+                    buttons = {coopText("Close", "Закрыть"), coopText("Players", "Игроки"), coopText("Quests", "Квесты"), coopText("World", "Мир"), coopText("Settings", "Настройки")};
                     break;
                 case Page::Players:
-                    text += "Players / Party\n";
+                    text += coopText("Players / Party\n", "Игроки / Отряд\n");
                     { unsigned count = 0;
                       for (const auto& [id, player] : session.roster())
                       {
-                          if (count++ == 8) { text += "\nMore players connected."; break; }
-                          text += "\n" + player.name + (session.isLocalPlayer(id) ? " (you)" : "")
-                              + (group.members.contains(id) ? " [party]" : "") + (group.leader == id ? " [leader]" : "");
+                          if (count++ == 8) { text += coopText("\nMore players connected.", "\nЕсть другие игроки."); break; }
+                          text += "\n" + player.name + (session.isLocalPlayer(id) ? coopText(" (you)", " (вы)") : "")
+                              + (group.members.contains(id) ? coopText(" [party]", " [отряд]") : "") + (group.leader == id ? coopText(" [leader]", " [лидер]") : "");
                       }
                     }
-                    if (!session.partyReady()) text += "\nWaiting for server confirmation.";
+                    if (!session.partyReady()) text += coopText("\nWaiting for server confirmation.", "\nОжидание подтверждения сервера.");
                     else if (!group.id)
                     {
                         if (group.invitation)
                         {
                             mTarget = group.invitation;
-                            text += "\nInvitation from " + name(session, mTarget);
-                            buttons = {"Back", "Accept", "Decline"};
+                            text += coopText("\nInvitation from ", "\nПриглашение от ") + name(session, mTarget);
+                            buttons = {coopText("Back", "Назад"), coopText("Accept", "Принять"), coopText("Decline", "Отклонить")};
                         }
-                        else buttons = {"Back", "Create party"};
+                        else buttons = {coopText("Back", "Назад"), coopText("Create party", "Создать отряд")};
                     }
-                    else if (session.isLocalPlayer(group.leader)) buttons = {"Back", "Invite player", "Disband"};
-                    else buttons = {"Back", "Leave party"};
+                    else if (session.isLocalPlayer(group.leader)) buttons = {coopText("Back", "Назад"), coopText("Invite player", "Пригласить"), coopText("Disband", "Распустить"), coopText("Transfer leadership", "Передать лидерство")};
+                    else buttons = {coopText("Back", "Назад"), coopText("Leave party", "Покинуть отряд")};
                     break;
                 case Page::Invite:
-                    { std::vector<RemotePlayerId> eligible;
+                case Page::Transfer:
+                    { const bool transfer = page == Page::Transfer;
+                      std::vector<RemotePlayerId> eligible;
                       for (const auto& [id, player] : session.roster())
-                          if (!session.isLocalPlayer(id) && !group.members.contains(id) && session.isRemotePlayerFresh(id)) eligible.push_back(id);
-                      text += "Invite a player";
+                          if (!session.isLocalPlayer(id) && (group.members.contains(id) == transfer) && session.isRemotePlayerFresh(id)) eligible.push_back(id);
+                      text += transfer ? coopText("Select new leader", "Выберите нового лидера") : coopText("Invite a player", "Пригласить игрока");
                       if (!eligible.empty() && session.isLocalPlayer(group.leader))
                       {
                           mInviteIndex %= eligible.size();
                           mTarget = eligible[mInviteIndex];
                           text += "\n" + name(session, mTarget) + " (" + std::to_string(mInviteIndex + 1) + "/" + std::to_string(eligible.size()) + ")";
-                          buttons = {"Back", "Invite", "Next"};
+                          buttons = {coopText("Back", "Назад"), transfer ? coopText("Transfer", "Передать") : coopText("Invite", "Пригласить"), coopText("Next", "Далее")};
                       }
-                      else text += "\nNo available players.";
+                      else text += coopText("\nNo available players.", "\nНет доступных игроков.");
                     }
                     break;
                 case Page::Quests:
-                    text += "Party quests";
-                    if (!group.id) text += "\nJoin a party to synchronize journal entries.";
+                    text += coopText("Party quests", "Квесты отряда");
+                    if (!group.id) text += coopText("\nJoin a party to synchronize journal entries.", "\nВступите в отряд для синхронизации журнала.");
                     { unsigned count = 0;
                       for (const auto& [id, entry] : group.quests.entries)
                       {
-                          if (count++ == 8) { text += "\nMore entries in the party journal."; break; }
+                          if (count++ == 8) { text += coopText("\nMore entries in the party journal.", "\nВ журнале есть другие записи."); break; }
                           text += "\n" + id + " : " + std::to_string(entry.stage.index)
-                              + (entry.finished ? " (finished)" : "")
-                              + (entry.status == QuestAuthorityStatus::Conflict ? " [conflict]" : entry.status == QuestAuthorityStatus::Frozen ? " [frozen]" : "")
-                              + (entry.rewardObserved ? " [reward evidence]" : "");
+                              + (entry.finished ? coopText(" (finished)", " (завершено)") : "")
+                              + (entry.status == QuestAuthorityStatus::Conflict ? coopText(" [conflict]", " [конфликт]") : entry.status == QuestAuthorityStatus::Frozen ? coopText(" [frozen]", " [ожидание]") : "")
+                              + (entry.rewardObserved ? coopText(" [reward evidence]", " [сведения о награде]") : "");
                       }
                     }
                     break;
                 case Page::World:
-                    text += "Shared world\nWorld revision: " + std::to_string(session.sharedWorld().revision)
-                        + "\nTracked cells: " + std::to_string(session.cellProgress().size())
-                        + "\nWeather and physical world are shared across the server.";
+                    text += std::string(coopText("Shared world\nWorld revision: ", "Общий мир\nРевизия мира: ")) + std::to_string(session.sharedWorld().revision)
+                        + coopText("\nTracked cells: ", "\nОтслеживаемые ячейки: ") + std::to_string(session.cellProgress().size())
+                        + coopText("\nWeather and physical world are shared across the server.", "\nПогода и физическое состояние мира общие для сервера.");
                     break;
                 case Page::Settings:
                     { const auto mode = follow.mode(session);
-                      text += "Quest synchronization\n" + std::string(mode == QuestFollowMode::Off ? "Disabled"
-                          : mode == QuestFollowMode::Progress ? "Progress" : "Progress and simple completion");
-                      text += "\nOnly compatible party journal entries. No automatic rewards or script replay.";
-                      if (group.id && session.partyReady()) buttons = {"Back", "Off", "Progress", "Include completion"};
+                      text += std::string(coopText("Quest synchronization\n", "Синхронизация квестов\n")) + std::string(mode == QuestFollowMode::Off ? coopText("Disabled", "Выключено")
+                          : mode == QuestFollowMode::Progress ? coopText("Progress", "Прогресс") : coopText("Progress and simple completion", "Прогресс и простые завершения"));
+                      text += coopText("\nOnly compatible party journal entries. No automatic rewards or script replay.", "\nТолько совместимые записи журнала отряда. Без выдачи наград и повторения скриптов.");
+                      if (group.id && session.partyReady()) buttons = {coopText("Back", "Назад"), coopText("Off", "Выключить"), coopText("Progress", "Прогресс"), coopText("Include completion", "Включить завершение")};
                     }
                     break;
                 default: return;
@@ -105,6 +110,7 @@ namespace mwmp
             if (ui.showCoopOptions(text, buttons))
             {
                 mPage = page; mSession = session.sessionGeneration(); mGame = game; mParty = group.id;
+                mLeader = group.leader; mInvitation = group.invitation;
             }
         }
     public:
@@ -113,12 +119,20 @@ namespace mwmp
             const int choice = ui.readCoopOption();
             const bool request = coopMenuRequested;
             coopMenuRequested = false;
-            if (!session) { mPage = Page::Closed; return; }
+            if (!session) { mPage = Page::Closed; mNotifiedInvitation = 0; return; }
+            if (mNotificationSession != session->sessionGeneration())
+            { mNotificationSession = session->sessionGeneration(); mNotifiedInvitation = 0; }
+            const auto invitation = session->party().invitation;
+            if (invitation && invitation != mNotifiedInvitation)
+                ui.messageBox(std::string(coopText("[MT] Party invitation from ", "[MT] Приглашение в отряд от "))
+                    + name(*session, invitation) + coopText(". Open cooperative menu.", ". Откройте меню кооператива."), MWGui::ShowInDialogueMode_Never);
+            mNotifiedInvitation = invitation;
             if (choice >= 0)
             {
                 const auto page = mPage;
                 mPage = Page::Closed;
-                if (mSession != session->sessionGeneration() || mGame != game || mParty != session->party().id) return;
+                if (mSession != session->sessionGeneration() || mGame != game || mParty != session->party().id
+                    || mLeader != session->party().leader || mInvitation != session->party().invitation) return;
                 if (page == Page::Home)
                 {
                     if (choice >= 1 && choice <= 4)
@@ -137,13 +151,15 @@ namespace mwmp
                         else if (!group.id && !group.invitation && !mTarget && choice == 1) session->requestParty(PartyAction::Create);
                         else if (group.id && session->isLocalPlayer(group.leader) && choice == 1)
                         { mInviteIndex = 0; open(Page::Invite, *session, ui, follow, game); }
+                        else if (group.id && session->isLocalPlayer(group.leader) && choice == 3)
+                        { mInviteIndex = 0; open(Page::Transfer, *session, ui, follow, game); }
                         else if (group.id && ((session->isLocalPlayer(group.leader) && choice == 2)
                             || (!session->isLocalPlayer(group.leader) && choice == 1))) session->requestParty(PartyAction::Leave);
                     }
-                    else if (page == Page::Invite && session->partyReady() && mTarget)
+                    else if ((page == Page::Invite || page == Page::Transfer) && session->partyReady() && mTarget)
                     {
-                        if (choice == 1) session->requestParty(PartyAction::Invite, mTarget);
-                        else if (choice == 2) { ++mInviteIndex; open(Page::Invite, *session, ui, follow, game); }
+                        if (choice == 1) session->requestParty(page == Page::Transfer ? PartyAction::TransferLeader : PartyAction::Invite, mTarget);
+                        else if (choice == 2) { ++mInviteIndex; open(page, *session, ui, follow, game); }
                     }
                 }
             }
