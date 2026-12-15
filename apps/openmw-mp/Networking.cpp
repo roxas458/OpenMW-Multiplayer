@@ -603,8 +603,9 @@ void Networking::processCoopParty(RakNet::Packet* packet)
     RakNet::BitStream in(packet->data, packet->length, false);
     unsigned char type{}; RakNet::RakNetGUID claimed;
     std::uint32_t sequence{}; PartyAction action{}; RemotePlayerId target{}; std::string key;
+    std::uint64_t party{}; std::uint32_t revision{};
     if (!in.Read(type) || type != ID_MT_COOP_PARTY || !in.Read(claimed) || claimed != packet->guid
-        || !readPartyRequest(in, sequence, action, target, key)) return;
+        || !readPartyRequest(in, sequence, action, target, key, &party, &revision)) return;
     const auto player = packet->guid.g;
     if (sequence <= partySequences[player]) return;
     partySequences[player] = sequence;
@@ -639,6 +640,25 @@ void Networking::processCoopParty(RakNet::Packet* packet)
     }
     const auto stable = partyDirectory.identity(player);
     if (!stable) { sendCoopParty(packet->guid); return; }
+    if (waypointAction(action))
+    {
+        const auto snapshot = previewPlayers.find(packet->guid);
+        const auto& value = snapshot->second.value;
+        const PartyWaypoint position{value.cell, value.position};
+        auto before = coopParties;
+        const bool dirtyBefore = worldStorageDirty;
+        if (!coopParties.applyWaypoint(stable, party, static_cast<WaypointAction>(
+            static_cast<unsigned>(action) - static_cast<unsigned>(PartyAction::WaypointCreate)), target, revision, position))
+        { sendCoopParty(packet->guid); return; }
+        worldStorageDirty = true;
+        if (!flushWorldStorage())
+        {
+            coopParties = std::move(before); worldStorageDirty = dirtyBefore;
+            sendCoopParty(packet->guid); return;
+        }
+        for (const auto& [guid, entry] : previewPlayers) sendCoopParty(guid);
+        return;
+    }
     const auto targetStable = action == PartyAction::KickOffline ? target : partyDirectory.identity(target);
     // Invitations/leadership handoff require a currently available, bound peer.
     if ((action == PartyAction::Invite || action == PartyAction::TransferLeader || action == PartyAction::Accept)
@@ -2346,7 +2366,8 @@ void Networking::configureWorldStorage(const std::filesystem::path& path, const 
         if (progress.archive) recoveredCells.insert(cell);
     if (!questAuthority.restore(loaded.quests)) throw std::runtime_error("Invalid persisted quest archive");
     if (!coopParties.restoreArchives(loaded.partyArchives)
-        || !coopParties.restoreRosters(loaded.partyRosters, loaded.partyIdentities))
+        || !coopParties.restoreRosters(loaded.partyRosters, loaded.partyIdentities)
+        || !coopParties.restoreWaypoints(loaded.partyWaypoints))
         throw std::runtime_error("Invalid persisted party archive");
     partyDirectory.records = std::move(loaded.partyIdentities);
     sharedWorld.checkpoint = std::move(loaded.world);
@@ -2395,7 +2416,7 @@ bool Networking::flushWorldStorage()
     try
     {
         const PersistentWorld state{sharedWorld.checkpoint, regionalWeather.states, sharedGlobals.checkpoint,
-            cellProgress.cells, questAuthority.persistentQuests(), transferReceipts, persistentNpcs, npcInventoryEvidence, dynamicNpcRegistry.records, dynamicNpcInventories, dynamicNpcAi, dynamicRecoveryReceipts, coopParties.archives, partyDirectory.records, coopParties.rosters()};
+            cellProgress.cells, questAuthority.persistentQuests(), transferReceipts, persistentNpcs, npcInventoryEvidence, dynamicNpcRegistry.records, dynamicNpcInventories, dynamicNpcAi, dynamicRecoveryReceipts, coopParties.archives, partyDirectory.records, coopParties.rosters(), coopParties.waypointArchives()};
         savePersistentWorld(worldStoragePath, worldStorageIdentity, state);
         worldStorageDirty = false;
         coopParties.archiveDirty = false;

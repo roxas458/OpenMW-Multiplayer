@@ -1,6 +1,7 @@
 #pragma once
 #include <components/openmw-mp/QuestAuthority.hpp>
 #include <limits>
+#include <components/openmw-mp/PartyWaypoints.hpp>
 #include <set>
 #include <components/openmw-mp/PlayerInteraction.hpp>
 
@@ -62,7 +63,8 @@ namespace mwmp
         }
         return true;
     }
-    enum class PartyAction : std::uint8_t { Create, Invite, Accept, Leave, Decline, TransferLeader, BindIdentity, Kick, KickOffline };
+    enum class PartyAction : std::uint8_t { Create, Invite, Accept, Leave, Decline, TransferLeader, BindIdentity, Kick, KickOffline, WaypointCreate, WaypointMove, WaypointRemove, WaypointSelect };
+    inline bool waypointAction(PartyAction action) { return action >= PartyAction::WaypointCreate && action <= PartyAction::WaypointSelect; }
     struct PartyState
     {
         std::uint32_t acknowledged = 0;
@@ -72,12 +74,13 @@ namespace mwmp
         QuestAuthoritySnapshot quests{1, {}};
         RemotePlayerId identity = 0;
         std::map<RemotePlayerId, std::string> offline;
+        PartyWaypointBook waypoints;
     };
     inline bool validPartyState(const PartyState& s)
     {
-        if (!validQuestAuthority(s.quests) || s.members.size() + s.offline.size() > maxPartyMembers || s.members.contains(0)) return false;
+        if (!s.waypoints.valid() || !validQuestAuthority(s.quests) || s.members.size() + s.offline.size() > maxPartyMembers || s.members.contains(0)) return false;
         for (const auto& [id, name] : s.offline) if (!id || !validPlayerName(name)) return false;
-        if (!s.id) return !s.leader && s.members.empty() && s.offline.empty() && s.quests.entries.empty();
+        if (!s.id) return !s.leader && s.members.empty() && s.offline.empty() && s.quests.entries.empty() && s.waypoints == PartyWaypointBook{};
         if (s.invitation || (s.leader && !s.members.contains(s.leader)) || (!s.leader && s.offline.empty())) return false;
         for (const auto& [id, entry] : s.quests.entries)
             if (entry.status == QuestAuthorityStatus::Active && !s.members.contains(entry.owner)) return false;
@@ -88,7 +91,7 @@ namespace mwmp
         return a.acknowledged == b.acknowledged && a.id == b.id && a.leader == b.leader
             && a.invitation == b.invitation && a.members == b.members && a.identity == b.identity
             && a.offline == b.offline && a.quests.revision == b.quests.revision
-            && a.quests.entries == b.quests.entries;
+            && a.quests.entries == b.quests.entries && a.waypoints == b.waypoints;
     }
     // A session must not silently switch identity or accept a roster belonging to someone else.
     inline bool acceptsPartyState(const PartyState& previous, const PartyState& next,
@@ -112,6 +115,7 @@ namespace mwmp
             RemotePlayerId leader;
             std::set<RemotePlayerId> members;
             QuestAuthorityRegistry quests;
+            PartyWaypointBook waypoints;
         };
         std::map<std::uint64_t, Party> parties;
         std::map<RemotePlayerId, std::uint64_t> membership, invites;
@@ -143,7 +147,7 @@ namespace mwmp
             if (const auto member = membership.find(player); member != membership.end())
             {
                 const auto& group = parties.at(member->second);
-                s.id = member->second; s.leader = group.leader; s.members = group.members; s.quests = group.quests.snapshot;
+                s.id = member->second; s.leader = group.leader; s.members = group.members; s.quests = group.quests.snapshot; s.waypoints = group.waypoints;
             }
             else if (const auto invite = invites.find(player); invite != invites.end())
                 s.invitation = parties.at(invite->second).leader;
@@ -172,6 +176,28 @@ namespace mwmp
                     { entry.status = QuestAuthorityStatus::Frozen; entry.journalRevision = 0; entry.rewardObserved = false; }
             }
             return true;
+        }
+        PersistentPartyWaypoints waypointArchives() const
+        {
+            PersistentPartyWaypoints result;
+            for (const auto& [id, party] : parties)
+                if (party.waypoints != PartyWaypointBook{}) result.emplace(id, party.waypoints);
+            return result;
+        }
+        bool restoreWaypoints(const PersistentPartyWaypoints& saved)
+        {
+            for (const auto& [id, book] : saved)
+                if (!parties.contains(id) || !book.valid()) return false;
+            for (const auto& [id, book] : saved) parties.at(id).waypoints = book;
+            return true;
+        }
+        bool applyWaypoint(RemotePlayerId player, std::uint64_t party, WaypointAction action,
+            std::uint64_t target, std::uint32_t expected, const PartyWaypoint& position = {})
+        {
+            const auto member = membership.find(player);
+            if (member == membership.end() || member->second != party) return false;
+            auto& group = parties.at(party);
+            return group.leader == player && group.waypoints.apply(action, target, expected, position);
         }
         PersistentPartyRosters rosters() const
         {

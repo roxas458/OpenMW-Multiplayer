@@ -160,6 +160,7 @@ namespace mwmp
         void configurePartyIdentity(const std::filesystem::path& directory, const std::string& address, unsigned short port);
         void ensurePartyIdentity();
         bool requestParty(PartyAction action, RemotePlayerId target = 0);
+        bool requestWaypoint(PartyAction action, std::uint64_t target, std::uint64_t party, std::uint32_t revision);
         bool authorizesPartyQuestStage(RemotePlayerId owner, const PlayerJournal& journal, const JournalRecord& next, bool finished) const;
         int serverPing() const;
         bool authorizesQuestStage(RemotePlayerId owner, const PlayerJournal& journal, const JournalRecord& next, bool finished) const;
