@@ -8,18 +8,18 @@ Independent open-source multiplayer project based on OpenMW 0.51.0 and TES3MP, p
 
 [![Windows validation](https://github.com/roxas458/OpenMW-Multiplayer/actions/workflows/mt-windows-server.yml/badge.svg?branch=main)](https://github.com/roxas458/OpenMW-Multiplayer/actions/workflows/mt-windows-server.yml)
 ![Development status](https://img.shields.io/badge/status-release%20candidate-orange)
-![Protocol](https://img.shields.io/badge/protocol-68-blue)
+![Protocol](https://img.shields.io/badge/protocol-69-blue)
 ![License](https://img.shields.io/badge/license-GPL--3.0-blue)
 
 ## Development status
 
 | Component | Current state |
 | --- | --- |
-| Development candidate | 1.0.0 RC4.8.9 cross-cell AI and durable recovery receipts (validation pending) |
+| Development candidate | 1.0.0 RC4.9 unified NPC persistence and world authority (validation pending) |
 | Engine | OpenMW 0.51.0 |
-| Network protocol | 68 |
-| World archive | MTW v19 (reads v18; back up before upgrade) |
-| Windows x64 | [Successful RC4.8.4 validation](https://github.com/roxas458/OpenMW-Multiplayer/actions/runs/49328298194); RC4.8.5–RC4.8.9 not built |
+| Network protocol | 69 |
+| World archive | MTW v20 (reads v19; back up before upgrade) |
+| Windows x64 | [Successful RC4.8.4 validation](https://github.com/roxas458/OpenMW-Multiplayer/actions/runs/49328298194); RC4.8.5–RC4.9 not built |
 | Public stable release | Not yet published |
 
 ## Features
@@ -32,7 +32,7 @@ Independent open-source multiplayer project based on OpenMW 0.51.0 and TES3MP, p
 - Opt-in Lua shared variables and event counters through `openmw.multiplayer`.
 - Qt launcher with server profiles and server browser.
 
-These features are implemented to varying degrees; passing automated validation is not proof of full campaign or mod compatibility. RC4.8.9 extends Follow/Escort to adjacent acknowledged exterior targets, adds session-only local player Follow and durable last inventory recovery receipts. Transient native saves, seamless live replica migration, remote player targets, Activate replay, full item exchange, arbitrary Lua/MWScript side effects and Tamriel Rebuilt gameplay still require further development or testing.
+These features are implemented to varying degrees; passing automated validation is not proof of full campaign or mod compatibility. RC4.9 unifies dynamic actor authority and archive validation, adds experimental native remote player Follow and archived Activate intent, and introduces exchange planning. Transient native saves, seamless live replica migration, normal remote-avatar targeting, Activate replay, full item exchange, arbitrary Lua/MWScript side effects and Tamriel Rebuilt gameplay still require further development or testing.
 
 ## Getting started
 
@@ -50,6 +50,7 @@ RC4.7 changes the multiplayer client and server to `openmw-mp.exe` and `openmw-m
 - [Mod compatibility](docs/morrowind-together/RC4.6.3-MOD-COMPATIBILITY.md)
 - [Lua multiplayer API](docs/morrowind-together/RC4.6.4-LUA-SYNC.md)
 - [Modded world validation](docs/morrowind-together/RC4.6.5-MODDED-WORLD.md)
+- [RC4.9 unified NPC persistence and world authority](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.9.md)
 - [RC4.8.9 cross-cell AI and recovery receipts](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.8.9.md)
 - [RC4.8.8 targeted AI and migration foundation](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.8.8.md)
 - [RC4.8.7 portable AI and inventory recovery](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.8.7.md)
