@@ -2,6 +2,10 @@
 
 Formerly Morrowind Together. The following entries are historical checkpoints. Current status is tracked in the root README.
 
+## RC4.9.1 — Native actor authority and stability audit
+
+Nonce-bound adoption and explicit AI recovery decisions, stale-state pruning, AI rollback, native remote probe registration, nested packet limit checks. Protocol 70; MTW v20 and native save format 38 unchanged. No builds or tests executed; full trade settlement, cross-cell migration and Lua/TR compatibility remain pending.
+
 ## RC4.9 — Unified NPC persistence and world authority
 
 Common actor authority resolver and unified archive validation; experimental native remote Follow; non-executable Activate intent; exact same-cell reoffer reuse; pure item exchange planning and immediate recovery receipt flush. Protocol 69, MTW v20, save format 38. No builds or tests executed; full trade, migration and Lua/TR compatibility remain pending.
