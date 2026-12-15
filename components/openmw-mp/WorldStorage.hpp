@@ -4,6 +4,7 @@
 #include <components/openmw-mp/Packets/Worldstate/GlobalSync.hpp>
 #include <components/openmw-mp/Packets/Worldstate/CellProgress.hpp>
 #include <components/openmw-mp/QuestAuthority.hpp>
+#include <components/openmw-mp/CoopParty.hpp>
 #include <components/openmw-mp/Packets/Object/ContainerTransfer.hpp>
 #include <components/openmw-mp/Packets/Player/PlayerJournal.hpp>
 #include <components/openmw-mp/PersistentNpcs.hpp>
@@ -49,6 +50,7 @@ namespace mwmp
         PersistentDynamicInventories dynamicInventories;
         PersistentDynamicAi dynamicAi;
         DynamicNpcRecoveryReceipts dynamicRecoveryReceipts;
+        PersistentPartyArchives partyArchives;
     };
     // The disk representation is still split into backwards-readable records.
     // Validate the related components as one actor archive at both boundaries.
@@ -63,7 +65,7 @@ namespace mwmp
     }
     using WorldStorageBytes = std::vector<unsigned char>;
     inline constexpr std::string_view worldStorageMagic = "MTWORLD1";
-    inline constexpr std::uint32_t worldStorageVersion = 20;
+    inline constexpr std::uint32_t worldStorageVersion = 21;
     inline constexpr unsigned maxTransferReceipts = 16384;
     inline constexpr unsigned legacyMaxTransferReceipts = 4096;
     inline constexpr std::size_t maxWorldStorageBytes = 24u * 1024u * 1024u;
@@ -107,12 +109,14 @@ namespace mwmp
         if (!validWorldStorageId(identity) || state.weather.size() > maxWeatherRegions || state.cells.size() > maxProgressCells
             || state.quests.size() > maxAuthorityQuests || state.receipts.size() > maxTransferReceipts
             || state.npcs.size() > maxPersistentNpcCells || state.npcInventories.size() > maxNpcInventoryRecords
-            || !validUnifiedDynamicArchive(state)) return false;
+            || !validUnifiedDynamicArchive(state) || !validPartyArchives(state.partyArchives)) return false;
         WorldStorageBytes out(worldStorageMagic.begin(), worldStorageMagic.end());
         storageU32(out, worldStorageVersion);
         storageU32(out, static_cast<std::uint32_t>(identity.size()));
         out.insert(out.end(), identity.begin(), identity.end());
-        storageU32(out, static_cast<std::uint32_t>(state.weather.size() + state.cells.size() + state.quests.size() + state.receipts.size()
+        std::size_t partyRecords = state.partyArchives.size();
+        for (const auto& [id, quests] : state.partyArchives) partyRecords += quests.size();
+        storageU32(out, static_cast<std::uint32_t>(partyRecords + state.weather.size() + state.cells.size() + state.quests.size() + state.receipts.size()
              + state.npcs.size() + state.npcInventories.size() + state.dynamicNpcs.size()
             + state.dynamicInventories.size() + state.dynamicAi.size() + state.dynamicRecoveryReceipts.size()
             + (state.world.revision ? 1 : 0) + (state.globals.revision ? 1 : 0)));
@@ -146,6 +150,20 @@ namespace mwmp
             // Journal codec reused exclusively as a disk record, never replayed as a player's journal.
             if (!validPersistentQuest(id, values) || !writeJournal(packet, diskGuid, {1, values})
                 || !appendStoragePacket(out, packet)) return false;
+        }
+        for (const auto& [id, quests] : state.partyArchives)
+        {
+            RakNet::BitStream header;
+            header.Write(static_cast<unsigned char>(ID_MT_COOP_PARTY)); header.Write(diskGuid);
+            header.Write(id); header.Write(static_cast<std::uint8_t>(0));
+            if (!appendStoragePacket(out, header)) return false;
+            for (const auto& [quest, values] : quests)
+            {
+                RakNet::BitStream packet;
+                packet.Write(static_cast<unsigned char>(ID_MT_COOP_PARTY)); packet.Write(diskGuid);
+                packet.Write(id); packet.Write(static_cast<std::uint8_t>(1));
+                if (!writeJournal(packet, diskGuid, {1, values}) || !appendStoragePacket(out, packet)) return false;
+            }
         }
         for (const auto& [key, receipt] : state.receipts)
         {
@@ -217,7 +235,8 @@ namespace mwmp
         const auto limit = maxWeatherRegions + maxProgressCells + 2 + (version >= 2 ? maxAuthorityQuests : 0)
             + (version >= 8 ? maxTransferReceipts : version >= 3 ? legacyMaxTransferReceipts : 0)
             + (version >= 9 ? maxPersistentNpcCells : 0) + (version >= 10 ? maxNpcInventoryRecords : 0)
-            + (version >= 14 ? maxDynamicNpcRecords : 0) + (version >= 16 ? maxDynamicNpcRecords : 0) + (version >= 17 ? maxDynamicNpcRecords : 0) + (version >= 19 ? maxDynamicNpcRecords : 0);
+            + (version >= 14 ? maxDynamicNpcRecords : 0) + (version >= 16 ? maxDynamicNpcRecords : 0) + (version >= 17 ? maxDynamicNpcRecords : 0) + (version >= 19 ? maxDynamicNpcRecords : 0)
+            + (version >= 21 ? maxPersistentParties * (1 + maxAuthorityQuests) : 0);
         if (!storageReadU32(bytes, pos, count) || count > limit || pos > end) return Status::Invalid;
         PersistentWorld state;
         const RakNet::RakNetGUID diskGuid{};
@@ -263,6 +282,28 @@ namespace mwmp
                 const auto id = journal.values.quests.begin()->first;
                 if (!validPersistentQuest(id, journal.values)
                     || !state.quests.emplace(id, std::move(journal.values)).second) return Status::Invalid;
+            }
+            else if (type == ID_MT_COOP_PARTY && version >= 21)
+            {
+                std::uint64_t id{}; std::uint8_t subtype{};
+                if (!in.Read(id) || !id || !in.Read(subtype) || subtype > 1) return Status::Invalid;
+                if (!subtype)
+                {
+                    if (in.GetNumberOfUnreadBits() || state.partyArchives.size() >= maxPersistentParties
+                        || !state.partyArchives.emplace(id, PersistentQuests{}).second) return Status::Invalid;
+                }
+                else
+                {
+                    const auto group = state.partyArchives.find(id);
+                    unsigned char nested{}; RakNet::RakNetGUID nestedGuid; PlayerJournal journal;
+                    if (group == state.partyArchives.end() || group->second.size() >= maxAuthorityQuests
+                        || !in.Read(nested) || nested != ID_MT_PLAYER_JOURNAL || !in.Read(nestedGuid)
+                        || nestedGuid != diskGuid || !readJournal(in, journal) || journal.revision != 1
+                        || journal.values.quests.size() != 1) return Status::Invalid;
+                    const auto quest = journal.values.quests.begin()->first;
+                    if (!validPersistentQuest(quest, journal.values)
+                        || !group->second.emplace(quest, std::move(journal.values)).second) return Status::Invalid;
+                }
             }
             else if (type == ID_MT_CONTAINER_TRANSFER && version >= 3)
             {
@@ -343,7 +384,7 @@ namespace mwmp
             }
             else return Status::Invalid;
         }
-        if (pos != end || !validUnifiedDynamicArchive(state)) return Status::Invalid;
+        if (pos != end || !validUnifiedDynamicArchive(state) || !validPartyArchives(state.partyArchives)) return Status::Invalid;
         result = std::move(state);
         return Status::Valid;
     }

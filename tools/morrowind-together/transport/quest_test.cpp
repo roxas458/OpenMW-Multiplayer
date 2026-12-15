@@ -46,6 +46,11 @@ int main()
     check(!partyAllows(parties.state(4), 4, 1));
     check(!parties.apply(2, PartyAction::Invite, 4));
     check(validPartyState(parties.state(2)));
+    check(!parties.apply(2, PartyAction::TransferLeader, 1));
+    check(!parties.apply(1, PartyAction::TransferLeader, 3));
+    check(parties.apply(1, PartyAction::TransferLeader, 2));
+    check(parties.state(1).leader == 2);
+    check(parties.apply(2, PartyAction::TransferLeader, 1));
     check(parties.apply(2, PartyAction::Leave));
     check(!partyAllows(parties.state(1), 1, 2));
     check(parties.apply(1, PartyAction::Invite, 4));
@@ -175,6 +180,15 @@ int main()
     check(split.state(11).quests.entries.at(id).stage.info == "mod_a");
     check(split.state(12).quests.entries.at(id).stage.info == "alternate");
     check(validPartyState(split.state(11)) && validPartyState(split.state(12)));
+    split.checkpoint(split.state(11).id); split.checkpoint(split.state(12).id);
+    CoopPartyRegistry restarted;
+    check(restarted.restoreArchives(split.archives));
+    check(!restarted.state(11).id && restarted.archives == split.archives);
+    check(restarted.apply(11, PartyAction::Create) && restarted.state(11).id == 3);
+    CoopPartyRegistry handoff;
+    check(handoff.apply(21, PartyAction::Create) && handoff.apply(21, PartyAction::Invite, 22));
+    check(handoff.apply(22, PartyAction::Accept, 21) && handoff.disconnect(21));
+    check(handoff.state(22).leader == 22 && !handoff.state(21).id);
     DialogueValues actor{true, PlayerCell::interior("inn"), 7, 23, "actor"};
     auto caseVariant = actor;
     caseVariant.baseId = "ACTOR";

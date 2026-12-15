@@ -575,8 +575,11 @@ void Networking::refreshCoopParties()
             reports.emplace(guid.g, available ? &entry->second.value : nullptr);
         }
         if (group.quests.refresh(reports))
+        {
+            coopParties.checkpoint(id);
             for (const auto& [guid, participant] : previewPlayers)
                 if (group.members.contains(guid.g)) sendCoopParty(guid);
+        }
     }
 }
 
@@ -1987,7 +1990,7 @@ void Networking::removePreviewSnapshot(RakNet::RakNetGUID guid)
     previewJournals.erase(guid);
     previewDialogues.erase(guid);
     partySequences.erase(guid.g); partyRequests.erase(guid.g);
-    coopParties.leave(guid.g);
+    coopParties.disconnect(guid.g);
     if (!previewPlayers.erase(guid)) return;
     refreshCoopParties();
     for (const auto& [target, entry] : previewPlayers) sendCoopParty(target);
@@ -2262,6 +2265,7 @@ void Networking::configureWorldStorage(const std::filesystem::path& path, const 
     for (const auto& [cell, progress] : loaded.cells)
         if (progress.archive) recoveredCells.insert(cell);
     if (!questAuthority.restore(loaded.quests)) throw std::runtime_error("Invalid persisted quest archive");
+    if (!coopParties.restoreArchives(loaded.partyArchives)) throw std::runtime_error("Invalid persisted party archive");
     sharedWorld.checkpoint = std::move(loaded.world);
     regionalWeather.states = std::move(loaded.weather);
     sharedGlobals.checkpoint = std::move(loaded.globals);
@@ -2304,13 +2308,14 @@ void Networking::configureWorldStorage(const std::filesystem::path& path, const 
 
 bool Networking::flushWorldStorage()
 {
-    if (worldStoragePath.empty() || !worldStorageDirty) return true;
+    if (worldStoragePath.empty() || (!worldStorageDirty && !coopParties.archiveDirty)) return true;
     try
     {
         const PersistentWorld state{sharedWorld.checkpoint, regionalWeather.states, sharedGlobals.checkpoint,
-            cellProgress.cells, questAuthority.persistentQuests(), transferReceipts, persistentNpcs, npcInventoryEvidence, dynamicNpcRegistry.records, dynamicNpcInventories, dynamicNpcAi, dynamicRecoveryReceipts};
+            cellProgress.cells, questAuthority.persistentQuests(), transferReceipts, persistentNpcs, npcInventoryEvidence, dynamicNpcRegistry.records, dynamicNpcInventories, dynamicNpcAi, dynamicRecoveryReceipts, coopParties.archives};
         savePersistentWorld(worldStoragePath, worldStorageIdentity, state);
         worldStorageDirty = false;
+        coopParties.archiveDirty = false;
         LOG_MESSAGE_SIMPLE(TimedLog::LOG_INFO, "MT_WORLD_STORAGE_SAVED");
         return true;
     }

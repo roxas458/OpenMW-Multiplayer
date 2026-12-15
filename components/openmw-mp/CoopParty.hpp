@@ -6,7 +6,20 @@
 namespace mwmp
 {
     inline constexpr unsigned maxPartyMembers = 8;
-    enum class PartyAction : std::uint8_t { Create, Invite, Accept, Leave, Decline };
+    inline constexpr unsigned maxPersistentParties = 64;
+    using PersistentPartyArchives = std::map<std::uint64_t, PersistentQuests>;
+    inline bool validPartyArchives(const PersistentPartyArchives& archives)
+    {
+        if (archives.size() > maxPersistentParties) return false;
+        for (const auto& [id, quests] : archives)
+        {
+            if (!id || quests.size() > maxAuthorityQuests) return false;
+            for (const auto& [quest, values] : quests)
+                if (!validPersistentQuest(quest, values)) return false;
+        }
+        return true;
+    }
+    enum class PartyAction : std::uint8_t { Create, Invite, Accept, Leave, Decline, TransferLeader };
     struct PartyState
     {
         std::uint32_t acknowledged = 0;
@@ -40,6 +53,27 @@ namespace mwmp
         std::map<std::uint64_t, Party> parties;
         std::map<RemotePlayerId, std::uint64_t> membership, invites;
         std::uint64_t nextId = 0;
+        PersistentPartyArchives archives;
+        bool archiveDirty = false;
+        // Archive paths and reward observations only. Never persist unverified transport GUIDs as identities.
+        bool restoreArchives(const PersistentPartyArchives& saved)
+        {
+            if (!validPartyArchives(saved) || !parties.empty() || !membership.empty() || !invites.empty()) return false;
+            archives = saved;
+            nextId = archives.empty() ? 0 : archives.rbegin()->first;
+            archiveDirty = false;
+            return true;
+        }
+        void checkpoint(std::uint64_t id)
+        {
+            const auto group = parties.find(id);
+            if (group == parties.end()) return;
+            auto values = group->second.quests.persistentQuests();
+            const auto old = archives.find(id);
+            if (old != archives.end() && old->second == values) return;
+            archives.insert_or_assign(id, std::move(values));
+            archiveDirty = true;
+        }
         PartyState state(RemotePlayerId player) const
         {
             PartyState s;
@@ -59,6 +93,7 @@ namespace mwmp
             if (member == membership.end()) return false;
             const auto id = member->second;
             auto& group = parties.at(id);
+            checkpoint(id);
             if (group.leader == player)
             {
                 for (auto other : group.members) membership.erase(other);
@@ -75,6 +110,21 @@ namespace mwmp
             }
             return true;
         }
+        bool disconnect(RemotePlayerId player)
+        {
+            const auto member = membership.find(player);
+            if (member != membership.end())
+            {
+                auto& group = parties.at(member->second);
+                if (group.leader == player && group.members.size() > 1)
+                {
+                    const auto successor = *std::find_if(group.members.begin(), group.members.end(),
+                        [&](auto id) { return id != player; });
+                    apply(player, PartyAction::TransferLeader, successor);
+                }
+            }
+            return leave(player);
+        }
         bool apply(RemotePlayerId player, PartyAction action, RemotePlayerId target = 0)
         {
             if (!player) return false;
@@ -83,10 +133,20 @@ namespace mwmp
             if (action == PartyAction::Decline) return invites.erase(player) != 0;
             if (action == PartyAction::Create)
             {
-                if (member != membership.end() || nextId == std::numeric_limits<std::uint64_t>::max()) return false;
+                if (member != membership.end() || archives.size() >= maxPersistentParties
+                    || nextId == std::numeric_limits<std::uint64_t>::max()) return false;
                 const auto id = ++nextId;
                 parties.emplace(id, Party{player, {player}, {}});
-                membership.emplace(player, id); invites.erase(player); return true;
+                membership.emplace(player, id); invites.erase(player); checkpoint(id); return true;
+            }
+            if (action == PartyAction::TransferLeader)
+            {
+                if (member == membership.end() || !target || target == player) return false;
+                auto& group = parties.at(member->second);
+                if (group.leader != player || !group.members.contains(target)) return false;
+                group.leader = target;
+                std::erase_if(invites, [&](const auto& entry) { return entry.second == member->second; });
+                return true;
             }
             if (action == PartyAction::Invite)
             {

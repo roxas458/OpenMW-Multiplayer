@@ -8,7 +8,7 @@ namespace mwmp
     inline bool writePartyRequest(RakNet::BitStream& out, RakNet::RakNetGUID sender,
         std::uint32_t sequence, PartyAction action, RemotePlayerId target)
     {
-        if (!sequence || static_cast<unsigned>(action) > 4) return false;
+        if (!sequence || static_cast<unsigned>(action) > 5) return false;
         out.Write(static_cast<unsigned char>(ID_MT_COOP_PARTY)); out.Write(sender);
         out.Write(sequence); out.Write(static_cast<std::uint8_t>(action)); out.Write(target);
         return true;
@@ -16,10 +16,10 @@ namespace mwmp
     inline bool readPartyRequest(RakNet::BitStream& in, std::uint32_t& sequence, PartyAction& action, RemotePlayerId& target)
     {
         std::uint8_t code{};
-        if (!in.Read(sequence) || !sequence || !in.Read(code) || code > 4 || !in.Read(target)
+        if (!in.Read(sequence) || !sequence || !in.Read(code) || code > 5 || !in.Read(target)
             || in.GetNumberOfUnreadBits()) return false;
         action = static_cast<PartyAction>(code);
-        return (action == PartyAction::Invite || action == PartyAction::Accept) ? target != 0 : target == 0;
+        return (action == PartyAction::Invite || action == PartyAction::Accept || action == PartyAction::TransferLeader) ? target != 0 : target == 0;
     }
     inline bool writePartyState(RakNet::BitStream& out, RakNet::RakNetGUID server, const PartyState& s)
     {
