@@ -1799,8 +1799,11 @@ bool mwmp::ClientSession::poll()
                     const auto pending = mImpl->dynamicNpcAdoptions.find(grant.id);
                     const auto now = std::chrono::steady_clock::now();
                     const auto checkpoint = mImpl->dynamicAiRecovery.find(grant.id);
-                    if (pending != mImpl->dynamicNpcAdoptions.end() && pending->second.request == grant
+                    const auto* archive = dynamicNpcRecovery(grant.cell);
+                    const auto* offeredActor = archive ? findGeneratedNpc(*archive, grant.id) : nullptr;
+                    if (offeredActor && pending != mImpl->dynamicNpcAdoptions.end() && pending->second.request == grant
                         && checkpoint != mImpl->dynamicAiRecovery.end() && dynamicAiRecoveryMatches(checkpoint->second, grant)
+                        && canonicalCellId(checkpoint->second.state.base) == canonicalCellId(offeredActor->baseId)
                         && now >= pending->second.sent && now - pending->second.sent < dynamicNpcAdoptionTimeout
                         && pending->second.granted == std::chrono::steady_clock::time_point{})
                         pending->second.granted = now;
