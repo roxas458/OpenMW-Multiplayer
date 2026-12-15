@@ -121,6 +121,8 @@ namespace mwmp
                 print("Stopped following " + id);
                 return true;
             }
+            if (!session.partyReady() || !session.party().id)
+            { print("Join a cooperative party first (F6)."); return true; }
             if (!session.worldReplayReady() || !rewardCaptureEnabled
                 || MWBase::Environment::get().getStateManager()->getState() != MWBase::StateManager::State_Running)
             { print("Load a character and wait for world synchronization."); return true; }
@@ -163,10 +165,10 @@ namespace mwmp
                 for (const auto& [id, progress] : snapshot.values.quests)
                 {
                     const auto next = prepareNativeQuestStage(*journal, local, snapshot.values, id, transition);
-                    const auto authority = session.questAuthority().entries.find(id);
+                    const auto authority = session.party().quests.entries.find(id);
                     if (!next || followQuestTransition(local, snapshot.values, *next, finishing) != transition
-                        || authority == session.questAuthority().entries.end() || authority->second.rewardObserved
-                        || !session.authorizesQuestStage(owner, snapshot, *next, finishing)) continue;
+                        || authority == session.party().quests.entries.end() || authority->second.rewardObserved
+                        || !session.authorizesPartyQuestStage(owner, snapshot, *next, finishing)) continue;
                     ++proposals;
                     print(std::string(finishing ? "/mt questfinish " : "/mt questapply ") + std::to_string(person->second.slot) + " "
                         + std::to_string(snapshot.revision) + " " + std::to_string(local.quests.at(id).index)
@@ -213,11 +215,11 @@ namespace mwmp
                 auto local = captureJournal(*journal);
                 rewardLedger.attach(local);
                 const auto next = prepareNativeQuestStage(*journal, local, snapshot.values, id, transition);
-                const auto authority = session.questAuthority().entries.find(id);
+                const auto authority = session.party().quests.entries.find(id);
                 if (!session.acknowledgedJournal().revision || session.acknowledgedJournal().values != local
                     || !next || next->index != to || followQuestTransition(local, snapshot.values, *next, finishing) != transition
-                    || authority == session.questAuthority().entries.end() || authority->second.rewardObserved
-                    || !session.authorizesQuestStage(owner, snapshot, *next, finishing))
+                    || authority == session.party().quests.entries.end() || authority->second.rewardObserved
+                    || !session.authorizesPartyQuestStage(owner, snapshot, *next, finishing))
                 { print("Server authority unavailable, stale or conflicted; refresh the proposal list."); return true; }
                 const auto result = applyNativeQuestStage(*MWBase::Environment::get().getJournal(), snapshot.values, id, from, to, transition);
                 print(result == QuestStageApply::Applied ? (finishing ? "Quest completed in local journal." : "Quest journal stage advanced.")
@@ -330,7 +332,7 @@ namespace mwmp
         }
         else if (command == "/mt questauthority")
         {
-            for (const auto& [id, entry] : session.questAuthority().entries)
+            for (const auto& [id, entry] : session.party().quests.entries)
             {
                 const auto owner = session.roster().find(entry.owner);
                 const auto name = owner == session.roster().end() ? std::string("unavailable") : owner->second.name;
@@ -340,7 +342,7 @@ namespace mwmp
                     + " [" + status + "] owner " + name + (entry.finished ? " (finished)" : "")
                     + (entry.rewardObserved ? " (reward evidence only)" : ""));
             }
-            if (session.questAuthority().entries.empty()) print("No authoritative quest paths received.");
+            if (session.party().quests.entries.empty()) print("No authoritative quest paths received.");
         }
         else if (command == "/mt questrewards")
         {
@@ -376,9 +378,9 @@ namespace mwmp
                 if (!values.history.empty())
                 {
                     const auto& stage = values.history.back();
-                    const auto authority = session.questAuthority().entries.find(stage.quest);
+                    const auto authority = session.party().quests.entries.find(stage.quest);
                     print("  Latest journal record: " + stage.quest + " / " + stage.info + " : " + std::to_string(stage.index));
-                    if (authority != session.questAuthority().entries.end() && authority->second.stage == stage)
+                    if (authority != session.party().quests.entries.end() && authority->second.stage == stage)
                         print(authority->second.rewardObserved ? "  Server has reward evidence for this stage." : "  Server has no confirmed reward flag for this stage.");
                 }
                 ++count;

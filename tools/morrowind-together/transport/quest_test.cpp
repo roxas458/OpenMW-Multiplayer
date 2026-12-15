@@ -1,4 +1,5 @@
 #include <components/openmw-mp/QuestStageSync.hpp>
+#include <components/openmw-mp/CoopParty.hpp>
 #include <components/openmw-mp/QuestFollowPolicy.hpp>
 #include <components/openmw-mp/GlobalSync.hpp>
 #include <components/openmw-mp/QuestRewardSync.hpp>
@@ -33,6 +34,23 @@ int main()
     check(validSharedGlobalTransition(story, nextStory));
     nextStory.begin()->second.value = 4;
     check(!validSharedGlobalTransition(story, nextStory));
+    CoopPartyRegistry parties;
+    check(parties.apply(1, PartyAction::Create));
+    check(parties.apply(3, PartyAction::Create));
+    check(!parties.apply(2, PartyAction::Accept, 1));
+    check(parties.apply(1, PartyAction::Invite, 2));
+    check(!parties.apply(2, PartyAction::Accept, 3));
+    check(parties.apply(2, PartyAction::Accept, 1));
+    check(partyAllows(parties.state(1), 1, 2));
+    check(!partyAllows(parties.state(1), 1, 3));
+    check(!partyAllows(parties.state(4), 4, 1));
+    check(!parties.apply(2, PartyAction::Invite, 4));
+    check(validPartyState(parties.state(2)));
+    check(parties.apply(2, PartyAction::Leave));
+    check(!partyAllows(parties.state(1), 1, 2));
+    check(parties.apply(1, PartyAction::Invite, 4));
+    check(parties.apply(1, PartyAction::Leave));
+    check(!parties.state(4).invitation && !parties.state(1).id && parties.state(3).id);
     const std::string id = "mod quest";
     const JournalRecord first{id, "mod_a", 10}, second{id, "mod_b", 30};
     JournalValues empty, a;
@@ -145,6 +163,18 @@ int main()
     check(!recovered.persistentQuests().at(id).rewardHistoryComplete);
     check(validQuestAuthority(recovered.snapshot));
 
+    // Identical quest IDs can have independent paths in separate parties.
+    CoopPartyRegistry split;
+    check(split.apply(11, PartyAction::Create) && split.apply(12, PartyAction::Create));
+    PlayerJournal left{1, a}, right{1, a};
+    right.values.history.front().info = "alternate";
+    auto& leftGroup = split.parties.at(split.state(11).id);
+    auto& rightGroup = split.parties.at(split.state(12).id);
+    check(leftGroup.quests.refresh({{11, &left}}));
+    check(rightGroup.quests.refresh({{12, &right}}));
+    check(split.state(11).quests.entries.at(id).stage.info == "mod_a");
+    check(split.state(12).quests.entries.at(id).stage.info == "alternate");
+    check(validPartyState(split.state(11)) && validPartyState(split.state(12)));
     DialogueValues actor{true, PlayerCell::interior("inn"), 7, 23, "actor"};
     auto caseVariant = actor;
     caseVariant.baseId = "ACTOR";

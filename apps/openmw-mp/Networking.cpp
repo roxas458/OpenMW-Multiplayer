@@ -582,8 +582,7 @@ void Networking::refreshCoopParties()
 
 void Networking::processCoopParty(RakNet::Packet* packet)
 {
-    if (!packet || packet->length > 64 || !previewPlayers.contains(packet->guid)
-        || !authorityParticipant(packet->guid, std::chrono::steady_clock::now())) return;
+    if (!packet || packet->length > 64 || !previewPlayers.contains(packet->guid)) return;
     RakNet::BitStream in(packet->data, packet->length, false);
     unsigned char type{}; RakNet::RakNetGUID claimed;
     std::uint32_t sequence{}; PartyAction action{}; RemotePlayerId target{};
@@ -599,7 +598,8 @@ void Networking::processCoopParty(RakNet::Packet* packet)
     partyRequests[player] = now;
     const bool targetOnline = !target || std::any_of(previewPlayers.begin(), previewPlayers.end(),
         [&](const auto& entry) { return entry.first.g == target && authorityParticipant(entry.first, now); });
-    if (targetOnline && coopParties.apply(player, action, target))
+    if (targetOnline && (action == PartyAction::Leave || action == PartyAction::Decline
+        || authorityParticipant(packet->guid, now)) && coopParties.apply(player, action, target))
     {
         refreshCoopParties();
         for (const auto& [guid, entry] : previewPlayers) sendCoopParty(guid);

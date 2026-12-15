@@ -17,18 +17,19 @@ namespace mwmp
         std::set<std::string> mExcludedIds;
         QuestFollowMode mMode = QuestFollowMode::Off;
         std::uint64_t mCharacter = 0;
-        std::uint64_t mSession = 0;
+        std::uint64_t mSession = 0, mParty = 0;
 
     public:
         std::set<std::string>& ids(const ClientSession& session)
         {
             if (mCharacter != rewardCaptureGeneration || mSession != session.sessionGeneration()
-                || !session.isConnected() || !rewardCaptureEnabled)
+                || mParty != session.party().id || !session.isConnected() || !rewardCaptureEnabled)
             {
                 mIds.clear();
                 mFinishIds.clear();
                 mExcludedIds.clear();
-                mMode = QuestFollowMode::Off;
+                mParty = session.party().id;
+                mMode = mParty && session.isConnected() && rewardCaptureEnabled ? QuestFollowMode::Progress : QuestFollowMode::Off;
                 mCharacter = rewardCaptureGeneration;
                 mSession = session.sessionGeneration();
             }
@@ -64,16 +65,16 @@ namespace mwmp
             const JournalValues& local)
         {
             ids(session);
-            if ((mIds.empty() && mMode == QuestFollowMode::Off) || !session.worldReplayReady() || session.pendingTransfer()
+            if (!session.partyReady() || !session.party().id || (mIds.empty() && mMode == QuestFollowMode::Off) || !session.worldReplayReady() || session.pendingTransfer()
                 || !session.acknowledgedJournal().revision
                 || session.acknowledgedJournal().values != local) return std::nullopt;
             auto candidates = mIds;
-            for (const auto& [id, entry] : session.questAuthority().entries)
+            for (const auto& [id, entry] : session.party().quests.entries)
                 if (automaticQuestSelected(mMode, entry.finished) && !mExcludedIds.contains(id)) candidates.insert(id);
             for (const auto& id : candidates)
             {
-                const auto authority = session.questAuthority().entries.find(id);
-                if (authority == session.questAuthority().entries.end()) continue;
+                const auto authority = session.party().quests.entries.find(id);
+                if (authority == session.party().quests.entries.end()) continue;
                 const auto& entry = authority->second;
                 const bool finishAllowed = mFinishIds.contains(id) || automaticQuestSelected(mMode, true);
                 if (entry.status != QuestAuthorityStatus::Active || entry.rewardObserved
@@ -83,7 +84,7 @@ namespace mwmp
                 if (!session.isRemotePlayerFresh(entry.owner)) continue;
                 const auto remote = session.remoteJournals().find(entry.owner);
                 if (remote == session.remoteJournals().end()
-                    || !session.authorizesQuestStage(entry.owner, remote->second, entry.stage, entry.finished)) continue;
+                    || !session.authorizesPartyQuestStage(entry.owner, remote->second, entry.stage, entry.finished)) continue;
                 const auto& values = remote->second.values;
                 const auto transition = followQuestTransition(local, values, entry.stage, finishAllowed);
                 if (!transition) continue;
