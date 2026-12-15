@@ -99,7 +99,8 @@ namespace mwmp
                             entry.interpolation.remainingHorizontalSquared()), dt);
                 const auto now = std::chrono::steady_clock::now();
                 bool rebuilt = false;
-                if ((entry.rebuildAppearance || entry.appearance != state.appearance) && now >= entry.nextAppearanceAttempt)
+                if ((entry.rebuildAppearance || entry.appearance != state.appearance
+                        || (!entry.native && !state.appearance.race.empty())) && now >= entry.nextAppearanceAttempt)
                 {
                     if (!entry.rebuildAppearance && entry.native && entry.native->matchesIdentity(state.appearance))
                     {
@@ -130,13 +131,16 @@ namespace mwmp
                 {
                     try
                     {
-                        if (entry.native->updateMotion(entry.visualMotion, dt, isDead, newSnapshot || rebuilt,
-                            snapped || rebuilt)) ++changes.animated;
+                        const bool resetMotion = entry.motionNeedsReset || rebuilt;
+                        if (entry.native->updateMotion(entry.visualMotion, dt, isDead, newSnapshot || resetMotion,
+                            snapped || resetMotion)) ++changes.animated;
+                        entry.motionNeedsReset = false;
                         entry.nextMotionAttempt = {};
                     }
                     catch (const std::exception& e)
                     {
                         // A broken mod animation must not take down the local client.
+                        entry.motionNeedsReset = true;
                         entry.nextMotionAttempt = now + std::chrono::seconds(2);
                         Log(Debug::Warning) << "MT remote animation update failed: " << e.what();
                     }
@@ -156,6 +160,9 @@ namespace mwmp
         {
             for (const auto& [id, entry] : mPlayers)
             {
+                // A failed appearance rebuild must not create collision using
+                // a race or scale different from the actually rendered body.
+                if (!entry.native || entry.rebuildAppearance) continue;
                 const auto& p = entry.node->getPosition();
                 visitor(id, osg::Vec3f(p.x(), p.y(), p.z()), entry.collisionYaw);
             }
@@ -176,6 +183,7 @@ namespace mwmp
             std::chrono::steady_clock::time_point nextAppearanceAttempt{}, nextMotionAttempt{};
             PlayerMotion visualMotion{};
             bool rebuildAppearance = false;
+            bool motionNeedsReset = false;
             float collisionYaw = 0.f;
         };
         osg::ref_ptr<osg::Group> mScene;
@@ -185,7 +193,8 @@ namespace mwmp
 
         bool applyAppearance(Entry& entry, const PlayerAppearance& appearance)
         {
-            if (entry.appearance == appearance && !entry.rebuildAppearance) return false;
+            if (entry.appearance == appearance && !entry.rebuildAppearance
+                && (entry.native || appearance.race.empty())) return false;
             auto candidate = makeAvatar();
             // Construct a replacement node first; the old avatar stays intact on failure.
             if (!appearance.race.empty())
@@ -208,6 +217,7 @@ namespace mwmp
                 }
                 catch (const std::exception& e)
                 {
+                    entry.rebuildAppearance = true;
                     entry.nextAppearanceAttempt = std::chrono::steady_clock::now() + std::chrono::seconds(2);
                     Log(Debug::Warning) << "MT remote appearance fallback: " << e.what();
                 }

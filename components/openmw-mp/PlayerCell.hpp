@@ -54,6 +54,7 @@ namespace mwmp
         std::vector<PlayerCell> activeExteriors;
         bool visible(const PlayerCell& remote) const
         {
+            if (!validCell(local) || !validCell(remote) || remote.kind == CellKind::Unavailable) return false;
             if (local.kind == CellKind::Interior) return local == remote;
             if (local.kind != CellKind::Exterior || remote.kind != CellKind::Exterior || remote.id != local.id)
                 return false;

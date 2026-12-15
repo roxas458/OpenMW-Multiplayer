@@ -5,6 +5,7 @@
 #include "../mwworld/worldimp.hpp"
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <components/debug/debuglog.hpp>
 
 namespace mwmp
@@ -76,8 +77,12 @@ namespace mwmp
             if (!mPending)
             {
                 if (!windows.containsMode(MWGui::GM_Dialogue)) return reset(windows);
+                const auto actor = windows.mtDialogueActor();
+                const auto player = world.getPlayerPtr();
                 if (!session.hasDialogueGrant(mTarget)
-                    || !sameDialogueActor(mTarget, captureDialogue(windows.mtDialogueActor(), cell)))
+                    || !sameDialogueActor(mTarget, captureDialogue(actor, cell))
+                    || player.isEmpty() || !player.isInCell() || player.getClass().getCreatureStats(player).isDead()
+                    || !std::isfinite(distance(player, actor)) || distance(player, actor) > mRange)
                 {
                     reset(windows);
                     windows.messageBox("[MT] Conversation interrupted.", MWGui::ShowInDialogueMode_Never);

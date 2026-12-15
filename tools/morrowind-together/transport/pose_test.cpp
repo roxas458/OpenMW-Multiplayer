@@ -1,6 +1,8 @@
 #include <components/openmw-mp/NpcPoseTimeline.hpp>
 #include <components/openmw-mp/Packets/Actor/NpcSnapshot.hpp>
 #include <components/openmw-mp/PlayerSnapshotTraffic.hpp>
+#include <components/openmw-mp/PersistentDynamicInventory.hpp>
+#include <components/openmw-mp/RemoteActorDirectory.hpp>
 #include <iostream>
 
 int main()
@@ -26,6 +28,21 @@ int main()
         || smoothed.group != to.group || smoothed.speed != to.speed || !smoothed.grounded
         || smoothPlayerPresentationMotion(from, to, -1.f).headPitch != from.headPitch)
         return 11;
+    if (!remoteActorDirectorySelfTest()) return 12;
+    CellVisibility visibility{PlayerCell::exterior("world", 0, 0), {PlayerCell::exterior("world", 1, 0)}};
+    if (!visibility.visible(PlayerCell::exterior("world", 1, 0))
+        || visibility.visible(PlayerCell::exterior("other", 1, 0))
+        || visibility.visible(PlayerCell::interior("world")) || CellVisibility{}.visible({})) return 13;
+    DynamicExchangeQuote quote;
+    quote.visit = 4;
+    quote.exchange.playerRevision = 7;
+    quote.exchange.expectedNpc.cell = cell;
+    if (!dynamicQuoteContextMatches(quote, cell, 4, 7, time, time + milliseconds(1999))
+        || dynamicQuoteContextMatches(quote, cell, 5, 7, time, time)
+        || dynamicQuoteContextMatches(quote, cell, 4, 8, time, time)
+        || dynamicQuoteContextMatches(quote, otherCell, 4, 7, time, time)
+        || dynamicQuoteContextMatches(quote, cell, 4, 7, time, time + seconds(2))
+        || dynamicQuoteContextMatches(quote, cell, 4, 7, time, time - milliseconds(1))) return 14;
     PlayerSnapshot player{1, cell};
     player.appearance.scale = 1.15f;
     player.motion.grounded = true;

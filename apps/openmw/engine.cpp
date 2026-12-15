@@ -2358,9 +2358,9 @@ void OMW::Engine::go()
                     return it != stats.end() && it->second.values.dead;
                 });
             // Native movement collision follows the very same pose as the remote avatar.
-            // The diagnostic fixture already has its own native body; never double it.
+            // Suppress a detached collision body only for a successfully bound native proxy.
             std::set<mwmp::RemotePlayerId> collisionBodies;
-            if (!mMtRemoteValidation && !mtNativeActorProbe.enabled() && haveLocal
+            if (!mMtRemoteValidation && haveLocal
                 && mMtSession->isConnected() && mMtSession->worldReplayReady())
             {
                 mMtRemoteView->forEachCollisionPose([&](mwmp::RemotePlayerId id, const osg::Vec3f& position, float yaw) {
@@ -2369,7 +2369,8 @@ void OMW::Engine::go()
                     const auto& stats = mMtSession->remoteStatistics();
                     const auto stat = stats.find(id);
                     if (snapshot == snapshots.end() || mMtSession->isLocalPlayer(id)
-                        || !mMtSession->isRemotePlayerFresh(id) || (stat != stats.end() && stat->second.values.dead)) return;
+                        || !mMtSession->isRemotePlayerFresh(id) || (stat != stats.end() && stat->second.values.dead)
+                        || mtNativeActorProbe.hasNativeBody(id)) return;
                     try
                     {
                         if (mWorld->updateMtRemoteCollision(id, snapshot->second.appearance, position, yaw))

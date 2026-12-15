@@ -815,7 +815,9 @@ std::optional<mwmp::DynamicAiSequence> mwmp::ClientSession::takeDynamicNpcAi(
 bool mwmp::ClientSession::requestDynamicExchangeQuote(const NpcInventoryEvidence& observed,
     const std::string& item, std::uint32_t count, bool takeFromNpc)
 {
-    if (observed.cell != mImpl->publishedCell || !validNpcInventoryEvidence(observed, true)) return false;
+    if (!isConnected() || !worldReplayReady() || mImpl->transfer
+        || !acknowledgedInventory().revision || mImpl->sentInventory.revision != acknowledgedInventory().revision
+        || observed.cell != mImpl->publishedCell || !validNpcInventoryEvidence(observed, true)) return false;
     const auto id = persistentNpcId(observed.cell, observed.reference);
     if (!id || mImpl->dynamicQuoteNonce == std::numeric_limits<std::uint32_t>::max()) return false;
     const auto now = std::chrono::steady_clock::now();
@@ -837,9 +839,12 @@ std::optional<mwmp::DynamicExchangeQuote> mwmp::ClientSession::takeDynamicExchan
 {
     auto result = std::move(mImpl->dynamicQuoteResult);
     mImpl->dynamicQuoteResult.reset();
-    if (!result || std::chrono::steady_clock::now() - mImpl->dynamicQuoteSent >= std::chrono::seconds(2)
-        || persistentNpcId(result->exchange.expectedNpc.cell, result->nativeRef) != result->exchange.id
-        || acknowledgedInventory().revision != result->exchange.playerRevision) return std::nullopt;
+    if (!result || !isConnected() || !worldReplayReady() || mImpl->transfer
+        || mImpl->sentInventory.revision != acknowledgedInventory().revision
+        || !dynamicQuoteContextMatches(*result, mImpl->publishedCell, mImpl->dynamicNpcVisitSequence,
+            acknowledgedInventory().revision, mImpl->dynamicQuoteSent, std::chrono::steady_clock::now())
+        || persistentNpcId(result->exchange.expectedNpc.cell, result->nativeRef) != result->exchange.id)
+        return std::nullopt;
     return result;
 }
 
@@ -2137,6 +2142,7 @@ bool mwmp::ClientSession::poll()
             {
                 mImpl->journalReceived.erase(guid.g);
                 mImpl->dialogueReceived.erase(guid.g);
+                std::erase_if(mImpl->doorRequests, [&](const auto& queued) { return queued.sender == guid.g; });
             }
             mImpl->remote.insert_or_assign(guid.g, std::move(value));
             mImpl->remoteReceived.insert_or_assign(guid.g, std::chrono::steady_clock::now());

@@ -49,7 +49,7 @@ namespace mwmp
         {
             const auto ptr = resolveRef(entry.ref, id);
             if (!ptr.isEmpty() && ptr.mRef == entry.identity) world.deleteObject(ptr);
-            mDirectory.erase(id);
+            mDirectory.eraseIf(mGeneration, id, entry.ref);
         }
     public:
         bool configure(std::string_view base)
@@ -184,7 +184,13 @@ namespace mwmp
                 // Moving a native reference can invalidate the original Ptr.
                 // Re-resolve the registered reference before applying rotation.
                 const auto moved = resolve(id);
-                if (!moved.isEmpty() && moved.getCell() == player.getCell() && local.rotation != pose.rotation)
+                if (moved.isEmpty() || moved.getCell() != player.getCell())
+                {
+                    remove(world, id, it->second);
+                    mEntries.erase(it);
+                    continue;
+                }
+                if (local.rotation != pose.rotation)
                     world.rotateObject(moved, osg::Vec3f(pose.rotation[0], pose.rotation[1], pose.rotation[2]));
             }
             // Observe a stable candidate among bound fixture proxies only.
@@ -212,6 +218,11 @@ namespace mwmp
                 mSelectedTarget = selected;
                 Log(Debug::Info) << "MT_NATIVE_FIXTURE_TARGET_CHANGED " << selected;
             }
+        }
+        bool hasNativeBody(RemotePlayerId id) const
+        {
+            const auto ptr = resolve(id);
+            return !ptr.isEmpty() && ptr.getRefData().isEnabled() && ptr.getRefData().getBaseNode();
         }
         std::size_t count() const { return mEntries.size(); }
     };

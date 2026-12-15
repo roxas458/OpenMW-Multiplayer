@@ -1,4 +1,5 @@
 #pragma once
+#include <chrono>
 #include <components/openmw-mp/PersistentDynamicNpcs.hpp>
 #include <components/openmw-mp/PersistentNpcInventory.hpp>
 
@@ -224,6 +225,17 @@ namespace mwmp
             && e.expectedNpc.reference == e.id && validNpcInventoryEvidence(e.expectedNpc, true)
             && decodeItemInstance(e.item).has_value() && e.count && e.count <= maxContainerItemCount;
     }
+    // Advisory quote only: a newer cell visit or inventory revision makes
+    // the old result unusable even if the native reference still resolves.
+    inline bool dynamicQuoteContextMatches(const DynamicExchangeQuote& quote, const PlayerCell& cell,
+        std::uint32_t visit, std::uint32_t inventoryRevision,
+        std::chrono::steady_clock::time_point sent, std::chrono::steady_clock::time_point now)
+    {
+        return quote.visit && quote.visit == visit && quote.exchange.playerRevision
+            && quote.exchange.playerRevision == inventoryRevision && cell.kind != CellKind::Unavailable
+            && quote.exchange.expectedNpc.cell == cell && now >= sent && now - sent < std::chrono::seconds(2);
+    }
+
     inline bool writeDynamicExchangeQuote(RakNet::BitStream& out, RakNet::RakNetGUID sender,
         const DynamicExchangeQuote& q, bool response)
     {

@@ -41,6 +41,13 @@ namespace mwmp
                 if (value == handle) return id;
             return {};
         }
+        bool eraseIf(std::uint64_t generation, std::uint64_t player, const Handle& handle)
+        {
+            const auto found = mActors.find(player);
+            if (generation != mGeneration || found == mActors.end() || !(found->second == handle)) return false;
+            mActors.erase(found);
+            return true;
+        }
         void erase(std::uint64_t player) { mActors.erase(player); }
         void clear() { mActors.clear(); }
     };
@@ -52,7 +59,9 @@ namespace mwmp
         if (!directory.bind(1, 10, 100) || directory.bind(1, 11, 100)) return false;
         if (!directory.bind(1, 11, 101) || directory.resolve(1, 10) != 100
             || directory.playerFor(1, 101) != 11 || directory.resolve(2, 10)) return false;
-        if (!directory.bind(1, 10, 102) || directory.playerFor(1, 100)) return false;
+        if (!directory.bind(1, 10, 102) || directory.playerFor(1, 100)
+            || directory.eraseIf(1, 10, 100) || directory.eraseIf(2, 10, 102)
+            || directory.resolve(1, 10) != 102) return false;
         directory.erase(11);
         if (directory.resolve(1, 11) || !directory.reset(2) || directory.resolve(2, 10)) return false;
         if (directory.bind(1, 10, 103) || !directory.bind(2, 10, 104)) return false;
