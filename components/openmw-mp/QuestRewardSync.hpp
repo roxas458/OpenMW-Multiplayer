@@ -46,6 +46,17 @@ namespace mwmp
         return reward;
     }
 
+    // A decrease is evidence of consumption, not permission to remove a peer's item.
+    inline bool questItemDecrease(const InventoryItems& before, const InventoryItems& after)
+    {
+        for (const auto& [id, count] : before)
+        {
+            const auto found = after.find(id);
+            if (found == after.end() || found->second < count) return true;
+        }
+        return false;
+    }
+
     struct QuestRewardLedger
     {
         std::vector<QuestRewardObservation> entries;
@@ -64,6 +75,17 @@ namespace mwmp
             if (entries.size() >= maxRewardObservations) { complete = false; return false; }
             entries.push_back(reward);
             return true;
+        }
+        // Keep positive observations even for mixed effects, but never treat
+        // a decrease, ambiguous stage, or partial inventory as a replayable result.
+        void observe(const JournalValues& before, const JournalValues& after,
+            const InventoryItems& oldItems, const InventoryItems& newItems)
+        {
+            if (before.history == after.history && before.quests == after.quests) return;
+            if (oldItems == newItems) return;
+            const auto reward = observeQuestReward(before, after, oldItems, newItems);
+            if (reward) record(*reward);
+            if (!reward || questItemDecrease(oldItems, newItems)) complete = false;
         }
         void attach(JournalValues& values) const
         {

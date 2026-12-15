@@ -140,6 +140,7 @@ namespace mwmp
         const DialogueSession& acknowledgedDialogue() const;
         const std::map<RemotePlayerId, DialogueSession>& remoteDialogues() const;
         bool isDialogueFresh(RemotePlayerId owner) const;
+        bool isJournalFresh(RemotePlayerId owner) const;
         bool publishRegionWeather(const PlayerCell& cell, const std::string& region, std::int32_t target);
         const RegionalWeather& regionalWeather() const;
         bool publishGlobals(const SharedGlobals& values);

@@ -38,7 +38,7 @@ namespace mwmp
             print("Follow journal entries with /mt questfollow <id> or /mt questfollowfinish <id> (includes simple completion).");
             print("Stop with /mt questunfollow [id].");
             print("Quest actions: /mt questapply | /mt questfinish | /mt questrewards | /mt questauthority");
-            print("Dialogue: /mt dialogues | /mt dialoguetopics | /mt dialoguechoices");
+            print("Dialogue: /mt dialogues | /mt dialoguetopics | /mt dialoguechoices | /mt dialogueresults");
         }
         else if (command == "/mt disconnect")
         {
@@ -359,6 +359,33 @@ namespace mwmp
             }
             if (session.remoteJournals().empty()) print("No remote journal evidence received.");
             print("Observed net inventory gains only; no items are granted or transferred.");
+        }
+        else if (command == "/mt dialogueresults")
+        {
+            unsigned count = 0;
+            for (const auto& [owner, dialogue] : session.remoteDialogues())
+            {
+                if (!session.isDialogueFresh(owner) || !session.isJournalFresh(owner)) continue;
+                const auto snapshot = session.remoteJournals().find(owner);
+                if (snapshot == session.remoteJournals().end()) continue;
+                const auto& values = snapshot->second.values;
+                const auto& actor = dialogue.values;
+                print(actor.baseId + " / topic " + (actor.topicId.empty() ? std::string("(none)") : actor.topicId));
+                if (actor.choices.selection) print("  Observed choice: " + std::to_string(actor.choices.selected));
+                print("  Journal revision " + std::to_string(snapshot->second.revision)
+                    + (values.historyComplete && values.rewardHistoryComplete ? "" : " (partial evidence)"));
+                if (!values.history.empty())
+                {
+                    const auto& stage = values.history.back();
+                    const auto authority = session.questAuthority().entries.find(stage.quest);
+                    print("  Latest journal record: " + stage.quest + " / " + stage.info + " : " + std::to_string(stage.index));
+                    if (authority != session.questAuthority().entries.end() && authority->second.stage == stage)
+                        print(authority->second.rewardObserved ? "  Server has reward evidence for this stage." : "  Server has no confirmed reward flag for this stage.");
+                }
+                ++count;
+            }
+            if (!count) print("No fresh dialogue and journal pair received.");
+            print("Concurrent observations only; no causal link, script replay or item grant.");
         }
         else if (command == "/mt dialogues" || command == "/mt dialoguetopics" || command == "/mt dialoguechoices")
         {

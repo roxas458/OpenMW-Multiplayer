@@ -1252,6 +1252,14 @@ bool mwmp::ClientSession::hasDialogueGrant(const DialogueValues& actor) const
 }
 const mwmp::DialogueSession& mwmp::ClientSession::acknowledgedDialogue() const { return mImpl->acceptedDialogue; }
 const std::map<mwmp::RemotePlayerId, mwmp::DialogueSession>& mwmp::ClientSession::remoteDialogues() const { return mImpl->dialogues; }
+bool mwmp::ClientSession::isJournalFresh(RemotePlayerId owner) const
+{
+    const auto stamp = mImpl->journalReceived.find(owner);
+    return isRemotePlayerFresh(owner) && mImpl->journals.contains(owner)
+        && stamp != mImpl->journalReceived.end()
+        && journalFresh(stamp->second, std::chrono::steady_clock::now());
+}
+
 bool mwmp::ClientSession::isDialogueFresh(RemotePlayerId owner) const
 {
     const auto value = mImpl->dialogues.find(owner);

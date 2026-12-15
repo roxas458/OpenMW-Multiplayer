@@ -200,41 +200,38 @@ namespace mwmp
                     const auto& journal = *journals.at(track.owner);
                     entry.status = QuestAuthorityStatus::Active;
                     entry.journalRevision = journal.revision;
-                    entry.rewardObserved = journal.values.rewardHistoryComplete && std::any_of(journal.values.rewards.begin(), journal.values.rewards.end(),
-                        [&](const auto& reward) { return reward.stage == entry.stage; });
-                    if (journal.values.rewardHistoryComplete)
-                        for (const auto& reward : journal.values.rewards)
-                        {
-                            if (std::find(track.committed.history.begin(), track.committed.history.end(), reward.stage)
-                                == track.committed.history.end()) continue;
-                            const auto old = std::find_if(track.rewards.begin(), track.rewards.end(),
-                                [&](const auto& v) { return v.stage == reward.stage; });
-                            if (old != track.rewards.end() && *old == reward) continue;
-                            if (old != track.rewards.end() || track.rewards.size() >= maxRewardObservations)
-                            {
-                                if (track.evidenceConsistent) { track.evidenceConsistent = false; evidenceChanged = true; }
-                                continue;
-                            }
-                            track.rewards.push_back(reward); evidenceChanged = true;
-                        }
                 }
-                // A different observation for a committed stage is ambiguous evidence,
-                // even if it comes from a non-owner. Never infer a reward grant.
+                // A report may contribute positive evidence for an exact committed
+                // record even if it is not the current owner. Partial ledgers can
+                // still contain known observations; they never prove absence.
                 for (const auto& [reporter, path] : candidates)
                 {
+                    if (!authorityPrefix(path, track.committed) && !authorityPrefix(track.committed, path)) continue;
                     const auto& journal = *journals.at(reporter);
-                    if (!journal.values.rewardHistoryComplete) continue;
                     for (const auto& observed : journal.values.rewards)
                     {
-                        if (std::find(path.history.begin(), path.history.end(), observed.stage) == path.history.end())
-                            continue;
+                        if (std::find(path.history.begin(), path.history.end(), observed.stage) == path.history.end()
+                            || std::find(track.committed.history.begin(), track.committed.history.end(), observed.stage)
+                                == track.committed.history.end()) continue;
                         const auto old = std::find_if(track.rewards.begin(), track.rewards.end(),
                             [&](const auto& known) { return known.stage == observed.stage; });
-                        if (old != track.rewards.end() && *old != observed && track.evidenceConsistent)
+                        if (old != track.rewards.end() && *old == observed) continue;
+                        if (old != track.rewards.end() || track.rewards.size() >= maxRewardObservations)
                         {
-                            track.evidenceConsistent = false;
-                            evidenceChanged = true;
+                            if (track.evidenceConsistent) { track.evidenceConsistent = false; evidenceChanged = true; }
+                            continue;
                         }
+                        track.rewards.push_back(observed);
+                        evidenceChanged = true;
+                    }
+                    // If the current owner reports an incomplete ledger, do not
+                    // authorize replay on a replacement owner after disconnect.
+                    if (reporter == track.owner && path.history == track.committed.history
+                        && path.finished == track.committed.finished && !journal.values.rewardHistoryComplete
+                        && track.evidenceConsistent)
+                    {
+                        track.evidenceConsistent = false;
+                        evidenceChanged = true;
                     }
                 }
                 // After a handoff, the new owner's journal may omit a reward

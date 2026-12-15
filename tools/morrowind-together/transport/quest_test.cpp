@@ -1,4 +1,5 @@
 #include <components/openmw-mp/QuestStageSync.hpp>
+#include <components/openmw-mp/QuestRewardSync.hpp>
 #include <components/openmw-mp/QuestAuthority.hpp>
 #include <components/openmw-mp/DialogueSession.hpp>
 #include <iostream>
@@ -99,6 +100,34 @@ int main()
     check(restored.refresh({{34, &guest}}));
     check(restored.snapshot.entries.at(id).status == QuestAuthorityStatus::Conflict);
     check(validQuestAuthority(restored.snapshot));
+
+    // A non-owner's known item observation survives a server restart.
+    QuestAuthorityRegistry shared;
+    PlayerJournal leader{1, b}, follower{1, b};
+    follower.values.rewards.push_back({second, {{"quest item", 1}}});
+    follower.values.rewardHistoryComplete = false;
+    check(shared.refresh({{33, &leader}, {34, &follower}}));
+    check(shared.snapshot.entries.at(id).owner == 33 && shared.snapshot.entries.at(id).rewardObserved);
+    check(shared.storageChanged && shared.persistentQuests().at(id).rewards.size() == 1);
+    check(!shared.refresh({{33, &leader}, {34, &follower}}));
+    check(!shared.storageChanged);
+    QuestAuthorityRegistry recovered;
+    check(recovered.restore(shared.persistentQuests()));
+    check(recovered.refresh({{33, &leader}}));
+    check(recovered.snapshot.entries.at(id).rewardObserved);
+    // Consumption is not an executable transfer, and mixed effects remain incomplete.
+    QuestRewardLedger mixed;
+    mixed.observe(a, b, {{"ingredient", 2}}, {{"ingredient", 1}, {"quest item", 1}});
+    check(!mixed.complete && mixed.entries.size() == 1);
+    QuestRewardLedger consumed;
+    consumed.observe(a, b, {{"ingredient", 1}}, {});
+    check(!consumed.complete && consumed.entries.empty());
+    leader.values.rewardHistoryComplete = false;
+    ++leader.revision;
+    check(recovered.refresh({{33, &leader}}));
+    check(recovered.snapshot.entries.at(id).status == QuestAuthorityStatus::Conflict);
+    check(!recovered.persistentQuests().at(id).rewardHistoryComplete);
+    check(validQuestAuthority(recovered.snapshot));
 
     DialogueValues actor{true, PlayerCell::interior("inn"), 7, 23, "actor"};
     auto caseVariant = actor;
