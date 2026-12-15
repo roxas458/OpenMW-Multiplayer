@@ -20,3 +20,5 @@ RC4.9.4 explicit Windows stability validation: profile lock, fresh/imported prof
 RC4.9.4 retry: handle missing-file status portably in startup recovery and print precise failing test diagnostics instead of an uncaught MSVC exception. Retain all ten tests.
 
 RC4.9.4 retry 2: all ten transport regressions passed in run 49447077148; fix C3535/C2440 in savegamedialog.cpp by retaining the NotNullPtr returned from getStateManager. Rebuild full client, launcher and upstream tests.
+
+RC4.11.2 explicit Windows validation: source baseline f3f2a4ce000248e4d0317b7562a7fc183642ef56. Compile full client, server and launcher; run transport, persistence, graphical runtime and original OpenMW regressions; package only on success. Validate accumulated changes after RC4.9.4 before expanding cooperative quests. No gameplay changes or release publication; FPS, RAM and real campaign tests remain separate.
