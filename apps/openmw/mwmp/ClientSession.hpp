@@ -104,6 +104,7 @@ namespace mwmp
         bool publishDynamicNpcAi(const PlayerCell& cell, const NpcState& actor, const std::optional<DynamicAiSequence>& packages);
         std::optional<DynamicAiSequence> takeDynamicNpcAi(const PlayerCell& cell, std::uint32_t id, std::uint32_t nativeRef, const std::string& base);
         std::optional<NpcInventoryRecoveryOffer> takeDynamicNpcInventoryRecovery(const NpcInventoryEvidence& observed);
+        void finishDynamicNpcInventoryRecovery(const NpcInventoryEvidence& observed, bool success);
         std::optional<NpcInventoryRecoveryOffer> takeNpcInventoryRecovery(const NpcInventoryEvidence& observed);
         const std::map<NpcOwnerCell, NpcBatch>& npcSnapshots() const;
         std::optional<NpcBatch> takeNpcRecoverySeed(const PlayerCell& cell);
