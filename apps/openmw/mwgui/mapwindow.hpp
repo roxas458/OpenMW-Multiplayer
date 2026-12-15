@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 #include <array>
+#include <functional>
 #include <components/openmw-mp/PartyHudModel.hpp>
 
 #include <osg/Vec2f>
@@ -205,6 +206,7 @@ namespace MWGui
         void onOpen() override;
 
         void showDeleteButton(bool show);
+        void showShareButton(bool show);
         bool getDeleteButtonShown();
         void setText(const std::string& text);
         std::string getText();
@@ -213,6 +215,7 @@ namespace MWGui
 
         EventHandle_Void eventDeleteClicked;
         EventHandle_Void eventOkClicked;
+        EventHandle_Void eventShareClicked;
 
         ControllerButtons* getControllerButtons() override;
 
@@ -220,11 +223,13 @@ namespace MWGui
         void onCancelButtonClicked(MyGUI::Widget* sender);
         void onOkButtonClicked(MyGUI::Widget* sender);
         void onDeleteButtonClicked(MyGUI::Widget* sender);
+        void onShareButtonClicked(MyGUI::Widget* sender);
 
         MyGUI::TextBox* mTextEdit;
         MyGUI::Button* mOkButton;
         MyGUI::Button* mCancelButton;
         MyGUI::Button* mDeleteButton;
+        MyGUI::Button* mShareButton;
 
         bool onControllerButtonEvent(const SDL_ControllerButtonEvent& arg) override;
         size_t mControllerFocus = 0;
@@ -253,6 +258,8 @@ namespace MWGui
 
         void setGlobalMapPlayerPosition(float worldX, float worldY);
         void setGlobalPartyMarkers(const std::vector<mwmp::PartyHudRow>& rows);
+        void setPartyMapContext(mwmp::PartyMapContext context) { mPartyMapContext = context; }
+        void setPartyMapShare(std::function<bool(const mwmp::PartyMapContext&, const mwmp::PartyWaypoint&)> handler) { mPartyMapShare = std::move(handler); }
         void setGlobalMapPlayerDir(const float x, const float y);
 
         void ensureGlobalMapLoaded();
@@ -337,6 +344,10 @@ namespace MWGui
 
         EditNoteDialog mEditNoteDialog;
         ESM::CustomMarker mEditingMarker;
+        mwmp::PartyMapContext mPartyMapContext, mShareContext;
+        mwmp::PartyWaypoint mSharePoint;
+        std::function<bool(const mwmp::PartyMapContext&, const mwmp::PartyWaypoint&)> mPartyMapShare;
+        void onNoteShare();
 
         void onPinToggled() override;
         void onTitleDoubleClicked() override;

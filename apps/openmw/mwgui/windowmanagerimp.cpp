@@ -877,6 +877,10 @@ namespace MWGui
         }
     }
 
+    void WindowManager::setPartyMapContext(mwmp::PartyMapContext context)
+    { if (mMap) mMap->setPartyMapContext(context); }
+    void WindowManager::setPartyMapShare(std::function<bool(const mwmp::PartyMapContext&, const mwmp::PartyWaypoint&)> handler)
+    { if (mMap) mMap->setPartyMapShare(std::move(handler)); }
     void WindowManager::updatePartyNameplates(const std::vector<mwmp::PartyNameplate>& plates)
     {
         if (mHud) mHud->setPartyNameplates(mHudEnabled && !isGuiMode() ? plates : std::vector<mwmp::PartyNameplate>{});

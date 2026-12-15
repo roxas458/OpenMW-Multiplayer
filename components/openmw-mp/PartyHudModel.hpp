@@ -3,6 +3,7 @@
 #include <components/openmw-mp/PlayerStatistics.hpp>
 #include <array>
 #include <components/openmw-mp/PlayerSnapshot.hpp>
+#include <components/openmw-mp/PartyWaypoints.hpp>
 #include <optional>
 #include <cmath>
 #include <string>
@@ -54,6 +55,23 @@ namespace mwmp
         return validCell(cell) && cell.kind == CellKind::Exterior && cell.id == "sys::default"
             && std::isfinite(p[0]) && std::isfinite(p[1]) && std::abs(p[0]) <= 1e8f && std::abs(p[1]) <= 1e8f;
     }
+    struct PartyMapContext
+    {
+        std::uint64_t session = 0, game = 0, party = 0;
+        std::uint32_t revision = 0;
+        bool operator==(const PartyMapContext&) const = default;
+        explicit operator bool() const { return party && revision; }
+    };
+    inline std::optional<double> waypointDistance(const PlayerCell& cell, const std::array<float, 3>& pos, const PartyWaypoint& point)
+    {
+        auto other = point.position;
+        if (point.planar) other[2] = pos[2];
+        return partyDistance(cell, pos, point.cell, other);
+    }
+    inline std::string waypointLabel(std::uint64_t id, const PartyWaypoint& point)
+    {
+        return point.name.empty() ? "#" + std::to_string(id) : point.name;
+    }
     struct PartyNameplate
     {
         std::string name;
@@ -70,6 +88,7 @@ namespace mwmp
         std::array<float, 3> position{};
         bool hasPosition = false;
         bool waypoint = false, activeGoal = false;
+        WaypointCategory category = WaypointCategory::General;
         bool operator==(const PartyHudRow&) const = default;
     };
     struct PartyHudOptions

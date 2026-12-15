@@ -1,5 +1,6 @@
 #include "mapwindow.hpp"
 #include "../mwmp/PlayerCellCapture.hpp"
+#include "../mwmp/CoopLocale.hpp"
 
 #include <osg/Texture2D>
 
@@ -843,6 +844,7 @@ namespace MWGui
 
         mEditNoteDialog.setVisible(false);
         mEditNoteDialog.eventOkClicked += MyGUI::newDelegate(this, &MapWindow::onNoteEditOk);
+        mEditNoteDialog.eventShareClicked += MyGUI::newDelegate(this, &MapWindow::onNoteShare);
         mEditNoteDialog.eventDeleteClicked += MyGUI::newDelegate(this, &MapWindow::onNoteEditDelete);
 
         setCoord(500, 0, 320, 300);
@@ -903,6 +905,30 @@ namespace MWGui
         }
     }
 
+    void MapWindow::onNoteShare()
+    {
+        if (!mPartyMapShare || !mShareContext || mShareContext != mPartyMapContext) return;
+        auto point = mSharePoint;
+        const auto text = mEditNoteDialog.getText();
+        const auto line = text.find_first_of("\r\n");
+        point.name = text.substr(0, line);
+        if (line != std::string::npos)
+        {
+            point.description = text.substr(line + 1);
+            for (auto& ch : point.description) if (ch == '\r' || ch == '\n' || ch == '\t') ch = ' ';
+        }
+        if (!mwmp::validPartyWaypoint(point) || !mPartyMapShare(mShareContext, point))
+        {
+            MWBase::Environment::get().getWindowManager()->messageBox(
+                mwmp::coopText("[MT] Cannot share note. Check permissions; first line max 64 UTF-8 bytes, description max 128.",
+                    "[MT] Не удалось отправить. Проверьте права: название до 64 байт UTF-8, описание до 128."),
+                ShowInDialogueMode_Never);
+            return;
+        }
+        mShareContext = {};
+        mEditNoteDialog.setVisible(false);
+    }
+
     void MapWindow::onNoteEditOk()
     {
         if (mEditNoteDialog.getDeleteButtonShown())
@@ -934,6 +960,8 @@ namespace MWGui
 
     void MapWindow::onCustomMarkerDoubleClicked(MyGUI::Widget* sender)
     {
+        mShareContext = {};
+        mEditNoteDialog.showShareButton(false);
         mEditingMarker = *sender->getUserData<ESM::CustomMarker>();
         mEditNoteDialog.setText(mEditingMarker.mNote);
         mEditNoteDialog.showDeleteButton(true);
@@ -942,6 +970,9 @@ namespace MWGui
 
     void MapWindow::onMapDoubleClicked(MyGUI::Widget* /*sender*/)
     {
+        if (!mActiveCell) return;
+        mShareContext = {};
+        mEditNoteDialog.showShareButton(false);
         MyGUI::IntPoint clickedPos = MyGUI::InputManager::getInstance().getMousePosition();
 
         MyGUI::IntPoint widgetPos = clickedPos - mEventBoxLocal->getAbsolutePosition();
@@ -967,6 +998,15 @@ namespace MWGui
         ESM::RefId clickedId = getCellIdInWorldSpace(*mActiveCell, x, y);
 
         mEditingMarker.mCell = clickedId;
+        if (mPartyMapContext && mPartyMapShare)
+        {
+            auto cell = mwmp::captureCell(*mActiveCell);
+            if (cell.kind == mwmp::CellKind::Exterior) cell = mwmp::PlayerCell::exterior(cell.id, x, y);
+            mSharePoint = {cell, {worldPos.x(), worldPos.y(), 0.f}};
+            mSharePoint.planar = true;
+            if (mwmp::waypointInMapScope(mSharePoint, mwmp::captureCell(*mActiveCell)))
+            { mShareContext = mPartyMapContext; mEditNoteDialog.showShareButton(true); }
+        }
 
         mEditNoteDialog.setVisible(true);
         mEditNoteDialog.showDeleteButton(false);
@@ -1422,6 +1462,7 @@ namespace MWGui
     {
         setPartyMarkers({});
         setGlobalPartyMarkers({});
+        mPartyMapContext = {}; mShareContext = {}; mEditNoteDialog.showShareButton(false);
         mMarkers.clear();
 
         mGlobalMapRender->clear();
@@ -1569,6 +1610,9 @@ namespace MWGui
         getWidget(mOkButton, "OkButton");
         getWidget(mCancelButton, "CancelButton");
         getWidget(mDeleteButton, "DeleteButton");
+        getWidget(mShareButton, "PartyShareButton");
+        mShareButton->setVisible(false);
+        mShareButton->eventMouseButtonClick += MyGUI::newDelegate(this, &EditNoteDialog::onShareButtonClicked);
         getWidget(mTextEdit, "TextEdit");
 
         mCancelButton->eventMouseButtonClick += MyGUI::newDelegate(this, &EditNoteDialog::onCancelButtonClicked);
@@ -1580,6 +1624,17 @@ namespace MWGui
             mControllerButtons.mA = "#{Interface:OK}";
             mControllerButtons.mB = "#{Interface:Cancel}";
         }
+    }
+
+    void EditNoteDialog::showShareButton(bool show)
+    {
+        mShareButton->setCaption(mwmp::coopText("Share with party", "В отряд"));
+        mShareButton->setVisible(show);
+    }
+
+    void EditNoteDialog::onShareButtonClicked(MyGUI::Widget* /*sender*/)
+    {
+        eventShareClicked();
     }
 
     void EditNoteDialog::showDeleteButton(bool show)

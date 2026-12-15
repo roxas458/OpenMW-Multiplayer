@@ -3,6 +3,7 @@
 #include <MyGUI_Button.h>
 #include <MyGUI_ListBox.h>
 #include <MyGUI_TextBox.h>
+#include <MyGUI_TextIterator.h>
 #include <array>
 #include <sstream>
 #include <vector>
@@ -60,12 +61,12 @@ namespace MWGui
                 if (refresh && lines.size() == mLines.size())
                 {
                     for (std::size_t i = 0; i < lines.size(); ++i)
-                        if (lines[i] != mLines[i]) mRows->setItemNameAt(i, MyGUI::UString(lines[i]));
+                        if (lines[i] != mLines[i]) mRows->setItemNameAt(i, MyGUI::UString(MyGUI::TextIterator::toTagsString(lines[i])));
                 }
                 else
                 {
                     mRows->removeAllItems();
-                    for (const auto& row : lines) mRows->addItem(MyGUI::UString(row));
+                    for (const auto& row : lines) mRows->addItem(MyGUI::UString(MyGUI::TextIterator::toTagsString(row)));
                 }
                 mLines = std::move(lines);
             }

@@ -69,10 +69,11 @@ namespace mwmp
             PartyHudRow row;
             row.waypoint = true; row.activeGoal = group.waypoints.active == id;
             row.cell = point.cell; row.position = point.position; row.hasPosition = true;
-            row.label = std::string(coopText("Goal #", "Цель №")) + std::to_string(id);
+            row.category = point.category;
+            row.label = std::string(coopText("Goal ", "Цель ")) + waypointLabel(id, point);
             if (options.distance)
             {
-                const auto distance = partyDistance(local, position, row.cell, row.position);
+                const auto distance = waypointDistance(local, position, point);
                 row.label += distance ? " · " + std::to_string(static_cast<unsigned>(*distance)) + coopText(" u", " ед.")
                     : coopText(" · other area", " · другая область");
             }

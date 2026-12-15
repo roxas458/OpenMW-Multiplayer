@@ -1101,6 +1101,11 @@ void OMW::Engine::go()
             else throw std::runtime_error("OpenMW Multiplayer connection failed (" + std::to_string(result) + "): "
                 + std::string(mwmp::connectionErrorText(result)));
         }
+        mWindowManager->setPartyMapShare([this, &mtRecoveryFailed](const mwmp::PartyMapContext& context, const mwmp::PartyWaypoint& point) {
+            if (!mMtSession || mMtRemoteValidation || mtRecoveryFailed || !mwmp::coopMenuAvailable
+                || context.session != mMtSession->sessionGeneration() || context.game != mStateManager->gameGeneration()) return false;
+            return mMtSession->requestWaypoint(mwmp::PartyAction::WaypointCreate, 0, context.party, context.revision, &point);
+        });
         mWindowManager->setMtDialogueHandler([this, &mtDialogue](const MWWorld::Ptr& actor) {
             return mMtSession && !mMtRemoteValidation
                 && mtDialogue.intercept(*mMtSession, *mWorld, *mWindowManager, actor);
@@ -1565,6 +1570,10 @@ void OMW::Engine::go()
         mtCoopMenu.update(mwmp::coopMenuAvailable ? mMtSession.get() : nullptr,
             *mWindowManager, mtFollow, mStateManager->gameGeneration());
         const bool partyHudAvailable = mwmp::coopMenuAvailable && mMtSession->partyReady() && mMtSession->party().id;
+        mwmp::PartyMapContext mapContext;
+        if (partyHudAvailable && (mMtSession->isLocalPlayer(mMtSession->party().leader) || mMtSession->party().waypoints.memberCreate))
+            mapContext = {mMtSession->sessionGeneration(), mStateManager->gameGeneration(), mMtSession->party().id, mMtSession->party().waypoints.revision};
+        mWindowManager->setPartyMapContext(mapContext);
         if ((!partyHudAvailable || !mtCoopMenu.hudOptions().nameplates || mWindowManager->isGuiMode()) && mtNameplatesActive)
         { mWindowManager->updatePartyNameplates({}); mtNameplatesActive = false; }
         if (!partyHudAvailable && mtPartyHudActive)
@@ -1579,6 +1588,7 @@ void OMW::Engine::go()
             if (!player.isEmpty() && player.isInCell())
             {
                 const auto& pos = player.getRefData().getPosition();
+                mtCoopMenu.observeGoal(*mMtSession, *mWindowManager, mwmp::captureCell(*player.getCell()->getCell()), {pos.pos[0], pos.pos[1], pos.pos[2]});
                 rows = mwmp::capturePartyHud(*mMtSession, mwmp::captureCell(*player.getCell()->getCell()),
                     {pos.pos[0], pos.pos[1], pos.pos[2]}, mtCoopMenu.hudOptions());
             }
@@ -2615,6 +2625,8 @@ void OMW::Engine::go()
         mStateManager->setMtCheckpointSaved({});
         mStateManager->setMtExactSaveContent(false);
         mMtSession->setTransferCheckpointHook({});
+        mWindowManager->setPartyMapShare({});
+        mWindowManager->setPartyMapContext({});
         mWindowManager->setMtDialogueHandler({});
         mWindowManager->setInteractiveConsoleHandler({});
         mWorld->setMtContainerHandler({});
