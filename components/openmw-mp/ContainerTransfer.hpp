@@ -128,6 +128,17 @@ namespace mwmp
         return changed;
     }
 
+    // Apply the same durable container and pickup state whether progress or
+    // the authenticated live snapshot arrives first. This does not create a
+    // live lease or insert missing object identities; server transfer checks
+    // still require an exact live object and archive revision.
+    inline bool reconcileSharedObjectPayloads(ObjectBatch& batch, const CellProgress& progress)
+    {
+        const bool containers = reconcileContainerPayloads(batch, progress);
+        const bool ground = reconcileGroundCounts(batch, progress);
+        return containers || ground;
+    }
+
     struct ContainerPlan
     {
         ContainerSnapshot contents;

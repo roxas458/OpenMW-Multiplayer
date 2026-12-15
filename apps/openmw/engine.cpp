@@ -1218,7 +1218,27 @@ void OMW::Engine::go()
             if (!mMtSession || mMtRemoteValidation) return false;
             if (action != MWBase::MtContainerAction::Inspect && !mMtSession->pendingTransfer())
                 mtTransferGame = mStateManager->gameGeneration();
-            return mwmp::handleContainerAction(*mMtSession, mWorld->getPlayerPtr(), ptr, action, item, count);
+            const bool handled = mwmp::handleContainerAction(*mMtSession, mWorld->getPlayerPtr(), ptr, action, item, count);
+            if (!handled && action == MWBase::MtContainerAction::Inspect && !ptr.isEmpty()
+                && ptr.isInCell() && ptr.getType() == ESM::REC_CONT)
+            {
+                const auto cell = mwmp::captureCell(*ptr.getCell()->getCell());
+                const auto ref = ptr.getCellRef().getRefNum();
+                const auto base = ptr.getCellRef().getRefId().toString();
+                const auto progress = mMtSession->cellProgress().find(cell);
+                const bool archive = progress != mMtSession->cellProgress().end() && progress->second.archive.has_value();
+                const auto* canonical = mMtSession->sharedContainer(cell, {ref.mContentFile, ref.mIndex}, base);
+                Log(Debug::Info) << "MT_CONTAINER_INSPECT_WAIT base=" << base
+                    << " file=" << ref.mContentFile << " ref=" << ref.mIndex
+                    << " replay=" << mMtSession->worldReplayReady()
+                    << " localAuthority=" << mMtSession->hasLocalObjectAuthority(cell)
+                    << " remoteAuthority=" << mMtSession->hasRemoteObjectAuthority(cell)
+                    << " archive=" << archive
+                    << " canonical=" << (canonical != nullptr)
+                    << " eligible=" << mwmp::ordinarySharedContainer(ptr)
+                    << " nativePayload=" << mwmp::captureNativeContainer(ptr).present;
+            }
+            return handled;
         });
         mWorld->setMtGroundTakeHandler([this, &mtTransferGame, &mtGroundItems](const MWWorld::Ptr& ptr) {
             if (!mMtSession || mMtRemoteValidation) return false;
@@ -2368,9 +2388,11 @@ void OMW::Engine::go()
                     if (haveLocal && !mMtRemoteValidation && mMtSession->worldReplayReady() && now >= mtNextObject)
                     {
                         const auto player = mWorld->getPlayerPtr();
-                        for (const auto& [objectCell, store] : mwmp::activeNpcCells(player, mWorld->getWorldScene()))
-                        {
-                            if (mMtSession->hasRemoteObjectAuthority(objectCell)) continue;
+                        const auto activeObjects = mwmp::activeNpcCells(player, mWorld->getWorldScene());
+                        // Publish the current cell first. Neighboring exterior cells can
+                        // be expensive to capture and must not starve the interaction cell.
+                        const auto publishCell = [&](const mwmp::PlayerCell& objectCell, MWWorld::CellStore* store) {
+                            if (mMtSession->hasRemoteObjectAuthority(objectCell)) return;
                             const auto archive = mMtSession->cellProgress().find(objectCell);
                             if (!mMtSession->hasLocalObjectAuthority(objectCell)
                                 && archive != mMtSession->cellProgress().end() && archive->second.archive)
@@ -2396,7 +2418,11 @@ void OMW::Engine::go()
                                 [&](const MWWorld::Ptr& ptr) { return mtGroundItems.isReplica(ptr); },
                                 mMtSession->hasLocalObjectAuthority(objectCell));
                             mMtSession->publishObjects(objectCell, objects, complete, true);
-                        }
+                        };
+                        if (const auto current = activeObjects.find(cell); current != activeObjects.end())
+                            publishCell(current->first, current->second);
+                        for (const auto& [objectCell, store] : activeObjects)
+                            if (objectCell != cell) publishCell(objectCell, store);
                         mtNextObject = now + std::chrono::milliseconds(500);
                     }
                     ++mtFixtureSequence;

@@ -1726,8 +1726,7 @@ bool mwmp::ClientSession::poll()
                     for (auto& [owner, batch] : mImpl->objects)
                         if (batch.cell == cell)
                         {
-                            reconcileContainerPayloads(batch, value);
-                            reconcileGroundCounts(batch, value);
+                            reconcileSharedObjectPayloads(batch, value);
                         }
                     mImpl->progress.insert_or_assign(cell, std::move(value));
                 }
@@ -1817,7 +1816,7 @@ bool mwmp::ClientSession::poll()
             ObjectBatch value;
             if (!readObjectBatch(input, value) || value.interaction != WorldInteraction::None) continue;
             if (const auto saved = mImpl->progress.find(value.cell); saved != mImpl->progress.end())
-                reconcileGroundCounts(value, saved->second);
+                reconcileSharedObjectPayloads(value, saved->second);
             const auto remote = mImpl->remote.find(guid.g);
             if (guid == mImpl->peer->GetMyGUID() ? !npcCellInScope(mImpl->publishedCell, value.cell)
                 : remote == mImpl->remote.end() || !npcCellInScope(remote->second.cell, value.cell)) continue;

@@ -1,11 +1,7 @@
-name: OpenMW Multiplayer - 1.0.0-rc4.24.1 Windows multiplayer validation
+name: OpenMW Multiplayer - 1.0.0-rc4.24.2 Windows multiplayer validation
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'tools/morrowind-together/validation/rc4.5.request'
-  # Explicit RC4.5 validation marker or manual dispatch; never publish a release.
+  # Manual validation only. Source commits must not start a build or publish a release.
 permissions:
   contents: read
 concurrency:
@@ -34,12 +30,15 @@ jobs:
         }
         $protocol = $version.Groups[1].Value
         $browserMatches = [regex]::Matches($browser, ('b"' + $protocol + '"')).Count
-        if (!$package.Contains("protocol=$protocol;") -or !$package.Contains("Protocol $protocol'") -or $browserMatches -ne 2) {
+        if (!$package.Contains('protocol=[int]$productProtocol;') -or $browserMatches -ne 2) {
           throw 'Package or server browser protocol differs from Version.hpp'
         }
         $publicVersion = [regex]::Match($header, '#define OMWMP_VERSION\s+"([^"]+)"')
-        if (!$publicVersion.Success -or !$package.Contains("version='$($publicVersion.Groups[1].Value)'") -or !$browser.Contains('b"' + $publicVersion.Groups[1].Value + '"')) {
+        if (!$publicVersion.Success -or !$package.Contains('version=$productVersion;') -or !$browser.Contains('b"' + $publicVersion.Groups[1].Value + '"')) {
           throw 'Public OMWMP version differs between header, packaging and discovery test'
+        }
+        if (!$package.Contains('OMWMP_VERSION') -or !$package.Contains('[regex]::Escape')) {
+          throw 'Package executable checks must derive the expected version from Version.hpp'
         }
         Write-Host "Runtime, package and browser protocol verified: $protocol"
 
@@ -335,8 +334,8 @@ jobs:
       if: success()
       uses: actions/upload-artifact@v4
       with:
-        name: OMWMP-1.0.0-rc4.24.1-Windows-x64
-        path: release-output/OMWMP-1.0.0-rc4.24.1-Windows-x64/
+        name: OMWMP-1.0.0-rc4.24.2-Windows-x64
+        path: release-output/OMWMP-1.0.0-rc4.24.2-Windows-x64/
         if-no-files-found: error
         include-hidden-files: true
 

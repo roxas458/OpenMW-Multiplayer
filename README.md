@@ -15,9 +15,9 @@ Independent open-source multiplayer project based on OpenMW 0.51.0 and TES3MP, p
 
 | Component | Current state |
 | --- | --- |
-| Development candidate | 1.0.0 RC4.24.1 startup recovery and fresh local campaigns (source candidate; validation pending) |
+| Development candidate | 1.0.0 RC4.24.2 cooperative gameplay stabilization (source candidate; validation pending) |
 | Engine | OpenMW 0.51.0 |
-| Network protocol | 77 (matching RC4.24.1 client/server required) |
+| Network protocol | 77 (matching RC4.24.2 client/server required) |
 | World archive | MTW v24 (reads v23 and older supported archives; back up before upgrade) |
 | Windows x64 | Last verified: [RC4.11.2 validation](https://github.com/roxas458/OpenMW-Multiplayer/actions/runs/49473670840) |
 | Public stable release | Not yet published |
@@ -47,6 +47,8 @@ During connected gameplay, press F6 (if not bound) for the native MyGUI window w
 
 If startup recovery reports a deleted character, do not remove the journal to rejoin the old world. Close the game and stop the managed server, then use Multiplayer → Start fresh local campaign. The launcher creates an empty client profile and an independent local world, copies the previous recovery journal into a diagnostic archive, and retains the original saves and server data in place. Start the new server and choose Join My Server → New Game. The original profile remains fenced until exact recovery is possible; use the Saves tab for a separate verified server snapshot.
 
+Windows multiplayer validation is manual-only while RC4.24.2 is being stabilized. See the [two-PC retail checklist](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.24.2.md) for reproduction and acceptance steps. Automated transport and fixture tests are not retail campaign validation.
+
 ## Documentation
 
 - [Installation and two-player checks](docs/morrowind-together/RELEASE-PREPARATION-1.0.0-rc4.md)
@@ -55,6 +57,7 @@ If startup recovery reports a deleted character, do not remove the journal to re
 - [Mod compatibility](docs/morrowind-together/RC4.6.3-MOD-COMPATIBILITY.md)
 - [Lua multiplayer API](docs/morrowind-together/RC4.6.4-LUA-SYNC.md)
 - [Modded world validation](docs/morrowind-together/RC4.6.5-MODDED-WORLD.md)
+- [RC4.24.2 cooperative gameplay validation](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.24.2.md)
 - [RC4.24.1 startup recovery and fresh campaigns](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.24.1.md)
 - [RC4.24.0 cooperative NPC and companion snapshots](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.24.0.md)
 - [RC4.23.0 cooperative journal and dialogue observations](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.23.0.md)

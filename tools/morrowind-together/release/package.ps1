@@ -10,7 +10,14 @@ $build = (Resolve-Path $BuildDir).Path
 $deps = (Resolve-Path $DependencyDir).Path
 if (Test-Path $OutputDir) { throw 'Output directory must not exist' }
 $out = (New-Item -ItemType Directory $OutputDir).FullName
-$name = 'OMWMP-1.0.0-rc4.24.1-Windows-x64'
+$header = Get-Content (Join-Path $root 'components/openmw-mp/Version.hpp') -Raw
+$versionMatch = [regex]::Match($header, '#define OMWMP_VERSION\s+"([^"]+)"')
+$protocolMatch = [regex]::Match($header, '#define TES3MP_PROTO_VERSION\s+(\d+)')
+if (!$versionMatch.Success -or !$protocolMatch.Success) { throw 'Missing package version or protocol in Version.hpp' }
+$productVersion = $versionMatch.Groups[1].Value
+$productProtocol = $protocolMatch.Groups[1].Value
+$expectedExecutableVersion = 'OpenMW Multiplayer ' + [regex]::Escape($productVersion) + '.*Protocol ' + [regex]::Escape($productProtocol) + '\b'
+$name = "OMWMP-$productVersion-Windows-x64"
 $stage = Join-Path $out $name
 New-Item -ItemType Directory $stage | Out-Null
 & cmake --install $build --config Release --prefix $stage
@@ -87,7 +94,7 @@ Copy-Item docs/morrowind-together/UPSTREAM-README.md (Join-Path $docs.FullName '
 Move-Item (Join-Path $stage 'CHANGELOG.txt') (Join-Path $docs.FullName 'OpenMW-CHANGELOG.txt')
 Copy-Item docs/morrowind-together/OMWMP-REBRANDING.md (Join-Path $stage 'MT-README.md')
 Copy-Item files/launcher/images/openmw.png (Join-Path $docs.FullName 'openmw.png')
-Copy-Item docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.24.1.md (Join-Path $docs.FullName 'MT-RELEASE-NOTES.md')
+Copy-Item "docs/morrowind-together/RELEASE-NOTES-$productVersion.md" (Join-Path $docs.FullName 'MT-RELEASE-NOTES.md')
 Copy-Item docs/morrowind-together/RELEASE-PREPARATION-1.0.0-rc4.md (Join-Path $docs.FullName 'RC4-TEST-PREPARATION.md')
 # Remove remaining empty build directory skeletons, but never touch resource,
 # plugin or notice trees (some upstream empty directories may be intentional).
@@ -101,7 +108,7 @@ Get-ChildItem -LiteralPath $stage -Directory -Force -Recurse |
     }
 $commit = (& git rev-parse HEAD).Trim()
 if ($LASTEXITCODE -ne 0 -or $commit -notmatch '^[0-9a-f]{40}$') { throw 'Missing source commit' }
-@{version='1.0.0-rc4.24.1';project='OpenMW Multiplayer';protocol=77;platform='Windows-x64';sourceCommit=$commit;channel='release-candidate'} |
+@{version=$productVersion;project='OpenMW Multiplayer';protocol=[int]$productProtocol;platform='Windows-x64';sourceCommit=$commit;channel='release-candidate'} |
     ConvertTo-Json | Set-Content (Join-Path $stage 'MT-BUILD.json') -Encoding ascii
 foreach ($required in @('openmw-mp.exe','openmw-mp-server.exe','openmw-launcher.exe','openmw-wizard.exe','openmw-iniimporter.exe','platforms/qwindows.dll','Qt6Core.dll','Qt6Widgets.dll','Qt6Network.dll','openmw.cfg','defaults.bin','gamecontrollerdb.txt','resources/version','LICENSE.txt','AUTHORS.txt','tools/prepare_local.py','tools/verify_profile.py','tools/resource_inventory.py','tools/mt_master.py','tools/start-client.cmd','MT-README.md','docs/MT-RELEASE-NOTES.md')) {
     if (-not (Test-Path (Join-Path $stage $required) -PathType Leaf)) { throw "Missing package file: $required" }
@@ -148,14 +155,14 @@ Push-Location $testDir
 try {
     $env:PATH = "$testDir;$env:SystemRoot/System32;$env:SystemRoot"
     $version = & .\openmw-mp-server.exe --version
-    if ($LASTEXITCODE -ne 0 -or ($version -join ' ') -notmatch 'OpenMW Multiplayer 1\.0\.0-rc4\.24\.0.*Protocol 77') { throw "Packaged server version failed: $version" }
+    if ($LASTEXITCODE -ne 0 -or ($version -join ' ') -notmatch $expectedExecutableVersion) { throw "Packaged server version failed: $version" }
     & .\openmw-mp-server.exe --check-config tes3mp-server-default.cfg
     if ($LASTEXITCODE -ne 0) { throw 'Packaged server config failed' }
     $clientVersion = Join-Path $extracted 'client-version.txt'
     $client = Start-Process -FilePath (Join-Path $testDir 'openmw-mp.exe') -ArgumentList '--version' -RedirectStandardOutput $clientVersion -PassThru
     if (-not $client.WaitForExit(30000)) { $client.Kill(); throw 'Packaged client version timed out' }
     if ($client.ExitCode -ne 0) { throw "Packaged client failed: $($client.ExitCode)" }
-    if ((Get-Content $clientVersion -Raw) -notmatch 'OpenMW Multiplayer 1\.0\.0-rc4\.24\.0.*Protocol 77') { throw 'Packaged client version mismatch' }
+    if ((Get-Content $clientVersion -Raw) -notmatch $expectedExecutableVersion) { throw 'Packaged client version mismatch' }
     $launcher = Start-Process -FilePath (Join-Path $testDir "openmw-launcher.exe") -ArgumentList "--mt-launcher-self-test" -PassThru
     if (-not $launcher.WaitForExit(30000)) { $launcher.Kill(); throw "Packaged launcher self-test timed out" }
     if ($launcher.ExitCode -ne 0) { throw "Packaged launcher self-test failed: $($launcher.ExitCode)" }

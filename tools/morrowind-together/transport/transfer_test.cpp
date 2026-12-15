@@ -61,6 +61,18 @@ int main()
     check(reconcileContainerPayloads(late, progress) && late.objects == live.objects);
     check(!reconcileContainerPayloads(late, progress));
     check(liveCellAcquisitionCompatible(progress, late) && recoveredCellCompatible(progress, late));
+    // Both receive orders converge to the same committed container quantities.
+    auto snapshotAfterProgress = stale;
+    check(reconcileSharedObjectPayloads(snapshotAfterProgress, progress));
+    check(snapshotAfterProgress.objects == live.objects);
+    check(!reconcileSharedObjectPayloads(snapshotAfterProgress, progress));
+    auto missingLive = stale;
+    missingLive.objects.clear();
+    check(!reconcileSharedObjectPayloads(missingLive, progress) && missingLive.objects.empty());
+    auto wrongIdentity = stale;
+    wrongIdentity.objects.front().baseId = "different_crate";
+    check(!reconcileSharedObjectPayloads(wrongIdentity, progress)
+        && wrongIdentity.objects.front().container == stale.objects.front().container);
     bag = plan->inventory;
     auto put = take;
     put.op = ContainerOp::Put;
