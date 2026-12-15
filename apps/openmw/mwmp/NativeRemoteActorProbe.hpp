@@ -28,6 +28,7 @@ namespace mwmp
         struct Entry
         {
             ESM::RefNum ref;
+            const MWWorld::LiveCellRefBase* identity;
             PlayerCell cell;
             PlayerPoseInterpolator pose;
         };
@@ -47,7 +48,7 @@ namespace mwmp
         void remove(MWBase::World& world, RemotePlayerId id, const Entry& entry)
         {
             const auto ptr = resolveRef(entry.ref, id);
-            if (!ptr.isEmpty()) world.deleteObject(ptr);
+            if (!ptr.isEmpty() && ptr.mRef == entry.identity) world.deleteObject(ptr);
             mDirectory.erase(id);
         }
     public:
@@ -68,7 +69,10 @@ namespace mwmp
         MWWorld::Ptr resolve(RemotePlayerId id) const
         {
             const auto ref = mDirectory.resolve(mGeneration, id);
-            return ref ? resolveRef(*ref, id) : MWWorld::Ptr{};
+            const auto entry = mEntries.find(id);
+            if (!ref || entry == mEntries.end()) return {};
+            const auto ptr = resolveRef(*ref, id);
+            return !ptr.isEmpty() && ptr.mRef == entry->second.identity ? ptr : MWWorld::Ptr{};
         }
         template<class Fresh>
         void update(MWBase::World& world, const MWWorld::Ptr& player, std::uint64_t generation,
@@ -88,9 +92,9 @@ namespace mwmp
                 return;
             }
             const auto cell = captureCell(*player.getCell()->getCell());
-            // Native lifecycle first: no exterior migration or cross-cell
-            // target mapping until those paths have their own native tests.
-            if (cell.kind != CellKind::Interior)
+            // Same-cell exterior probes use the same validated coordinate
+            // space. Cross-cell movement is still remove/recreate, never teleport.
+            if (cell.kind == CellKind::Unavailable)
             {
                 clear(world);
                 return;
@@ -99,7 +103,9 @@ namespace mwmp
             {
                 const auto state = snapshots.find(it->first);
                 const auto ptr = resolve(it->first);
+                const auto stats = statistics.find(it->first);
                 if (state == snapshots.end() || !fresh(it->first) || state->second.cell != cell
+                    || (stats != statistics.end() && stats->second.values.dead)
                     || it->second.cell != cell || ptr.isEmpty() || ptr.getCell() != player.getCell())
                 {
                     remove(world, it->first, it->second);
@@ -114,7 +120,9 @@ namespace mwmp
                 || !record->mSpells.mList.empty()) return;
             for (const auto& [id, state] : snapshots)
             {
-                if (!id || !fresh(id) || state.cell != cell || !state.sequence || !npcPositionInCell(cell, state.position))
+                const auto stats = statistics.find(id);
+                if (!id || !fresh(id) || state.cell != cell || !state.sequence || !npcPositionInCell(cell, state.position)
+                    || (stats != statistics.end() && stats->second.values.dead))
                     continue;
                 bool valid = true;
                 for (float angle : state.rotation) valid = valid && std::isfinite(angle) && std::abs(angle) <= 1000.f;
@@ -146,7 +154,7 @@ namespace mwmp
                         world.deleteObject(ptr);
                         continue;
                     }
-                    auto& entry = mEntries.emplace(id, Entry{ref, cell, {}}).first->second;
+                    auto& entry = mEntries.emplace(id, Entry{ref, ptr.mRef, cell, {}}).first->second;
                     entry.pose.reset(state);
                     // Exercise the real native combat-target resolver without
                     // adding an AI package or starting a fight in the test world.
