@@ -2134,6 +2134,9 @@ bool mwmp::ClientSession::poll()
             {
                 mImpl->pruneNpcOwner(guid.g, value.cell);
                 mImpl->pruneObjectOwner(guid.g, value.cell);
+                std::erase_if(mImpl->doorRequests, [&](const auto& queued) {
+                    return queued.sender == guid.g && queued.batch.cell != value.cell;
+                });
                 const auto dialogue = mImpl->dialogues.find(guid.g);
                 if (dialogue != mImpl->dialogues.end() && !npcCellInScope(value.cell, dialogue->second.values.cell))
                     mImpl->dialogueReceived.erase(guid.g);

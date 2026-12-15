@@ -90,7 +90,8 @@ int main()
     if (!linkError)
     {
         mwmp::ClientSaveFence linked(link);
-        check(linked.blocked() && !linked.recordSingle(101, 7, 13, "blocked"));
+        check(linked.blocked() && !linked.adoptRecoveredJournal()
+            && !linked.recordSingle(101, 7, 13, "blocked"));
         check(!fs::exists(missingTarget) && fs::is_symlink(fs::symlink_status(link)));
     }
     fs::remove(path);

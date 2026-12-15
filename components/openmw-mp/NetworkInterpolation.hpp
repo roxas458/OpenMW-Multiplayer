@@ -34,6 +34,7 @@ namespace mwmp
 
     inline float smoothNetworkAngle(float current, float target, float alpha)
     {
+        if (!std::isfinite(alpha) || alpha <= 0.f) return current;
         const float delta = shortestRotationDelta(current, target);
         return std::abs(delta) < 0.005f ? target
             : std::remainder(current + delta * alpha, 6.28318530718f);

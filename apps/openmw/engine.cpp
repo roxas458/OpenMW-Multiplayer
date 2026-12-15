@@ -2363,7 +2363,8 @@ void OMW::Engine::go()
             if (!mMtRemoteValidation && haveLocal
                 && mMtSession->isConnected() && mMtSession->worldReplayReady())
             {
-                mMtRemoteView->forEachCollisionPose([&](mwmp::RemotePlayerId id, const osg::Vec3f& position, float yaw) {
+                mMtRemoteView->forEachCollisionPose([&](mwmp::RemotePlayerId id, const mwmp::PlayerAppearance& renderedAppearance,
+                        const osg::Vec3f& position, float yaw) {
                     const auto& snapshots = mMtSession->remoteSnapshots();
                     const auto snapshot = snapshots.find(id);
                     const auto& stats = mMtSession->remoteStatistics();
@@ -2373,7 +2374,7 @@ void OMW::Engine::go()
                         || mtNativeActorProbe.hasNativeBody(id)) return;
                     try
                     {
-                        if (mWorld->updateMtRemoteCollision(id, snapshot->second.appearance, position, yaw))
+                        if (mWorld->updateMtRemoteCollision(id, renderedAppearance, position, yaw))
                             collisionBodies.insert(id);
                     }
                     catch (const std::exception& e)

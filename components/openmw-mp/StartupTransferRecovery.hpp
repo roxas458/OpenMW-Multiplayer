@@ -40,6 +40,9 @@ namespace mwmp
     inline std::optional<std::pair<std::uint64_t, std::uint64_t>> recoverySaveFingerprint(
         const std::filesystem::path& path)
     {
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(path, ec)) || ec)
+            return std::nullopt;
         std::ifstream in(path, std::ios::binary);
         if (!in) return std::nullopt;
         std::uint64_t size = 0, hash = 14695981039346656037ull;
@@ -87,7 +90,7 @@ namespace mwmp
         ec.clear();
         const auto status = fs::symlink_status(base, ec);
         const bool missing = status.type() == fs::file_type::not_found
-            || (ec == std::errc::no_such_file_or_directory);
+            || (ec == std::errc::no_such_file_or_directory && status.type() == fs::file_type::none);
         if (!missing && (ec || !fs::status_known(status)))
             throw std::runtime_error("Original save cannot be inspected: " + ec.message());
         const bool present = !missing && fs::exists(status);
@@ -231,7 +234,7 @@ namespace mwmp
     inline std::optional<StartupTransferRecovery> readStartupTransferRecovery(const std::filesystem::path& path)
     {
         std::error_code ec;
-        if (!std::filesystem::is_regular_file(path, ec) || ec
+        if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(path, ec)) || ec
             || std::filesystem::file_size(path, ec) > 1024 * 1024 || ec) return std::nullopt;
         std::ifstream in(path, std::ios::binary);
         std::string line, extra;

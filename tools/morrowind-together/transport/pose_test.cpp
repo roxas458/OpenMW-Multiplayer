@@ -26,7 +26,9 @@ int main()
     if (std::abs(shortestRotationDelta(from.headYaw, smoothed.headYaw)) > 0.023f
         || smoothed.headPitch <= 0.f || smoothed.headPitch >= 1.f || smoothed.bodyPitch >= 0.f
         || smoothed.group != to.group || smoothed.speed != to.speed || !smoothed.grounded
-        || smoothPlayerPresentationMotion(from, to, -1.f).headPitch != from.headPitch)
+        || smoothPlayerPresentationMotion(from, to, -1.f).headPitch != from.headPitch
+        || smoothNetworkAngle(0.f, 0.001f, 0.f) != 0.f
+        || smoothNetworkAngle(0.f, 0.001f, std::numeric_limits<float>::quiet_NaN()) != 0.f)
         return 11;
     if (!remoteActorDirectorySelfTest()) return 12;
     CellVisibility visibility{PlayerCell::exterior("world", 0, 0), {PlayerCell::exterior("world", 1, 0)}};

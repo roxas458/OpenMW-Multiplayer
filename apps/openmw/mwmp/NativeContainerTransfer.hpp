@@ -124,10 +124,12 @@ namespace mwmp
     {
         // A registered shared drop must never fall through to a vanilla
         // pickup if its native representation becomes invalid or unsupported.
+        // A transiently unbound generated replica is not a local pickup.
+        const bool replica = !ptr.isEmpty() && ptr.getRefData().isMtObjectReplica();
         if (ptr.isEmpty() || !ptr.isInCell() || (!ptr.getCellRef().hasContentFile() && !sharedKey)
-            || !ptr.getRefData().isEnabled()) return sharedKey.has_value();
+            || !ptr.getRefData().isEnabled()) return sharedKey.has_value() || replica;
         const auto key = nativeStackKey(ptr);
-        if (!key || (!sharedKey && key->starts_with(itemVariantPrefix))) return sharedKey.has_value();
+        if (!key || (!sharedKey && key->starts_with(itemVariantPrefix))) return sharedKey.has_value() || replica;
         const auto cell = captureCell(*ptr.getCell()->getCell());
         std::optional<ObjectState> object;
         if (sharedKey)

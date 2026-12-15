@@ -37,7 +37,9 @@ namespace mwmp
         // verifying the source save, exact receipt and native inventory.
         bool adoptRecoveredJournal() noexcept
         {
-            if (mTouched || !blocked()) return false;
+            std::error_code ec;
+            if (mTouched || !std::filesystem::is_regular_file(std::filesystem::symlink_status(mPath, ec)) || ec)
+                return false;
             mTouched = true;
             return true;
         }
@@ -104,6 +106,7 @@ namespace mwmp
             if (!mTouched) return !blocked();
             try
             {
+                if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(save))) return false;
                 std::ifstream native(save, std::ios::binary);
                 if (!native) return false;
                 std::uint64_t hash = 14695981039346656037ull, size = 0;

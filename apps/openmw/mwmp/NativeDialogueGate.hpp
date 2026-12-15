@@ -56,12 +56,16 @@ namespace mwmp
                 windows.messageBox("[MT] Waiting for world synchronization.", MWGui::ShowInDialogueMode_Never);
                 return true;
             }
+            const float separation = distance(player, actor);
+            const float activationRange = world.getMaxActivationDistance();
+            if (!std::isfinite(separation) || !std::isfinite(activationRange) || activationRange < 0.f)
+                return true;
             world.getWorldModel().registerPtr(actor);
             mTarget = target;
             mOrigin = origin;
             mMode = windows.getMode();
             // Scripted greetings can originate beyond normal activation range.
-            mRange = std::max(world.getMaxActivationDistance(), distance(player, actor));
+            mRange = std::max(activationRange, separation);
             mDeadline = Clock::now() + dialogueOpeningTimeout;
             mBefore = session.lastDialogueRevision();
             mPending = true;
@@ -117,7 +121,7 @@ namespace mwmp
             const auto player = world.getPlayerPtr();
             if (!sameDialogueActor(mTarget, captureDialogue(actor, cell)) || !actor.getRefData().getBaseNode()
                 || player.isEmpty() || !player.isInCell() || player.getClass().getCreatureStats(player).isDead()
-                || distance(player, actor) > mRange)
+                || !std::isfinite(distance(player, actor)) || distance(player, actor) > mRange)
             {
                 Log(Debug::Warning) << "MT_DIALOGUE_NATIVE_TARGET_UNAVAILABLE";
                 reset(windows);

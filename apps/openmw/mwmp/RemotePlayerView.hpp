@@ -165,7 +165,7 @@ namespace mwmp
                 // a race or scale different from the actually rendered body.
                 if (!entry.native || entry.rebuildAppearance) continue;
                 const auto& p = entry.node->getPosition();
-                visitor(id, osg::Vec3f(p.x(), p.y(), p.z()), entry.collisionYaw);
+                visitor(id, entry.appearance, osg::Vec3f(p.x(), p.y(), p.z()), entry.collisionYaw);
             }
         }
 
@@ -213,6 +213,7 @@ namespace mwmp
                     entry.appearance = appearance;
                     entry.nextAppearanceAttempt = {};
                     entry.nextMotionAttempt = {};
+                    entry.motionNeedsReset = true;
                     entry.rebuildAppearance = false;
                     return true;
                 }

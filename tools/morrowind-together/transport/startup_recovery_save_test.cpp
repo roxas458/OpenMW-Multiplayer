@@ -61,6 +61,18 @@ try
     refused([&]{ mwmp::resolveStartupRecoverySave(root, base, fp); });
     refused([&]{ mwmp::resolveStartupRecoverySave(root, dir/"outside.omwsave", fp); });
     refused([&]{ mwmp::resolveStartupRecoverySave(root, root/"missing"/"Quicksave.omwsave", fp); });
+    // Symlink privileges differ between platforms; exercise where supported.
+    write(other, "original");
+    const auto linked = character / "Linked.omwsave";
+    std::error_code linkError;
+    fs::create_symlink(other, linked, linkError);
+    if (!linkError)
+    {
+        check(!mwmp::recoverySaveFingerprint(linked));
+        check(!mwmp::readStartupTransferRecovery(linked));
+        refused([&]{ mwmp::resolveStartupRecoverySave(root, linked, mwmp::recoverySaveFingerprint(other)); });
+        check(fs::is_symlink(fs::symlink_status(linked)));
+    }
     std::cout << "MT_STARTUP_RECOVERY_SAVE_OK\n";
     return 0;
 }
