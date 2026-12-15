@@ -389,6 +389,7 @@ void Networking::processPreviewSnapshot(RakNet::Packet* packet)
                 peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, packet->guid, false);
         }
         sendQuestAuthority(packet->guid);
+        sendCoopParty(packet->guid);
         sendSharedWorld(packet->guid);
         sendGlobals(packet->guid);
         for (const auto& [cell, progress] : cellProgress.cells) sendCellProgress(packet->guid, progress);
@@ -549,6 +550,63 @@ void Networking::sendQuestAuthority(RakNet::RakNetGUID target)
         peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, target, false);
 }
 
+void Networking::sendCoopParty(RakNet::RakNetGUID target)
+{
+    auto state = coopParties.state(target.g);
+    const auto seq = partySequences.find(target.g);
+    if (seq != partySequences.end()) state.acknowledged = seq->second;
+    RakNet::BitStream out;
+    if (writePartyState(out, peer->GetMyGUID(), state))
+        peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, target, false);
+}
+
+void Networking::refreshCoopParties()
+{
+    const auto now = std::chrono::steady_clock::now();
+    for (auto& [id, group] : coopParties.parties)
+    {
+        std::map<RemotePlayerId, const PlayerJournal*> reports;
+        for (const auto& [guid, participant] : previewPlayers)
+        {
+            if (!group.members.contains(guid.g)) continue;
+            const auto entry = previewJournals.find(guid);
+            const bool available = authorityParticipant(guid, now) && entry != previewJournals.end()
+                && journalFresh(entry->second.received, now);
+            reports.emplace(guid.g, available ? &entry->second.value : nullptr);
+        }
+        if (group.quests.refresh(reports))
+            for (const auto& [guid, participant] : previewPlayers)
+                if (group.members.contains(guid.g)) sendCoopParty(guid);
+    }
+}
+
+void Networking::processCoopParty(RakNet::Packet* packet)
+{
+    if (!packet || packet->length > 64 || !previewPlayers.contains(packet->guid)
+        || !authorityParticipant(packet->guid, std::chrono::steady_clock::now())) return;
+    RakNet::BitStream in(packet->data, packet->length, false);
+    unsigned char type{}; RakNet::RakNetGUID claimed;
+    std::uint32_t sequence{}; PartyAction action{}; RemotePlayerId target{};
+    if (!in.Read(type) || type != ID_MT_COOP_PARTY || !in.Read(claimed) || claimed != packet->guid
+        || !readPartyRequest(in, sequence, action, target)) return;
+    const auto player = packet->guid.g;
+    if (sequence <= partySequences[player]) return;
+    partySequences[player] = sequence;
+    const auto now = std::chrono::steady_clock::now();
+    const auto previous = partyRequests.find(player);
+    if (previous != partyRequests.end() && now - previous->second < std::chrono::milliseconds(250))
+    { sendCoopParty(packet->guid); return; }
+    partyRequests[player] = now;
+    const bool targetOnline = !target || std::any_of(previewPlayers.begin(), previewPlayers.end(),
+        [&](const auto& entry) { return entry.first.g == target && authorityParticipant(entry.first, now); });
+    if (targetOnline && coopParties.apply(player, action, target))
+    {
+        refreshCoopParties();
+        for (const auto& [guid, entry] : previewPlayers) sendCoopParty(guid);
+    }
+    else sendCoopParty(packet->guid);
+}
+
 void Networking::refreshQuestAuthority()
 {
     std::map<RemotePlayerId, const PlayerJournal*> journals;
@@ -565,6 +623,7 @@ void Networking::refreshQuestAuthority()
         worldStorageDirty |= questAuthority.storageChanged;
         for (const auto& [guid, entry] : previewPlayers) sendQuestAuthority(guid);
     }
+    refreshCoopParties();
 }
 
 void Networking::processPreviewJournal(RakNet::Packet* packet)
@@ -1927,7 +1986,11 @@ void Networking::removePreviewSnapshot(RakNet::RakNetGUID guid)
     previewInventories.erase(guid);
     previewJournals.erase(guid);
     previewDialogues.erase(guid);
+    partySequences.erase(guid.g); partyRequests.erase(guid.g);
+    coopParties.leave(guid.g);
     if (!previewPlayers.erase(guid)) return;
+    refreshCoopParties();
+    for (const auto& [target, entry] : previewPlayers) sendCoopParty(target);
     for (const auto& [target, entry] : previewPlayers)
     {
         RakNet::BitStream out;
@@ -1961,6 +2024,8 @@ void Networking::update(RakNet::Packet *packet, RakNet::BitStream &bsIn)
         processPreviewInventory(packet);
     else if (packet->data[0] == ID_MT_PLAYER_STATISTICS)
         processPreviewStatistics(packet);
+    else if (packet->data[0] == ID_MT_COOP_PARTY)
+        processCoopParty(packet);
     else if (packet->data[0] == ID_MT_PLAYER_CHAT)
         processPreviewChat(packet);
     else if (packet->data[0] == ID_MT_NPC_SNAPSHOT)

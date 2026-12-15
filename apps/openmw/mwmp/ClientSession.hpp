@@ -10,6 +10,7 @@
 #include <components/openmw-mp/PlayerInventory.hpp>
 #include <components/openmw-mp/PlayerJournal.hpp>
 #include <components/openmw-mp/QuestAuthority.hpp>
+#include <components/openmw-mp/CoopParty.hpp>
 #include <components/openmw-mp/WorldSync.hpp>
 #include <components/openmw-mp/RegionalWeather.hpp>
 #include <components/openmw-mp/GlobalSync.hpp>
@@ -154,6 +155,11 @@ namespace mwmp
         const PlayerJournal& acknowledgedJournal() const;
         const std::map<RemotePlayerId, PlayerJournal>& remoteJournals() const;
         const QuestAuthoritySnapshot& questAuthority() const;
+        const PartyState& party() const;
+        bool partyReady() const;
+        bool requestParty(PartyAction action, RemotePlayerId target = 0);
+        bool authorizesPartyQuestStage(RemotePlayerId owner, const PlayerJournal& journal, const JournalRecord& next, bool finished) const;
+        int serverPing() const;
         bool authorizesQuestStage(RemotePlayerId owner, const PlayerJournal& journal, const JournalRecord& next, bool finished) const;
         const ObjectState* sharedContainer(const PlayerCell& cell, ObjectKey key, std::string_view base) const;
         const ObjectState* sharedGroundStack(const PlayerCell& cell, ObjectKey key, std::string_view base) const;

@@ -12,6 +12,7 @@
 #include <components/openmw-mp/Packets/Player/PlayerInventory.hpp>
 #include <components/openmw-mp/Packets/Player/PlayerJournal.hpp>
 #include <components/openmw-mp/Packets/Player/QuestAuthority.hpp>
+#include <components/openmw-mp/Packets/Player/CoopParty.hpp>
 #include <components/openmw-mp/Packets/Worldstate/WorldSync.hpp>
 #include <components/openmw-mp/Packets/Worldstate/RegionalWeather.hpp>
 #include <components/openmw-mp/Packets/Worldstate/GlobalSync.hpp>
@@ -106,6 +107,8 @@ struct mwmp::ClientSession::Impl
     RakNet::SystemAddress server;
     bool connected = false;
     QuestAuthoritySnapshot questAuthority;
+    PartyState party;
+    std::uint32_t partySequence = 0;
     SharedWorld world;
     GlobalCheckpoint globals;
     CellProgressMap progress;
@@ -276,6 +279,7 @@ void mwmp::ClientSession::disconnect()
     mImpl->npcReceived.clear();
     mImpl->inventories.clear();
     mImpl->questAuthority = {};
+    mImpl->party = {}; mImpl->partySequence = 0;
     mImpl->world = {}; mImpl->sentWorld = {}; mImpl->lastWorldSend = {};
     mImpl->globals = {}; mImpl->sentGlobals = {}; mImpl->lastGlobalsSend = {};
     mImpl->progress.clear(); mImpl->replayReady = mImpl->recoveredWorld = false;
@@ -1364,6 +1368,34 @@ bool mwmp::ClientSession::publishJournal(const JournalValues& values)
 const mwmp::PlayerJournal& mwmp::ClientSession::acknowledgedJournal() const { return mImpl->acceptedJournal; }
 const std::map<mwmp::RemotePlayerId, mwmp::PlayerJournal>& mwmp::ClientSession::remoteJournals() const { return mImpl->journals; }
 
+const mwmp::PartyState& mwmp::ClientSession::party() const { return mImpl->party; }
+bool mwmp::ClientSession::partyReady() const
+{
+    return isConnected() && mImpl->party.acknowledged == mImpl->partySequence;
+}
+int mwmp::ClientSession::serverPing() const
+{
+    return isConnected() ? mImpl->peer->GetAveragePing(mImpl->server) : -1;
+}
+bool mwmp::ClientSession::requestParty(PartyAction action, RemotePlayerId target)
+{
+    if (!worldReplayReady() || !partyReady() || mImpl->partySequence == std::numeric_limits<std::uint32_t>::max()) return false;
+    RakNet::BitStream out;
+    if (!writePartyRequest(out, mImpl->peer->GetMyGUID(), mImpl->partySequence + 1, action, target)
+        || !mImpl->peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, mImpl->server, false)) return false;
+    ++mImpl->partySequence; return true;
+}
+bool mwmp::ClientSession::authorizesPartyQuestStage(RemotePlayerId owner, const PlayerJournal& journal, const JournalRecord& next, bool finished) const
+{
+    if (!partyReady() || !partyAllows(mImpl->party, localPlayerId(), owner)
+        || !worldReplayReady() || mImpl->publishedCell.kind == CellKind::Unavailable || !isJournalFresh(owner)) return false;
+    const auto current = mImpl->journals.find(owner);
+    const auto found = mImpl->party.quests.entries.find(next.quest);
+    return current != mImpl->journals.end() && current->second.revision == journal.revision
+        && current->second.values == journal.values && found != mImpl->party.quests.entries.end()
+        && !found->second.rewardObserved && authorityMatches(found->second, owner, journal, next, finished);
+}
+
 const mwmp::QuestAuthoritySnapshot& mwmp::ClientSession::questAuthority() const { return mImpl->questAuthority; }
 bool mwmp::ClientSession::authorizesQuestStage(RemotePlayerId owner, const PlayerJournal& journal, const JournalRecord& next, bool finished) const
 {
@@ -1592,6 +1624,7 @@ bool mwmp::ClientSession::poll()
             : id == ID_MT_GLOBAL_STATE ? maxGlobalPacketBytes
             : id == ID_MT_REGION_WEATHER_STATE ? maxRegionWeatherPacketBytes
             : id == ID_MT_WORLD_STATE ? maxWorldPacketBytes
+            : id == ID_MT_COOP_PARTY ? maxPartyPacketBytes
             : id == ID_MT_QUEST_AUTHORITY ? maxQuestAuthorityPacketBytes
             : id == ID_MT_PLAYER_JOURNAL ? maxJournalPacketBytes
             : id == ID_MT_PLAYER_INVENTORY ? maxInventoryPacketBytes
@@ -1600,7 +1633,7 @@ bool mwmp::ClientSession::poll()
         if (packet->length > cap) continue;
         if (id != ID_MT_PLAYER_SNAPSHOT && id != ID_MT_PLAYER_LEAVE && id != ID_MT_PLAYER_INVENTORY
             && id != ID_MT_PLAYER_STATISTICS && id != ID_MT_PLAYER_PRESENCE && id != ID_MT_PLAYER_CHAT
-            && id != ID_MT_CONTAINER_TRANSFER
+            && id != ID_MT_CONTAINER_TRANSFER && id != ID_MT_COOP_PARTY
             && id != ID_MT_NPC_COMBAT && id != ID_MT_DOOR_REQUEST && id != ID_MT_NPC_SNAPSHOT && id != ID_MT_OBJECT_SNAPSHOT && id != ID_MT_OBJECT_RELEASE && id != ID_MT_PLAYER_JOURNAL && id != ID_MT_DIALOGUE_SESSION && id != ID_MT_QUEST_AUTHORITY && id != ID_MT_WORLD_STATE && id != ID_MT_REGION_WEATHER_STATE && id != ID_MT_GLOBAL_STATE && id != ID_MT_CELL_PROGRESS && id != ID_MT_WORLD_REPLAY) continue;
         RakNet::BitStream input(packet->data, packet->length, false);
         unsigned char type{};
@@ -1687,6 +1720,14 @@ bool mwmp::ClientSession::poll()
             SharedWorld value;
             if (guid == packet->guid && readSharedWorld(input, value) && value.revision > mImpl->world.revision)
                 mImpl->world = value;
+            continue;
+        }
+        if (type == ID_MT_COOP_PARTY)
+        {
+            PartyState state;
+            if (guid == packet->guid && readPartyState(input, state) && state.acknowledged <= mImpl->partySequence
+                && state.acknowledged >= mImpl->party.acknowledged && (!state.id || state.members.contains(localPlayerId())))
+                mImpl->party = std::move(state);
             continue;
         }
         if (type == ID_MT_QUEST_AUTHORITY)

@@ -6,10 +6,10 @@ namespace mwmp
 {
     static_assert(ID_MT_QUEST_AUTHORITY <= 255);
     inline constexpr unsigned maxQuestAuthorityPacketBytes = 40000;
-    inline bool writeQuestAuthority(RakNet::BitStream& out, RakNet::RakNetGUID server, const QuestAuthoritySnapshot& value)
+    inline bool writeQuestAuthorityPayload(RakNet::BitStream& out, const QuestAuthoritySnapshot& value)
     {
         if (!validQuestAuthority(value)) return false;
-        out.Write(static_cast<unsigned char>(ID_MT_QUEST_AUTHORITY)); out.Write(server); out.Write(value.revision);
+        out.Write(value.revision);
         out.Write(static_cast<std::uint16_t>(value.entries.size()));
         for (const auto& [id, entry] : value.entries)
         {
@@ -19,6 +19,11 @@ namespace mwmp
             out.Write(static_cast<std::uint8_t>((entry.finished ? 1 : 0) | (entry.rewardObserved ? 2 : 0)));
         }
         return true;
+    }
+    inline bool writeQuestAuthority(RakNet::BitStream& out, RakNet::RakNetGUID server, const QuestAuthoritySnapshot& value)
+    {
+        out.Write(static_cast<unsigned char>(ID_MT_QUEST_AUTHORITY)); out.Write(server);
+        return writeQuestAuthorityPayload(out, value);
     }
     inline bool readQuestAuthority(RakNet::BitStream& in, QuestAuthoritySnapshot& result)
     {

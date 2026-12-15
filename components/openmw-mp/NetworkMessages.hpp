@@ -136,7 +136,9 @@ enum GameMessages
     ID_MT_GLOBAL_STATE,
     ID_MT_CELL_PROGRESS,
     ID_MT_WORLD_REPLAY,
-    ID_MT_WORLD_REPLAY_ACK
+    ID_MT_WORLD_REPLAY_ACK,
+    // Protocol 72 replaces the unused legacy ally packet on the native transport.
+    ID_MT_COOP_PARTY = ID_PLAYER_ALLY
 };
 
 static_assert(ID_MT_WORLD_REPLAY_ACK <= 255, "Game message identifiers must fit in one byte");
