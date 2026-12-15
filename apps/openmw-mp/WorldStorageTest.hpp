@@ -937,6 +937,41 @@ namespace mwmp
             && dynamicAiRecoveryMatches(noAiDecoded, claim));
         RakNet::BitStream unknownDisk;
         requireWorldStorageTest(!writeDynamicAi(unknownDisk, server, unknownRecovery, false, true));
+        // RC4.9.2: exchange quotes are round-trip checked independently
+        // of the pure planner and cannot carry a client-supplied success.
+        DynamicExchangeQuote quote{claim.visit, 9, claim.nativeRef, exchange, false};
+        quote.exchange.count = 1;
+        requireWorldStorageTest(validDynamicExchangeQuote(quote));
+        RakNet::BitStream quoteRequest;
+        requireWorldStorageTest(writeDynamicExchangeQuote(quoteRequest, server, quote, false));
+        unsigned char quoteType{};
+        RakNet::RakNetGUID quoteSender;
+        std::uint32_t quoteMarker{};
+        std::uint8_t quoteSubtype{};
+        DynamicExchangeQuote decodedQuote;
+        requireWorldStorageTest(quoteRequest.Read(quoteType) && quoteType == ID_MT_NPC_SNAPSHOT
+            && quoteRequest.Read(quoteSender) && quoteSender == server
+            && quoteRequest.Read(quoteMarker) && quoteMarker == dynamicNpcRecoveryMarker
+            && quoteRequest.Read(quoteSubtype) && quoteSubtype == dynamicNpcExchangeQuoteRequestSubtype
+            && readDynamicExchangeQuote(quoteRequest, decodedQuote, false)
+            && sameDynamicExchangeQuote(decodedQuote, quote) && !decodedQuote.feasible);
+        auto differentQuote = quote;
+        ++differentQuote.nonce;
+        requireWorldStorageTest(!sameDynamicExchangeQuote(quote, differentQuote));
+        differentQuote = quote;
+        ++differentQuote.exchange.playerRevision;
+        requireWorldStorageTest(!sameDynamicExchangeQuote(quote, differentQuote));
+        auto quoteResult = quote;
+        quoteResult.feasible = true;
+        RakNet::BitStream rejectedQuote;
+        requireWorldStorageTest(!writeDynamicExchangeQuote(rejectedQuote, server, quoteResult, false));
+        RakNet::BitStream acceptedQuote;
+        requireWorldStorageTest(writeDynamicExchangeQuote(acceptedQuote, server, quoteResult, true)
+            && acceptedQuote.Read(quoteType) && acceptedQuote.Read(quoteSender)
+            && acceptedQuote.Read(quoteMarker) && acceptedQuote.Read(quoteSubtype)
+            && quoteSubtype == dynamicNpcExchangeQuoteResultSubtype
+            && readDynamicExchangeQuote(acceptedQuote, decodedQuote, true)
+            && decodedQuote.feasible && sameDynamicExchangeQuote(decodedQuote, quote));
         auto crowdedWorld = state;
         auto crowdedBatch = seed;
         crowdedBatch.actors.clear();
