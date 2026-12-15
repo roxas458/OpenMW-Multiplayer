@@ -908,6 +908,35 @@ namespace mwmp
         exchangeNpc.equipment[0] = "gold_001";
         exchange.expectedNpc = exchangeNpc;
         requireWorldStorageTest(!planDynamicInventoryExchange(exchange, exchangeNpc, exchangePlayer));
+        // RC4.9.1: recovery metadata must correspond to this exact request,
+        // including a new nonce when a native reference is reused.
+        const DynamicAiMessage recoveryAi{aiCheckpoint, claim.visit, claim.nonce, claim.nativeRef};
+        requireWorldStorageTest(dynamicAiRecoveryMatches(recoveryAi, claim));
+        auto retriedClaim = claim;
+        ++retriedClaim.nonce;
+        requireWorldStorageTest(!dynamicAiRecoveryMatches(recoveryAi, retriedClaim));
+        auto invalidNonce = claim;
+        invalidNonce.nonce = 0;
+        requireWorldStorageTest(!validDynamicNpcAdoption(invalidNonce));
+        auto unknownRecovery = recoveryAi;
+        unknownRecovery.state.known = false;
+        unknownRecovery.state.packages.clear();
+        requireWorldStorageTest(dynamicAiRecoveryMatches(unknownRecovery, claim));
+        RakNet::BitStream noAiPacket;
+        requireWorldStorageTest(writeDynamicAi(noAiPacket, server, unknownRecovery, true));
+        unsigned char noAiType{};
+        RakNet::RakNetGUID noAiSender;
+        std::uint32_t noAiMarker{};
+        std::uint8_t noAiTag{};
+        DynamicAiMessage noAiDecoded;
+        requireWorldStorageTest(noAiPacket.Read(noAiType) && noAiType == ID_MT_NPC_SNAPSHOT
+            && noAiPacket.Read(noAiSender) && noAiSender == server
+            && noAiPacket.Read(noAiMarker) && noAiMarker == dynamicNpcRecoveryMarker
+            && noAiPacket.Read(noAiTag) && noAiTag == dynamicNpcAiRecoverySubtype
+            && readDynamicAi(noAiPacket, noAiDecoded) && !noAiDecoded.state.known
+            && dynamicAiRecoveryMatches(noAiDecoded, claim));
+        RakNet::BitStream unknownDisk;
+        requireWorldStorageTest(!writeDynamicAi(unknownDisk, server, unknownRecovery, false, true));
         auto crowdedWorld = state;
         auto crowdedBatch = seed;
         crowdedBatch.actors.clear();
