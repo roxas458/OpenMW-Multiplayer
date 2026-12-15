@@ -154,7 +154,8 @@ namespace mwmp
             const bool finishing = command == "/mt questcompletions";
             const auto transition = finishing ? QuestTransition::Complete : QuestTransition::Advance;
             const auto journal = MWBase::Environment::get().getJournal();
-            const auto local = captureJournal(*journal);
+            auto local = captureJournal(*journal);
+            rewardLedger.attach(local);
             unsigned proposals = 0;
             for (const auto& [owner, snapshot] : session.remoteJournals())
             {
@@ -210,7 +211,8 @@ namespace mwmp
                 if (person == session.roster().end() || person->second.slot != slot) continue;
                 if (snapshot.revision != revision) { print("Remote journal changed; refresh the proposal list."); return true; }
                 const auto journal = MWBase::Environment::get().getJournal();
-                const auto local = captureJournal(*journal);
+                auto local = captureJournal(*journal);
+                rewardLedger.attach(local);
                 const auto next = prepareNativeQuestStage(*journal, local, snapshot.values, id, transition);
                 const auto authority = session.questAuthority().entries.find(id);
                 if (!session.acknowledgedJournal().revision || session.acknowledgedJournal().values != local
