@@ -933,6 +933,31 @@ void Networking::expireNpcAuthority(std::chrono::steady_clock::time_point now)
     });
 }
 
+const NpcBatch* Networking::resolveDynamicActorAuthority(RakNet::RakNetGUID owner, std::uint32_t visit,
+    std::uint32_t id, std::uint32_t nativeRef, const PlayerCell& cell, std::string_view base,
+    std::chrono::steady_clock::time_point now) const
+{
+    if (worldStoragePath.empty() || !authorityParticipant(owner, now)) return nullptr;
+    const auto currentVisit = dynamicNpcVisits.find(owner);
+    const auto participant = previewPlayers.find(owner);
+    const auto lease = previewNpcs.find({owner, cell});
+    const auto record = dynamicNpcRegistry.records.find(id);
+    if (currentVisit == dynamicNpcVisits.end() || currentVisit->second != visit
+        || participant == previewPlayers.end() || participant->second.value.cell != cell
+        || lease == previewNpcs.end() || !npcLeaseFresh(lease->second.received, now)
+        || npcCombatHandoffs.contains(cell)
+        || dynamicNpcRegistry.boundId(owner.g, nativeRef) != id
+        || record == dynamicNpcRegistry.records.end() || !record->second.complete
+        || !validDynamicNpcRecord(record->second) || record->second.cell != cell
+        || canonicalCellId(record->second.actors.front().baseId) != canonicalCellId(base)
+        || std::none_of(lease->second.value.actors.begin(), lease->second.value.actors.end(),
+            [&](const auto& actor) {
+                return actor.contentFile == -1 && actor.reference == nativeRef && actor.statistics.present
+                    && canonicalCellId(actor.baseId) == canonicalCellId(base);
+            })) return nullptr;
+    return &record->second;
+}
+
 bool Networking::dynamicAiTargetsOwned(const DynamicAiCheckpoint& state, RakNet::RakNetGUID owner,
     std::chrono::steady_clock::time_point now) const
 {
@@ -1154,23 +1179,11 @@ void Networking::processDynamicAi(RakNet::Packet* packet, RakNet::BitStream& inp
     if (!readDynamicAi(input, message)) return;
     expireNpcAuthority(now);
     const auto& state = message.state;
-    const auto visit = dynamicNpcVisits.find(packet->guid);
     const auto previous = dynamicAiWatermarks.find(packet->guid);
-    const auto participant = previewPlayers.find(packet->guid);
-    const auto lease = previewNpcs.find({packet->guid, state.cell});
-    const auto record = dynamicNpcRegistry.records.find(state.id);
-    if (visit == dynamicNpcVisits.end() || message.visit != visit->second
-        || (previous != dynamicAiWatermarks.end() && message.sequence <= previous->second)
-        || participant == previewPlayers.end() || participant->second.value.cell != state.cell
-        || lease == previewNpcs.end() || !npcLeaseFresh(lease->second.received, now)
-        || dynamicNpcRegistry.boundId(packet->guid.g, message.nativeRef) != state.id
-        || record == dynamicNpcRegistry.records.end() || !record->second.complete
-        || record->second.cell != state.cell || !dynamicAiMatches(state, record->second)
-        || std::none_of(lease->second.value.actors.begin(), lease->second.value.actors.end(),
-            [&](const auto& actor) {
-                return actor.contentFile == -1 && actor.reference == message.nativeRef
-                    && canonicalCellId(actor.baseId) == canonicalCellId(state.base);
-            })) return;
+    const auto* record = resolveDynamicActorAuthority(packet->guid, message.visit, state.id,
+        message.nativeRef, state.cell, state.base, now);
+    if (!record || record->actors.front().statistics.dead || !dynamicAiMatches(state, *record)
+        || (previous != dynamicAiWatermarks.end() && message.sequence <= previous->second)) return;
     // Neighboring exterior targets need their own fresh lease under the same publisher.
     if (!dynamicAiTargetsOwned(state, packet->guid, now)) return;
     const bool ephemeral = state.known && sessionOnlyDynamicAi(state.packages);
@@ -1212,19 +1225,9 @@ void Networking::processDynamicInventory(RakNet::Packet* packet, RakNet::BitStre
     if (visit == dynamicNpcVisits.end() || !freshDynamicInventoryObservation(entry, visit->second,
             watermark == dynamicInventoryWatermarks.end() ? 0u : watermark->second)) return;
     const auto& evidence = entry.value;
-    const auto participant = previewPlayers.find(packet->guid);
-    const auto lease = previewNpcs.find({packet->guid, evidence.cell});
-    if (participant == previewPlayers.end() || participant->second.value.cell != evidence.cell
-        || lease == previewNpcs.end() || !npcLeaseFresh(lease->second.received, now)
-        || dynamicNpcRegistry.boundId(packet->guid.g, evidence.reference) != entry.id) return;
-    const auto record = dynamicNpcRegistry.records.find(entry.id);
-    if (record == dynamicNpcRegistry.records.end() || !record->second.complete
-        || record->second.cell != evidence.cell || !dynamicInventoryBelongs(evidence, record->second)
-        || std::none_of(lease->second.value.actors.begin(), lease->second.value.actors.end(),
-            [&](const auto& actor) {
-                return actor.contentFile == -1 && actor.reference == evidence.reference
-                    && canonicalCellId(actor.baseId) == canonicalCellId(evidence.base);
-            })) return;
+    const auto* record = resolveDynamicActorAuthority(packet->guid, entry.visit, entry.id,
+        evidence.reference, evidence.cell, evidence.base, now);
+    if (!record || !dynamicInventoryBelongs(evidence, *record)) return;
     dynamicInventoryWatermarks.insert_or_assign(packet->guid, entry.sequence);
     const std::pair<RemotePlayerId, std::uint32_t> source{packet->guid.g, evidence.reference};
     const auto saved = dynamicNpcInventories.find(entry.id);
