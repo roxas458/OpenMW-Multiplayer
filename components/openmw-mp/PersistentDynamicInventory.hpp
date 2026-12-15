@@ -152,6 +152,53 @@ namespace mwmp
         return true;
     }
 
+    // Pure transaction planning for a future authenticated exchange endpoint.
+    // Both resulting inventories are computed together. No native mutation,
+    // permission grant, or network transfer is performed by this function.
+    struct DynamicInventoryExchange
+    {
+        std::uint32_t id = 0, playerRevision = 0;
+        NpcInventoryEvidence expectedNpc; // permanent ID namespace
+        std::string item;
+        std::uint32_t count = 0;
+        bool takeFromNpc = true;
+    };
+    struct DynamicInventoryExchangePlan
+    {
+        NpcInventoryEvidence npc;
+        PlayerInventory player;
+    };
+    inline std::optional<DynamicInventoryExchangePlan> planDynamicInventoryExchange(
+        const DynamicInventoryExchange& request, const NpcInventoryEvidence& npc, const PlayerInventory& player)
+    {
+        if (request.id < 2 || npc.reference != request.id || npc != request.expectedNpc
+            || !validNpcInventoryEvidence(npc, true) || !validInventory(player)
+            || !request.playerRevision || player.revision != request.playerRevision
+            || player.revision == std::numeric_limits<std::uint32_t>::max()
+            || !decodeItemInstance(request.item) || !request.count || request.count > maxContainerItemCount
+            || !npc.equipmentKnown) return std::nullopt;
+        DynamicInventoryExchangePlan plan{npc, player};
+        auto& from = request.takeFromNpc ? plan.npc.contents.items : plan.player.items;
+        auto& to = request.takeFromNpc ? plan.player.items : plan.npc.contents.items;
+        const auto src = from.find(request.item);
+        if (src == from.end() || src->second < request.count) return std::nullopt;
+        const auto dst = to.find(request.item);
+        const auto existing = dst == to.end() ? 0u : dst->second;
+        const auto limit = request.takeFromNpc ? maxInventoryCount : maxContainerItemCount;
+        if (existing > limit || request.count > limit - existing) return std::nullopt;
+        if (request.takeFromNpc)
+        {
+            // Equipped copies cannot be taken without a separate native unequip transaction.
+            const auto equipped = static_cast<std::uint32_t>(std::count(npc.equipment.begin(), npc.equipment.end(), request.item));
+            if (src->second - request.count < equipped) return std::nullopt;
+        }
+        if ((src->second -= request.count) == 0) from.erase(src);
+        to.insert_or_assign(request.item, existing + request.count);
+        ++plan.player.revision;
+        if (!validNpcInventoryEvidence(plan.npc, true) || !validInventory(plan.player)) return std::nullopt;
+        return plan;
+    }
+
     // Return a target in the *current* native namespace. Retain the checkpoint
     // across cell changes; its location is historical evidence, not identity.
     inline std::optional<NpcInventoryEvidence> dynamicInventoryTarget(const NpcInventoryEvidence& saved,
