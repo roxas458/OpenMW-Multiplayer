@@ -50,6 +50,17 @@ namespace mwmp
         PersistentDynamicAi dynamicAi;
         DynamicNpcRecoveryReceipts dynamicRecoveryReceipts;
     };
+    // The disk representation is still split into backwards-readable records.
+    // Validate the related components as one actor archive at both boundaries.
+    inline bool validUnifiedDynamicArchive(const PersistentWorld& state)
+    {
+        if (state.dynamicNpcs.size() > maxDynamicNpcRecords) return false;
+        for (const auto& [id, record] : state.dynamicNpcs)
+            if (id != record.sequence || !validDynamicNpcRecord(record)) return false;
+        return validDynamicInventoryArchive(state.dynamicInventories, state.dynamicNpcs)
+            && validDynamicAiArchive(state.dynamicAi, state.dynamicNpcs)
+            && validDynamicRecoveryReceipts(state.dynamicRecoveryReceipts, state.dynamicInventories, state.dynamicNpcs);
+    }
     using WorldStorageBytes = std::vector<unsigned char>;
     inline constexpr std::string_view worldStorageMagic = "MTWORLD1";
     inline constexpr std::uint32_t worldStorageVersion = 20;
@@ -96,10 +107,7 @@ namespace mwmp
         if (!validWorldStorageId(identity) || state.weather.size() > maxWeatherRegions || state.cells.size() > maxProgressCells
             || state.quests.size() > maxAuthorityQuests || state.receipts.size() > maxTransferReceipts
             || state.npcs.size() > maxPersistentNpcCells || state.npcInventories.size() > maxNpcInventoryRecords
-            || state.dynamicNpcs.size() > maxDynamicNpcRecords
-            || !validDynamicInventoryArchive(state.dynamicInventories, state.dynamicNpcs)
-            || !validDynamicAiArchive(state.dynamicAi, state.dynamicNpcs)
-            || !validDynamicRecoveryReceipts(state.dynamicRecoveryReceipts, state.dynamicInventories, state.dynamicNpcs)) return false;
+            || !validUnifiedDynamicArchive(state)) return false;
         WorldStorageBytes out(worldStorageMagic.begin(), worldStorageMagic.end());
         storageU32(out, worldStorageVersion);
         storageU32(out, static_cast<std::uint32_t>(identity.size()));
@@ -335,9 +343,7 @@ namespace mwmp
             }
             else return Status::Invalid;
         }
-        if (pos != end || !validDynamicInventoryArchive(state.dynamicInventories, state.dynamicNpcs)
-            || !validDynamicAiArchive(state.dynamicAi, state.dynamicNpcs)
-            || !validDynamicRecoveryReceipts(state.dynamicRecoveryReceipts, state.dynamicInventories, state.dynamicNpcs)) return Status::Invalid;
+        if (pos != end || !validUnifiedDynamicArchive(state)) return Status::Invalid;
         result = std::move(state);
         return Status::Valid;
     }
