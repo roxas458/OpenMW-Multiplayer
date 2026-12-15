@@ -140,12 +140,19 @@ namespace mwmp
         DynamicAiCheckpoint state;
         std::uint32_t visit = 0, sequence = 0, nativeRef = 0;
     };
+    // Recovery sequence is the adoption request nonce, not an observation counter.
+    inline bool dynamicAiRecoveryMatches(const DynamicAiMessage& v, const DynamicNpcAdoption& request)
+    {
+        return v.state.id == request.id && v.state.cell == request.cell && v.visit == request.visit
+            && v.nativeRef == request.nativeRef && v.sequence == request.nonce
+            && validDynamicAiCheckpoint(v.state) && executableDynamicAi(v.state.packages);
+    }
     // Disk uses a separate inventory-record subtype; live direction is
     // determined by the outer subtype and authenticated transport sender.
     inline bool writeDynamicAi(RakNet::BitStream& out, RakNet::RakNetGUID sender,
         const DynamicAiMessage& v, bool recovery = false, bool disk = false)
     {
-        if (!validDynamicAiCheckpoint(v.state) || (disk && sessionOnlyDynamicAi(v.state.packages)) || ((disk || recovery) && !v.state.known) || (recovery && !executableDynamicAi(v.state.packages))
+        if (!validDynamicAiCheckpoint(v.state) || (disk && sessionOnlyDynamicAi(v.state.packages)) || (disk && !v.state.known) || (recovery && !executableDynamicAi(v.state.packages))
             || (!disk && (!v.visit || !v.sequence || !v.nativeRef))) return false;
         out.Write(static_cast<unsigned char>(disk ? ID_MT_PLAYER_INVENTORY : ID_MT_NPC_SNAPSHOT));
         out.Write(sender);
