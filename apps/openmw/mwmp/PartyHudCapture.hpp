@@ -26,13 +26,20 @@ namespace mwmp
                 {
                     row.cell = snapshot->second.cell;
                     row.position = snapshot->second.position;
-                    row.hasPosition = partyDistance(local, position, row.cell, row.position).has_value();
+                    row.hasPosition = validCell(row.cell) && row.cell.kind != CellKind::Unavailable
+                        && std::all_of(row.position.begin(), row.position.end(), [](float v) { return std::isfinite(v) && std::abs(v) <= 1e8f; });
                     if (options.distance)
                     {
                         const auto distance = partyDistance(local, position, row.cell, row.position);
                         row.label += distance ? " · " + std::to_string(static_cast<unsigned>(*distance)) + coopText(" u", " ед.")
                             : coopText(" · other area", " · другая область");
                     }
+                    if (options.direction && samePartySpace(local, row.cell))
+                        if (const auto dir = partyDirection(position, row.position))
+                        {
+                            const std::array<const char*, 8> names{coopText("N", "С"), coopText("NE", "СВ"), coopText("E", "В"), coopText("SE", "ЮВ"), coopText("S", "Ю"), coopText("SW", "ЮЗ"), coopText("W", "З"), coopText("NW", "СЗ")};
+                            row.label += std::string(" · ") + names[*dir];
+                        }
                 }
                 const auto stats = session.remoteStatistics().find(id);
                 if (stats != session.remoteStatistics().end())

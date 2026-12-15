@@ -861,10 +861,19 @@ namespace MWGui
         const std::vector<mwmp::PartyHudRow> empty;
         if (mHud)
         {
-            mHud->setPartyHud(options.panel && mHudEnabled && !isGuiMode() ? rows : empty);
+            mHud->setPartyHud(options.panel && mHudEnabled && !isGuiMode() ? rows : empty, options);
             mHud->setPartyMarkers(options.map && mHudEnabled ? rows : empty);
         }
-        if (mMap) mMap->setPartyMarkers(options.map ? rows : empty);
+        if (mMap)
+        {
+            mMap->setPartyMarkers(options.map ? rows : empty);
+            mMap->setGlobalPartyMarkers(options.map ? rows : empty);
+        }
+    }
+
+    void WindowManager::updatePartyNameplates(const std::vector<mwmp::PartyNameplate>& plates)
+    {
+        if (mHud) mHud->setPartyNameplates(mHudEnabled && !isGuiMode() ? plates : std::vector<mwmp::PartyNameplate>{});
     }
 
     bool WindowManager::isCoopPanelVisible() const

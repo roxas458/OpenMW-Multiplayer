@@ -1238,6 +1238,8 @@ namespace MWGui
         int height = static_cast<int>(mGlobalMapRender->getHeight() * mGlobalMapZoom);
         mGlobalMap->setCanvasSize(width, height);
         mGlobalMapImage->setSize(width, height);
+        const auto rows = mGlobalPartyRows;
+        setGlobalPartyMarkers(rows);
     }
 
     void MapWindow::worldPosToGlobalMapImageSpace(float x, float y, float& imageX, float& imageY) const
@@ -1347,6 +1349,33 @@ namespace MWGui
         mGlobalMap->setViewOffset(viewoffs);
     }
 
+    void MapWindow::setGlobalPartyMarkers(const std::vector<mwmp::PartyHudRow>& rows)
+    {
+        mGlobalPartyRows = rows;
+        for (auto* marker : mGlobalPartyMarkers) if (marker) marker->setVisible(false);
+        if (!mGlobalMapRender || !mGlobalMapTexture || !mGlobalMap || !mGlobalMapImage) return;
+        const auto size = mGlobalMapImage->getSize();
+        std::size_t slot = 0;
+        for (const auto& row : rows)
+        {
+            if (slot >= mGlobalPartyMarkers.size() || !row.hasPosition || !mwmp::partyGlobalMapPosition(row.cell, row.position)) continue;
+            float x{}, y{};
+            worldPosToGlobalMapImageSpace(row.position[0], row.position[1], x, y);
+            if (!std::isfinite(x) || !std::isfinite(y) || x < 6 || y < 6 || x >= size.width - 6 || y >= size.height - 6) continue;
+            auto*& marker = mGlobalPartyMarkers[slot++];
+            const MyGUI::IntCoord coord(static_cast<int>(x)-6, static_cast<int>(y)-6, 12, 12);
+            if (!marker)
+            {
+                marker = mGlobalMap->createWidget<MyGUI::Widget>("MarkerButton", coord, MyGUI::Align::Default);
+                marker->setColour(MyGUI::Colour(0.35f, 0.8f, 0.45f));
+                marker->setNeedMouseFocus(false);
+                marker->setDepth(Global_MarkerLayer);
+            }
+            marker->setCoord(coord);
+            marker->setVisible(true);
+        }
+    }
+
     void MapWindow::setGlobalMapPlayerPosition(float worldX, float worldY)
     {
         float x, y;
@@ -1387,6 +1416,7 @@ namespace MWGui
     void MapWindow::clear()
     {
         setPartyMarkers({});
+        setGlobalPartyMarkers({});
         mMarkers.clear();
 
         mGlobalMapRender->clear();

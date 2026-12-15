@@ -1065,6 +1065,8 @@ void OMW::Engine::go()
     mwmp::NativeCoopMenu mtCoopMenu;
     std::chrono::steady_clock::time_point mtNextPartyHud{};
     bool mtPartyHudActive = false;
+    bool mtNameplatesActive = false;
+    std::chrono::steady_clock::time_point mtNextNameplates{};
     std::uint64_t mtTransferGame = 0;
     auto mtLoadedGame = mStateManager->gameGeneration();
     const auto mtRecoveryPath = mCfgMgr.getUserDataPath() / "mt-uncheckpointed-transfers.log";
@@ -1563,6 +1565,8 @@ void OMW::Engine::go()
         mtCoopMenu.update(mwmp::coopMenuAvailable ? mMtSession.get() : nullptr,
             *mWindowManager, mtFollow, mStateManager->gameGeneration());
         const bool partyHudAvailable = mwmp::coopMenuAvailable && mMtSession->partyReady() && mMtSession->party().id;
+        if ((!partyHudAvailable || !mtCoopMenu.hudOptions().nameplates || mWindowManager->isGuiMode()) && mtNameplatesActive)
+        { mWindowManager->updatePartyNameplates({}); mtNameplatesActive = false; }
         if (!partyHudAvailable && mtPartyHudActive)
         {
             mWindowManager->updatePartyHud({}, mtCoopMenu.hudOptions());
@@ -2401,6 +2405,42 @@ void OMW::Engine::go()
                     const auto it = stats.find(id);
                     return it != stats.end() && it->second.values.dead;
                 });
+            if (partyHudAvailable && mMtSession->isConnected() && mMtSession->partyReady()
+                && mtCoopMenu.hudOptions().nameplates && haveLocal && !mWindowManager->isGuiMode()
+                && std::chrono::steady_clock::now() >= mtNextNameplates)
+            {
+                std::vector<mwmp::PartyNameplate> plates;
+                const auto* camera = mViewer->getCamera();
+                const auto viewProjection = camera->getViewMatrix() * camera->getProjectionMatrix();
+                const auto cameraOrigin = osg::Vec3d(0, 0, 0) * osg::Matrixd::inverse(camera->getViewMatrix());
+                mMtRemoteView->forEachNameplateAnchor([&](mwmp::RemotePlayerId id, const osg::Vec3f& anchor) {
+                    if (plates.size() >= 7 || !mwmp::partyAllows(mMtSession->party(), mMtSession->localPlayerId(), id)
+                        || !mMtSession->isRemotePlayerFresh(id)) return;
+                    const osg::Vec3d offset = osg::Vec3d(anchor.x(), anchor.y(), anchor.z()) - cameraOrigin;
+                    if (!std::isfinite(offset.length2()) || offset.length2() > 2500. * 2500.) return;
+                    const osg::Vec4d clip = osg::Vec4d(anchor.x(), anchor.y(), anchor.z(), 1.) * viewProjection;
+                    const auto screen = mwmp::partyScreenPoint(clip.x(), clip.y(), clip.z(), clip.w());
+                    if (!screen) return;
+                    const auto person = mMtSession->roster().find(id);
+                    if (person == mMtSession->roster().end()) return;
+                    const auto hit = mWorld->getRenderingManager()->castRay(
+                        osg::Vec3f(cameraOrigin.x(), cameraOrigin.y(), cameraOrigin.z()), anchor, true, true);
+                    if (hit.mHit && hit.mRatio < .98f) return;
+                    mwmp::PartyNameplate plate{person->second.name, *screen};
+                    const auto stats = mMtSession->remoteStatistics().find(id);
+                    if (stats != mMtSession->remoteStatistics().end())
+                    {
+                        plate.hasHealth = true; plate.health = mwmp::partyBar(stats->second.values.dynamics[0]);
+                        plate.name += "*";
+                    }
+                    plates.push_back(std::move(plate));
+                });
+                mWindowManager->updatePartyNameplates(plates);
+                mtNameplatesActive = true;
+                mtNextNameplates = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
+            }
+            else if ((!haveLocal || !mMtSession->isConnected() || !mMtSession->partyReady()) && mtNameplatesActive)
+            { mWindowManager->updatePartyNameplates({}); mtNameplatesActive = false; }
             // Native movement collision follows the very same pose as the remote avatar.
             // Suppress a detached collision body only for a successfully bound native proxy.
             std::set<mwmp::RemotePlayerId> collisionBodies;

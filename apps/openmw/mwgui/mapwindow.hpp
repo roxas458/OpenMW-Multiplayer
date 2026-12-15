@@ -252,6 +252,7 @@ namespace MWGui
         void cellExplored(int x, int y);
 
         void setGlobalMapPlayerPosition(float worldX, float worldY);
+        void setGlobalPartyMarkers(const std::vector<mwmp::PartyHudRow>& rows);
         void setGlobalMapPlayerDir(const float x, const float y);
 
         void ensureGlobalMapLoaded();
@@ -318,6 +319,8 @@ namespace MWGui
         MyGUI::Button* mEventBoxGlobal;
         MyGUI::Button* mEventBoxLocal;
 
+        std::array<MyGUI::Widget*, 7> mGlobalPartyMarkers{};
+        std::vector<mwmp::PartyHudRow> mGlobalPartyRows;
         float mGlobalMapZoom = 1.0f;
         std::unique_ptr<MWRender::GlobalMap> mGlobalMapRender;
 

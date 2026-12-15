@@ -296,6 +296,7 @@ namespace MWGui
         bool isCoopPanelVisible() const;
         void closeCoopPanel();
         void updatePartyHud(const std::vector<mwmp::PartyHudRow>& rows, const mwmp::PartyHudOptions& options);
+        void updatePartyNameplates(const std::vector<mwmp::PartyNameplate>& plates);
         int readPressedButton() override; ///< returns the index of the pressed button or -1 if no button was pressed
                                           ///< (->MessageBoxmanager->InteractiveMessageBox)
 

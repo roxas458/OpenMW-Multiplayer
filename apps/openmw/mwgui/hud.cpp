@@ -587,11 +587,13 @@ namespace MWGui
         updateEnemyHealthBar();
     }
 
-    void HUD::setPartyHud(const std::vector<mwmp::PartyHudRow>& rows)
+    void HUD::setPartyHud(const std::vector<mwmp::PartyHudRow>& rows, const mwmp::PartyHudOptions& options)
     {
         // Reuse at most seven noninteractive rows; never create widgets every tick.
         const auto view = MyGUI::RenderManager::getInstance().getViewSize();
-        const auto capacity = static_cast<std::size_t>(std::clamp((view.height - 155) / 42, 0, 7));
+        const int scale = static_cast<int>(std::clamp(options.scale, 75u, 125u));
+        const auto scaled = [scale](int n) { return n * scale / 100; };
+        const auto capacity = static_cast<std::size_t>(std::clamp((view.height - 155) / scaled(42), 0, 7));
         const std::array<const char*, 3> skins{"MW_EnergyBar_Red", "MW_EnergyBar_Blue", "MW_EnergyBar_Green"};
         for (std::size_t i = 0; i < mPartyHud.size(); ++i)
         {
@@ -611,6 +613,11 @@ namespace MWGui
                     w.bars[j]->setProgressRange(100);
                 }
             }
+            w.root->setCoord(12, 42 + static_cast<int>(i) * scaled(42), scaled(260), scaled(40));
+            w.root->setAlpha(static_cast<float>(std::clamp(options.opacity, 25u, 100u)) / 100.f);
+            w.label->setCoord(0, 0, scaled(258), scaled(22));
+            for (std::size_t j = 0; j < 3; ++j)
+                w.bars[j]->setCoord(scaled(static_cast<int>(j)*82), scaled(24), scaled(78), scaled(10));
             w.root->setVisible(true);
             w.label->setCaption(MyGUI::UString(MyGUI::TextIterator::toTagsString(rows[i].label)));
             for (std::size_t j = 0; j < 3; ++j)
@@ -621,9 +628,41 @@ namespace MWGui
         }
     }
 
+    void HUD::setPartyNameplates(const std::vector<mwmp::PartyNameplate>& plates)
+    {
+        const auto view = MyGUI::RenderManager::getInstance().getViewSize();
+        for (std::size_t i = 0; i < mPartyNameplates.size(); ++i)
+        {
+            auto& w = mPartyNameplates[i];
+            if (i >= plates.size() || view.width < 160 || view.height < 80)
+            { if (w.root) w.root->setVisible(false); continue; }
+            const auto& plate = plates[i];
+            const int x = static_cast<int>(plate.screen[0] * view.width), y = static_cast<int>(plate.screen[1] * view.height);
+            if (x < 75 || x > view.width - 75 || y < 36 || y >= view.height)
+            { if (w.root) w.root->setVisible(false); continue; }
+            if (!w.root)
+            {
+                w.root = mMainWidget->createWidget<MyGUI::Widget>("", MyGUI::IntCoord(0, 0, 150, 34), MyGUI::Align::Default);
+                w.root->setNeedMouseFocus(false);
+                w.label = w.root->createWidget<MyGUI::TextBox>("SandText", MyGUI::IntCoord(0, 0, 150, 22), MyGUI::Align::Default);
+                w.label->setTextAlign(MyGUI::Align::Center);
+                w.label->setNeedMouseFocus(false);
+                w.bars[0] = w.root->createWidget<MyGUI::ProgressBar>("MW_EnergyBar_Red", MyGUI::IntCoord(35, 23, 80, 8), MyGUI::Align::Default);
+                w.bars[0]->setNeedMouseFocus(false);
+                w.bars[0]->setProgressRange(100);
+            }
+            w.root->setPosition(x - 75, y - 34);
+            w.label->setCaption(MyGUI::UString(MyGUI::TextIterator::toTagsString(plate.name)));
+            w.bars[0]->setVisible(plate.hasHealth);
+            w.bars[0]->setProgressPosition(std::min(plate.health, 100u));
+            w.root->setVisible(true);
+        }
+    }
+
     void HUD::clear()
     {
         setPartyHud({});
+        setPartyNameplates({});
         setPartyMarkers({});
         mEnemyActor = {};
         mEnemyHealthTimer = -1;

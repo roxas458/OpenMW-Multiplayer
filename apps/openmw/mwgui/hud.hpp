@@ -62,7 +62,8 @@ namespace MWGui
         void setEnemy(const MWWorld::Ptr& enemy);
 
         void clear() override;
-        void setPartyHud(const std::vector<mwmp::PartyHudRow>& rows);
+        void setPartyHud(const std::vector<mwmp::PartyHudRow>& rows, const mwmp::PartyHudOptions& options = {});
+        void setPartyNameplates(const std::vector<mwmp::PartyNameplate>& plates);
 
         void dropDraggedItem(float mouseX, float mouseY);
 
@@ -74,6 +75,7 @@ namespace MWGui
             std::array<MyGUI::ProgressBar*, 3> bars{};
         };
         std::array<PartyHudWidgets, 7> mPartyHud{};
+        std::array<PartyHudWidgets, 7> mPartyNameplates{};
         MyGUI::ProgressBar *mHealth = nullptr, *mMagicka = nullptr, *mStamina = nullptr, *mEnemyHealth = nullptr,
                            *mDrowning = nullptr;
         MyGUI::Widget* mHealthFrame = nullptr;

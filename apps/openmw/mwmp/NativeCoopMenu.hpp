@@ -16,7 +16,7 @@ namespace mwmp
     // Native MyGUI window backed by session-scoped, server-validated actions.
     class NativeCoopMenu
     {
-        enum class Page { Closed, Home, Players, Quests, World, Settings, Invite, Transfer, Kick, HudSettings };
+        enum class Page { Closed, Home, Players, Quests, World, Settings, Invite, Transfer, Kick, HudSettings, HudAppearance };
         Page mPage = Page::Closed;
         std::uint64_t mSession = 0, mGame = 0, mParty = 0;
         RemotePlayerId mTarget = 0, mLeader = 0, mInvitation = 0;
@@ -156,13 +156,21 @@ namespace mwmp
                         mHudOptions.panel ? coopText("Hide HUD", "Скрыть HUD") : coopText("Show HUD", "Показать HUD"),
                         mHudOptions.map ? coopText("Hide map markers", "Скрыть метки") : coopText("Show map markers", "Показать метки"),
                         mHudOptions.distance ? coopText("Hide distance", "Скрыть дистанцию") : coopText("Show distance", "Показать дистанцию"),
-                        mHudOptions.notices ? coopText("Mute quest notices", "Отключить уведомления") : coopText("Quest notices on", "Включить уведомления")};
+                        mHudOptions.notices ? coopText("Mute quest notices", "Отключить уведомления") : coopText("Quest notices on", "Включить уведомления"),
+                        coopText("Appearance", "Внешний вид")};
+                    break;
+                case Page::HudAppearance:
+                    text += std::string(coopText("HUD size: ", "Размер HUD: ")) + std::to_string(mHudOptions.scale) + "%\n"
+                        + coopText("Opacity: ", "Непрозрачность: ") + std::to_string(mHudOptions.opacity) + "%";
+                    buttons = {coopText("Back", "Назад"), coopText("Size", "Размер"), coopText("Opacity", "Прозрачность"),
+                        mHudOptions.nameplates ? coopText("Hide names", "Скрыть имена") : coopText("Show names", "Показать имена"),
+                        mHudOptions.direction ? coopText("Hide direction", "Скрыть направление") : coopText("Show direction", "Показать направление")};
                     break;
                 default: return;
             }
             const std::array<std::string, 5> tabs{coopText("Overview", "Обзор"), coopText("Players", "Игроки"),
                 coopText("Quests", "Квесты"), coopText("World", "Мир"), coopText("Settings", "Настройки")};
-            const int selected = page == Page::HudSettings ? 4 : page >= Page::Home && page <= Page::Settings ? static_cast<int>(page) - 1 : 1;
+            const int selected = (page == Page::HudSettings || page == Page::HudAppearance) ? 4 : page >= Page::Home && page <= Page::Settings ? static_cast<int>(page) - 1 : 1;
             if (ui.showCoopPanel(text, buttons, tabs, selected, refresh))
             {
                 mPage = page; mSession = session.sessionGeneration(); mGame = game; mParty = group.id;
@@ -178,7 +186,14 @@ namespace mwmp
             int a{}, b{}, c{}, d{};
             if (in >> a >> b >> c >> d && (a == 0 || a == 1) && (b == 0 || b == 1)
                 && (c == 0 || c == 1) && (d == 0 || d == 1))
+            {
                 mHudOptions = {a != 0, b != 0, c != 0, d != 0};
+                int names{}, direction{}, scale{}, opacity{};
+                if (in >> names >> direction >> scale >> opacity && (names == 0 || names == 1) && (direction == 0 || direction == 1)
+                    && scale >= 75 && scale <= 125 && opacity >= 25 && opacity <= 100)
+                { mHudOptions.nameplates = names != 0; mHudOptions.direction = direction != 0;
+                  mHudOptions.scale = static_cast<unsigned>(scale); mHudOptions.opacity = static_cast<unsigned>(opacity); }
+            }
         }
         bool saveHudOptions() const
         {
@@ -187,7 +202,8 @@ namespace mwmp
             {
                 auto temp = mHudPreference; temp += ".tmp";
                 std::ofstream out(temp, std::ios::trunc);
-                out << mHudOptions.panel << ' ' << mHudOptions.map << ' ' << mHudOptions.distance << ' ' << mHudOptions.notices << '\n';
+                out << mHudOptions.panel << ' ' << mHudOptions.map << ' ' << mHudOptions.distance << ' ' << mHudOptions.notices << ' ' << mHudOptions.nameplates << ' ' << mHudOptions.direction << ' '
+                    << mHudOptions.scale << ' ' << mHudOptions.opacity << '\n';
                 out.flush(); out.close();
                 if (!out) return false;
                 std::filesystem::rename(temp, mHudPreference);
@@ -229,8 +245,19 @@ namespace mwmp
                 else if (page != Page::Closed)
                 {
                     const auto& group = session->party();
-                    if (page == Page::HudSettings)
+                    if (page == Page::HudAppearance)
                     {
+                        if (choice == 0) { open(Page::HudSettings, *session, ui, follow, game); return; }
+                        if (choice == 1) mHudOptions.scale = mHudOptions.scale >= 125 ? 75 : mHudOptions.scale + 25;
+                        else if (choice == 2) mHudOptions.opacity = mHudOptions.opacity <= 25 ? 100 : mHudOptions.opacity - 25;
+                        else if (choice == 3) mHudOptions.nameplates = !mHudOptions.nameplates;
+                        else if (choice == 4) mHudOptions.direction = !mHudOptions.direction;
+                        if (!saveHudOptions()) ui.messageBox(coopText("[MT] Preference not saved.", "[MT] Настройка не сохранена."), MWGui::ShowInDialogueMode_Never);
+                        open(Page::HudAppearance, *session, ui, follow, game);
+                    }
+                    else if (page == Page::HudSettings)
+                    {
+                        if (choice == 5) { open(Page::HudAppearance, *session, ui, follow, game); return; }
                         if (choice == 0) { open(Page::Settings, *session, ui, follow, game); return; }
                         if (choice == 1) mHudOptions.panel = !mHudOptions.panel;
                         else if (choice == 2) mHudOptions.map = !mHudOptions.map;

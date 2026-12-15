@@ -178,6 +178,23 @@ namespace mwmp
             }
         }
 
+        // Only actual scene avatars, using their interpolated node pose.
+        template<class Visitor>
+        void forEachNameplateAnchor(Visitor&& visitor) const
+        {
+            for (const auto& [id, entry] : mPlayers)
+            {
+                if (!entry.native || entry.rebuildAppearance) continue;
+                const auto bound = entry.node->getBound();
+                if (!bound.valid() || !std::isfinite(bound.radius()) || bound.radius() <= 0.f) continue;
+                const auto center = bound.center();
+                const auto pos = entry.node->getPosition();
+                // Use avatar bounds vertically; limit anomalous mod bounds.
+                const float top = std::clamp(static_cast<float>(center.z() + bound.radius() - pos.z()), 30.f, 250.f);
+                visitor(id, osg::Vec3f(pos.x(), pos.y(), pos.z() + top + 8.f));
+            }
+        }
+
         std::size_t count() const { return mPlayers.size(); }
         unsigned sceneChildCount() const { return mRoot->getNumChildren(); }
 
