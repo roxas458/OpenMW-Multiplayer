@@ -943,7 +943,10 @@ bool Networking::dynamicAiTargetsOwned(const DynamicAiCheckpoint& state, RakNet:
     {
         if (playerDynamicAi(p))
         {
-            if (p.playerTarget != owner.g || !npcCellInScope(state.cell, participant->second.value.cell)) return false;
+            const RakNet::RakNetGUID target(p.playerTarget);
+            const auto live = previewPlayers.find(target);
+            if (live == previewPlayers.end() || !authorityParticipant(target, now)
+                || !npcCellInScope(state.cell, live->second.value.cell)) return false;
             continue;
         }
         if (!targetedDynamicAi(p)) continue;
