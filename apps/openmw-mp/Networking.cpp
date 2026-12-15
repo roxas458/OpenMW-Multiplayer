@@ -1281,6 +1281,11 @@ void Networking::processDynamicInventory(RakNet::Packet* packet, RakNet::BitStre
         dynamicNpcInventories.insert_or_assign(entry.id, std::move(durable));
         worldStorageDirty = true;
     }
+    // Persist the completed recovery receipt together with the resulting
+    // inventory instead of waiting for the periodic save. On failure the
+    // dirty flag remains set for a later retry; no native success is asserted.
+    if (committed && !flushWorldStorage())
+        LOG_MESSAGE_SIMPLE(TimedLog::LOG_WARN, "MT_DYNAMIC_NPC_RECEIPT_SAVE_PENDING");
 }
 
 void Networking::publishCorpseInventory(const NpcInventoryEvidence& evidence)
