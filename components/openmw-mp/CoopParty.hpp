@@ -2,6 +2,7 @@
 #include <components/openmw-mp/QuestAuthority.hpp>
 #include <limits>
 #include <set>
+#include <components/openmw-mp/PlayerInteraction.hpp>
 
 namespace mwmp
 {
@@ -19,7 +20,49 @@ namespace mwmp
         }
         return true;
     }
-    enum class PartyAction : std::uint8_t { Create, Invite, Accept, Leave, Decline, TransferLeader };
+    inline constexpr unsigned maxPartyIdentities = 512;
+    inline bool validPartyKey(std::string_view key)
+    {
+        if (key.size() != 36) return false;
+        for (std::size_t i = 0; i < key.size(); ++i)
+        {
+            const char c = key[i];
+            if (i == 8 || i == 13 || i == 18 || i == 23) { if (c != '-') return false; }
+            else if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+        }
+        return key != "00000000-0000-0000-0000-000000000000";
+    }
+    struct PartyIdentityRecord
+    {
+        std::string key, name;
+        bool operator==(const PartyIdentityRecord&) const = default;
+    };
+    struct PartyRosterRecord
+    {
+        RemotePlayerId leader = 0;
+        std::set<RemotePlayerId> members;
+        bool operator==(const PartyRosterRecord&) const = default;
+    };
+    using PartyIdentities = std::map<RemotePlayerId, PartyIdentityRecord>;
+    using PersistentPartyRosters = std::map<std::uint64_t, PartyRosterRecord>;
+    inline bool validPartyDirectory(const PartyIdentities& identities, const PersistentPartyRosters& rosters,
+        const PersistentPartyArchives& archives)
+    {
+        if (identities.size() > maxPartyIdentities || rosters.size() > maxPersistentParties) return false;
+        std::set<std::string> keys;
+        std::set<RemotePlayerId> members;
+        for (const auto& [id, identity] : identities)
+            if (!id || !validPartyKey(identity.key) || !validPlayerName(identity.name) || !keys.insert(identity.key).second) return false;
+        for (const auto& [id, roster] : rosters)
+        {
+            if (!archives.contains(id) || roster.members.empty() || roster.members.size() > maxPartyMembers
+                || !roster.members.contains(roster.leader)) return false;
+            for (auto member : roster.members)
+                if (!identities.contains(member) || !members.insert(member).second) return false;
+        }
+        return true;
+    }
+    enum class PartyAction : std::uint8_t { Create, Invite, Accept, Leave, Decline, TransferLeader, BindIdentity, Kick, KickOffline };
     struct PartyState
     {
         std::uint32_t acknowledged = 0;
@@ -27,12 +70,15 @@ namespace mwmp
         RemotePlayerId leader = 0, invitation = 0;
         std::set<RemotePlayerId> members;
         QuestAuthoritySnapshot quests{1, {}};
+        RemotePlayerId identity = 0;
+        std::map<RemotePlayerId, std::string> offline;
     };
     inline bool validPartyState(const PartyState& s)
     {
-        if (!validQuestAuthority(s.quests) || s.members.size() > maxPartyMembers || s.members.contains(0)) return false;
-        if (!s.id) return !s.leader && s.members.empty() && s.quests.entries.empty();
-        if (s.invitation || !s.leader || !s.members.contains(s.leader)) return false;
+        if (!validQuestAuthority(s.quests) || s.members.size() + s.offline.size() > maxPartyMembers || s.members.contains(0)) return false;
+        for (const auto& [id, name] : s.offline) if (!id || !validPlayerName(name)) return false;
+        if (!s.id) return !s.leader && s.members.empty() && s.offline.empty() && s.quests.entries.empty();
+        if (s.invitation || (s.leader && !s.members.contains(s.leader)) || (!s.leader && s.offline.empty())) return false;
         for (const auto& [id, entry] : s.quests.entries)
             if (entry.status == QuestAuthorityStatus::Active && !s.members.contains(entry.owner)) return false;
         return true;
@@ -110,6 +156,24 @@ namespace mwmp
             }
             return true;
         }
+        PersistentPartyRosters rosters() const
+        {
+            PersistentPartyRosters result;
+            for (const auto& [id, party] : parties) result.emplace(id, PartyRosterRecord{party.leader, party.members});
+            return result;
+        }
+        bool restoreRosters(const PersistentPartyRosters& saved, const PartyIdentities& identities)
+        {
+            if (!parties.empty() || !membership.empty() || !validPartyDirectory(identities, saved, archives)) return false;
+            for (const auto& [id, roster] : saved)
+            {
+                Party party{roster.leader, roster.members, {}};
+                if (!party.quests.restore(archives.at(id))) return false;
+                for (auto member : roster.members) membership.emplace(member, id);
+                parties.emplace(id, std::move(party));
+            }
+            return true;
+        }
         bool disconnect(RemotePlayerId player)
         {
             const auto member = membership.find(player);
@@ -138,6 +202,12 @@ namespace mwmp
                 const auto id = ++nextId;
                 parties.emplace(id, Party{player, {player}, {}});
                 membership.emplace(player, id); invites.erase(player); checkpoint(id); return true;
+            }
+            if (action == PartyAction::Kick || action == PartyAction::KickOffline)
+            {
+                if (member == membership.end() || !target || target == player) return false;
+                const auto& group = parties.at(member->second);
+                return group.leader == player && group.members.contains(target) && leave(target);
             }
             if (action == PartyAction::TransferLeader)
             {
