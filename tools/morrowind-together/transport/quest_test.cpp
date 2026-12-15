@@ -198,6 +198,16 @@ int main()
     check(!authorityMatches(grant, 33, {7, b}, second, false));
 
     // Journal comparisons use complete paths, not just numerical stages.
+    check(latestUnfinishedPartyQuest(b) == second);
+    auto completedGoal = b;
+    completedGoal.quests.at(id).finished = true;
+    check(!latestUnfinishedPartyQuest(completedGoal));
+    auto partialGoal = b;
+    partialGoal.complete = false;
+    check(!latestUnfinishedPartyQuest(partialGoal));
+    auto staleGoal = b;
+    staleGoal.quests.at(id).index++;
+    check(!latestUnfinishedPartyQuest(staleGoal));
     check(comparePartyJournal(a, b, id) == PartyJournalRelation::Behind);
     check(comparePartyJournal(b, a, id) == PartyJournalRelation::Ahead);
     check(comparePartyJournal(a, a, id) == PartyJournalRelation::Matched);

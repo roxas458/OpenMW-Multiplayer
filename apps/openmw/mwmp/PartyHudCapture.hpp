@@ -2,18 +2,19 @@
 #include "ClientSession.hpp"
 #include "CoopLocale.hpp"
 #include <components/openmw-mp/PartyHudModel.hpp>
+#include <components/openmw-mp/PartyJournalView.hpp>
 #include <MyGUI_TextIterator.h>
 
 namespace mwmp
 {
     inline std::string capturePartyDialogue(const ClientSession& session, const PartyHudOptions& options)
     {
-        if (!options.dialogue || !session.partyReady() || !session.worldReplayReady() || !session.party().id) return {};
+        if ((!options.dialogue && !options.questGoals) || !session.partyReady() || !session.worldReplayReady() || !session.party().id) return {};
         std::string text;
         unsigned shown = 0;
         for (auto id : session.party().members)
         {
-            if (session.isLocalPlayer(id) || !session.isDialogueFresh(id)) continue;
+            if (!options.dialogue || session.isLocalPlayer(id) || !session.isDialogueFresh(id)) continue;
             const auto person = session.roster().find(id);
             const auto dialogue = session.remoteDialogues().find(id);
             if (person == session.roster().end() || dialogue == session.remoteDialogues().end()) continue;
@@ -22,8 +23,30 @@ namespace mwmp
             if (shown++) text += "\n\n";
             text += person->second.name + " — " + (preview.actor.empty() ? dialogue->second.values.baseId : preview.actor);
             if (!preview.choice.empty()) text += "\n" + std::string(coopText("Choice: ", "Выбор: ")) + preview.choice;
-            if (!preview.response.empty()) text += "\n" + preview.response;
+            if (!preview.response.empty())
+            {
+                const auto excerpt = boundedDialogueText(preview.response, 640);
+                text += "\n" + excerpt;
+                if (excerpt.size() < preview.response.size())
+                    text += coopText("… [F6: dialogue history]", "… [F6: история диалогов]");
+            }
             if (shown == 2) break;
+        }
+        if (options.questGoals && text.empty())
+        {
+            unsigned goals = 0;
+            for (auto id : session.party().members)
+            {
+                if (session.isLocalPlayer(id) || !session.isJournalFresh(id)) continue;
+                const auto person = session.roster().find(id);
+                const auto journal = session.remoteJournals().find(id);
+                if (person == session.roster().end() || journal == session.remoteJournals().end()) continue;
+                const auto latest = latestUnfinishedPartyQuest(journal->second.values);
+                if (!latest) continue;
+                if (!goals++) text = coopText("Recent unfinished quests", "Последние незавершённые задания");
+                text += "\n" + person->second.name + ": " + latest->quest + " (" + std::to_string(latest->index) + ")";
+                if (goals == 3) break;
+            }
         }
         return text;
     }

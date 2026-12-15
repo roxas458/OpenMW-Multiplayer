@@ -15,9 +15,9 @@ Independent open-source multiplayer project based on OpenMW 0.51.0 and TES3MP, p
 
 | Component | Current state |
 | --- | --- |
-| Development candidate | 1.0.0 RC4.24.5 party dialogue preview and NPC recovery stability (source candidate; validation pending) |
+| Development candidate | 1.0.0 RC4.24.6 party dialogue history and shared quest experience (source candidate; validation pending) |
 | Engine | OpenMW 0.51.0 |
-| Network protocol | 78 (matching RC4.24.5 client/server required) |
+| Network protocol | 78 (matching RC4.24.6 client/server required) |
 | World archive | MTW v24 (reads v23 and older supported archives; back up before upgrade) |
 | Windows x64 | Last verified: [RC4.11.2 validation](https://github.com/roxas458/OpenMW-Multiplayer/actions/runs/49473670840) |
 | Public stable release | Not yet published |
@@ -47,7 +47,7 @@ During connected gameplay, press F6 (if not bound) for the native MyGUI window w
 
 If startup recovery reports a deleted character, do not remove the journal to rejoin the old world. Close the game and stop the managed server, then use Multiplayer → Start fresh local campaign. The launcher creates an empty client profile and an independent local world, copies the previous recovery journal into a diagnostic archive, and retains the original saves and server data in place. Start the new server and choose Join My Server → New Game. The original profile remains fenced until exact recovery is possible; use the Saves tab for a separate verified server snapshot.
 
-Windows multiplayer validation is manual-only while RC4.24.5 is being stabilized. See the [two-PC retail checklist](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.24.2.md) for reproduction and acceptance steps. Automated transport and fixture tests are not retail campaign validation.
+Windows multiplayer validation is manual-only while RC4.24.6 is being stabilized. See the [two-PC retail checklist](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.24.2.md) for reproduction and acceptance steps. Automated transport and fixture tests are not retail campaign validation.
 
 ## Documentation
 
@@ -57,6 +57,7 @@ Windows multiplayer validation is manual-only while RC4.24.5 is being stabilized
 - [Mod compatibility](docs/morrowind-together/RC4.6.3-MOD-COMPATIBILITY.md)
 - [Lua multiplayer API](docs/morrowind-together/RC4.6.4-LUA-SYNC.md)
 - [Modded world validation](docs/morrowind-together/RC4.6.5-MODDED-WORLD.md)
+- [RC4.24.6 party dialogue history and shared quests](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.24.6.md)
 - [RC4.24.5 party dialogue preview and NPC recovery](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.24.5.md)
 - [RC4.24.4 inventory and cooperative interaction stability](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.24.4.md)
 - [RC4.24.3 container and cell authority stability](docs/morrowind-together/RELEASE-NOTES-1.0.0-rc4.24.3.md)

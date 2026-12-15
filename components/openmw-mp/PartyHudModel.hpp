@@ -97,6 +97,8 @@ namespace mwmp
         bool nameplates = true, direction = true;
         unsigned scale = 100, opacity = 100;
         bool dialogue = true;
+        unsigned dialogueScale = 100, dialogueOpacity = 100;
+        bool questGoals = true;
         bool operator==(const PartyHudOptions&) const = default;
     };
 }

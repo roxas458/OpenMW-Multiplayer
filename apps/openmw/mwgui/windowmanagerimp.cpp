@@ -879,7 +879,7 @@ namespace MWGui
 
     void WindowManager::updatePartyDialogue(const std::string& text, const mwmp::PartyHudOptions& options)
     {
-        if (mHud) mHud->setPartyDialogue(options.dialogue && mHudEnabled && !isGuiMode() ? text : std::string{}, options);
+        if (mHud) mHud->setPartyDialogue((options.dialogue || options.questGoals) && mHudEnabled && !isGuiMode() ? text : std::string{}, options);
     }
 
     void WindowManager::setPartyMapContext(mwmp::PartyMapContext context)

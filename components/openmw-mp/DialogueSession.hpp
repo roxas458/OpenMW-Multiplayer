@@ -97,6 +97,64 @@ namespace mwmp
         std::uint32_t revision = 0;
         DialogueValues values;
     };
+    // Local presentation history, never persisted or used as quest evidence.
+    inline constexpr std::size_t maxPartyDialogueHistory = 32;
+    struct PartyDialogueLine
+    {
+        std::uint64_t player = 0;
+        std::string name;
+        DialogueValues values;
+    };
+    class PartyDialogueHistory
+    {
+        std::vector<PartyDialogueLine> mLines;
+        std::map<std::uint64_t, DialogueValues> mLast;
+    public:
+        void clear() { mLines.clear(); mLast.clear(); }
+        void forget(std::uint64_t id) { mLast.erase(id); }
+        const std::vector<PartyDialogueLine>& lines() const { return mLines; }
+        void observe(std::uint64_t id, const std::string& name, const DialogueValues& value, bool allowed)
+        {
+            if (!id || !allowed || !value.active) { forget(id); return; }
+            if (value.preview.response.empty() || !validDialoguePreview(value.preview)) return;
+            const auto prior = mLast.find(id);
+            if (prior != mLast.end() && sameDialogueActor(prior->second, value)
+                && prior->second.topicId == value.topicId && prior->second.choices.selection == value.choices.selection
+                && prior->second.preview == value.preview) return;
+            mLast.insert_or_assign(id, value);
+            mLines.push_back({id, name, value});
+            if (mLines.size() > maxPartyDialogueHistory) mLines.erase(mLines.begin());
+        }
+    };
+
+    // The existing native cooperative window uses one list item per line.
+    // Split on complete UTF-8 code points, preferring word boundaries; do not
+    // silently discard any part of an already bounded response.
+    inline std::string wrapDialogueHistory(std::string_view input, std::size_t columns = 46)
+    {
+        if (!columns) return std::string(input);
+        std::string result;
+        std::size_t start = 0;
+        while (start < input.size())
+        {
+            std::size_t end = start, count = 0, space = std::string_view::npos;
+            while (end < input.size() && count < columns && input[end] != '\n')
+            {
+                if (input[end] == ' ') space = end;
+                ++end;
+                while (end < input.size() && (static_cast<unsigned char>(input[end]) & 0xc0) == 0x80) ++end;
+                ++count;
+            }
+            if (end < input.size() && input[end] != '\n' && space != std::string_view::npos && space > start)
+                end = space + 1;
+            result.append(input.substr(start, end - start));
+            if (end == input.size()) break;
+            result += '\n';
+            start = end + (input[end] == '\n' ? 1 : 0);
+        }
+        return result;
+    }
+
     inline constexpr auto dialogueHeartbeat = std::chrono::seconds(1);
     inline constexpr auto dialogueTimeout = std::chrono::seconds(5);
     inline constexpr auto dialogueOpeningTimeout = std::chrono::seconds(4);

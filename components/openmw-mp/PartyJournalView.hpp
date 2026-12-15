@@ -35,6 +35,19 @@ namespace mwmp
             if (!local.topics.contains(topic)) result.insert(topic);
         return result;
     }
+    // Last observed unfinished journal entry, not a selected objective or
+    // an inferred map destination. Partial snapshots never manufacture a goal.
+    inline std::optional<JournalRecord> latestUnfinishedPartyQuest(const JournalValues& journal)
+    {
+        if (!validJournal({1, journal}) || !journal.complete) return {};
+        for (auto it = journal.history.rbegin(); it != journal.history.rend(); ++it)
+        {
+            const auto q = journal.quests.find(it->quest);
+            if (q != journal.quests.end() && !q->second.finished && q->second.index == it->index)
+                return *it;
+        }
+        return {};
+    }
     // A native conversation may still execute a result script after the first
     // observed journal change. Never apply a peer's stage during a fresh opening.
     inline bool partyDialogueBlocksFollow(const PartyState& party, RemotePlayerId local,

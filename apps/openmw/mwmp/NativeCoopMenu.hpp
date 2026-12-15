@@ -17,7 +17,7 @@ namespace mwmp
     // Native MyGUI window backed by session-scoped, server-validated actions.
     class NativeCoopMenu
     {
-        enum class Page { Closed, Home, Players, Quests, World, Settings, Invite, Transfer, Kick, HudSettings, HudAppearance, Waypoints, WaypointSettings, JournalMembers, DialogueMembers, QuestDetail };
+        enum class Page { Closed, Home, Players, Quests, World, Settings, Invite, Transfer, Kick, HudSettings, HudAppearance, Waypoints, WaypointSettings, JournalMembers, DialogueMembers, QuestDetail, DialogueHistory, DialogueSettings };
         Page mPage = Page::Closed;
         std::uint64_t mSession = 0, mGame = 0, mParty = 0;
         RemotePlayerId mTarget = 0, mLeader = 0, mInvitation = 0;
@@ -28,6 +28,7 @@ namespace mwmp
         bool mDialogueNoticeInitialized = false;
         std::chrono::steady_clock::time_point mNextDialogueNotice{};
         std::size_t mInviteIndex = 0, mWaypointIndex = 0, mJournalIndex = 0, mQuestIndex = 0;
+        std::size_t mHistoryIndex = 0;
         std::string mSelectedQuest;
         std::uint64_t mQuestViewRevision = 0;
         std::uint64_t mWaypointTarget = 0;
@@ -37,7 +38,8 @@ namespace mwmp
         std::uint64_t mGoalParty = 0, mGoalId = 0, mGoalSession = 0;
         std::optional<PartyWaypoint> mLastGoal;
         bool mReachedGoal = false;
-        std::map<std::string, std::pair<int, bool>> mNoticeQuestStages;
+        std::map<std::string, std::pair<int, bool>> mNoticeQuestStages, mPendingQuestNotices;
+        std::uint64_t mNoticeGame = 0;
         std::chrono::steady_clock::time_point mNextQuestNotice{};
         bool mQuestNoticeInitialized = false;
         std::chrono::steady_clock::time_point mRefresh{};
@@ -142,7 +144,8 @@ namespace mwmp
                     {
                         buttons.push_back(coopText("Member journals", "Журналы игроков"));
                         buttons.push_back(coopText("Conversations", "Диалоги"));
-                        if (!group.quests.entries.empty()) buttons.push_back(coopText("Quest details", "Подробнее"));
+                        buttons.push_back(coopText("Quest details", "Подробнее"));
+                        buttons.push_back(coopText("Dialogue history", "История диалогов"));
                     }
                     text += coopText("Party quests", "Квесты отряда");
                     if (!group.id) text += coopText("\nJoin a party to synchronize journal entries.", "\nВступите в отряд для синхронизации журнала.");
@@ -156,6 +159,23 @@ namespace mwmp
                       }
                     }
                     break;
+                case Page::DialogueHistory:
+                {
+                    text += coopText("Party dialogue history (this session)", "История диалогов отряда (эта сессия)");
+                    const auto& lines = session.partyDialogueHistory().lines();
+                    if (!group.id || !session.partyReady() || lines.empty())
+                    { text += coopText("\nNo received replies yet.", "\nПока нет полученных реплик."); break; }
+                    mHistoryIndex = std::min(mHistoryIndex, lines.size() - 1);
+                    const auto& line = lines[lines.size() - 1 - mHistoryIndex];
+                    const auto& d = line.values;
+                    text += "\n" + std::to_string(lines.size() - mHistoryIndex) + "/" + std::to_string(lines.size());
+                    text += "\n" + line.name + " — " + (d.preview.actor.empty() ? d.baseId : d.preview.actor);
+                    if (!d.preview.choice.empty()) text += "\n" + wrapDialogueHistory(std::string(coopText("Choice: ", "Выбор: ")) + d.preview.choice);
+                    text += "\n" + wrapDialogueHistory(d.preview.response);
+                    buttons.push_back(coopText("Older reply", "Предыдущая"));
+                    buttons.push_back(coopText("Newer reply", "Следующая"));
+                    break;
+                }
                 case Page::JournalMembers:
                 case Page::DialogueMembers:
                 {
@@ -195,6 +215,9 @@ namespace mwmp
                         { text += coopText("\nJournal unavailable.", "\nЖурнал недоступен."); break; }
                         const auto& remote = found->second.values;
                         const auto& local = session.acknowledgedJournal();
+                        if (const auto latest = latestUnfinishedPartyQuest(remote))
+                            text += "\n" + std::string(coopText("Recent unfinished quest: ", "Последнее незавершённое задание: "))
+                                + latest->quest + " (" + std::to_string(latest->index) + ")";
                         if (!remote.complete || !remote.historyComplete) text += coopText("\nPartial journal snapshot.", "\nНеполный снимок журнала.");
                         for (const auto& [quest, progress] : remote.quests)
                             text += "\n" + quest + " : " + std::to_string(progress.index)
@@ -325,13 +348,21 @@ namespace mwmp
                     buttons = {coopText("Back", "Назад"), coopText("Size", "Размер"), coopText("Opacity", "Прозрачность"),
                         mHudOptions.nameplates ? coopText("Hide names", "Скрыть имена") : coopText("Show names", "Показать имена"),
                         mHudOptions.direction ? coopText("Hide direction", "Скрыть направление") : coopText("Show direction", "Показать направление"),
-                        mHudOptions.dialogue ? coopText("Hide party dialogue", "Скрыть диалоги отряда") : coopText("Show party dialogue", "Показать диалоги отряда")};
+                        coopText("Dialogue panel", "Панель диалогов")};
+                    break;
+                case Page::DialogueSettings:
+                    text += std::string(coopText("Dialogue panel size: ", "Размер панели диалогов: ")) + std::to_string(mHudOptions.dialogueScale) + "%\n"
+                        + coopText("Dialogue opacity: ", "Прозрачность панели: ") + std::to_string(mHudOptions.dialogueOpacity) + "%";
+                    buttons = {coopText("Back", "Назад"),
+                        mHudOptions.dialogue ? coopText("Hide dialogue", "Скрыть диалоги") : coopText("Show dialogue", "Показать диалоги"),
+                        coopText("Size", "Размер"), coopText("Opacity", "Прозрачность"),
+                        mHudOptions.questGoals ? coopText("Hide quest goals", "Скрыть цели") : coopText("Show quest goals", "Показать цели")};
                     break;
                 default: return;
             }
             const std::array<std::string, 5> tabs{coopText("Overview", "Обзор"), coopText("Players", "Игроки"),
                 coopText("Quests", "Квесты"), coopText("World", "Мир"), coopText("Settings", "Настройки")};
-            const int selected = (page == Page::JournalMembers || page == Page::DialogueMembers || page == Page::QuestDetail) ? 2 : (page == Page::Waypoints || page == Page::WaypointSettings) ? 3 : (page == Page::HudSettings || page == Page::HudAppearance) ? 4 : page >= Page::Home && page <= Page::Settings ? static_cast<int>(page) - 1 : 1;
+            const int selected = (page == Page::JournalMembers || page == Page::DialogueMembers || page == Page::QuestDetail || page == Page::DialogueHistory) ? 2 : (page == Page::Waypoints || page == Page::WaypointSettings) ? 3 : (page == Page::HudSettings || page == Page::HudAppearance || page == Page::DialogueSettings) ? 4 : page >= Page::Home && page <= Page::Settings ? static_cast<int>(page) - 1 : 1;
             if (ui.showCoopPanel(text, buttons, tabs, selected, refresh))
             {
                 mPage = page; mSession = session.sessionGeneration(); mGame = game; mParty = group.id;
@@ -375,6 +406,15 @@ namespace mwmp
                   mHudOptions.scale = static_cast<unsigned>(scale); mHudOptions.opacity = static_cast<unsigned>(opacity); }
                 int dialogue{};
                 if (in >> dialogue && (dialogue == 0 || dialogue == 1)) mHudOptions.dialogue = dialogue != 0;
+                int dialogueScale{}, dialogueOpacity{}, questGoals{};
+                if (in >> dialogueScale >> dialogueOpacity >> questGoals
+                    && dialogueScale >= 75 && dialogueScale <= 150 && dialogueOpacity >= 25 && dialogueOpacity <= 100
+                    && (questGoals == 0 || questGoals == 1))
+                {
+                    mHudOptions.dialogueScale = static_cast<unsigned>(dialogueScale);
+                    mHudOptions.dialogueOpacity = static_cast<unsigned>(dialogueOpacity);
+                    mHudOptions.questGoals = questGoals != 0;
+                }
             }
         }
         bool saveHudOptions() const
@@ -385,7 +425,8 @@ namespace mwmp
                 auto temp = mHudPreference; temp += ".tmp";
                 std::ofstream out(temp, std::ios::trunc);
                 out << mHudOptions.panel << ' ' << mHudOptions.map << ' ' << mHudOptions.distance << ' ' << mHudOptions.notices << ' ' << mHudOptions.nameplates << ' ' << mHudOptions.direction << ' '
-                    << mHudOptions.scale << ' ' << mHudOptions.opacity << ' ' << mHudOptions.dialogue << '\n';
+                    << mHudOptions.scale << ' ' << mHudOptions.opacity << ' ' << mHudOptions.dialogue << ' '
+                    << mHudOptions.dialogueScale << ' ' << mHudOptions.dialogueOpacity << ' ' << mHudOptions.questGoals << '\n';
                 out.flush(); out.close();
                 if (!out) return false;
                 std::filesystem::rename(temp, mHudPreference);
@@ -399,11 +440,16 @@ namespace mwmp
             const bool request = coopMenuRequested;
             coopMenuRequested = false;
             if (!session) { ui.closeCoopPanel(); mPage = Page::Closed; mNotifiedInvitation = 0;
-                mObservedDialogues.clear(); mDialogueNoticeInitialized = false; mNoticeParty = 0; mNoticeWaypointRevision = 0; mQuestNoticeInitialized = false; mNoticeQuestStages.clear(); mLastGoal.reset(); mReachedGoal = false; return; }
+                mObservedDialogues.clear(); mDialogueNoticeInitialized = false; mNoticeParty = 0; mNoticeWaypointRevision = 0; mQuestNoticeInitialized = false; mNoticeQuestStages.clear(); mPendingQuestNotices.clear(); mLastGoal.reset(); mReachedGoal = false; return; }
             if (mNotificationSession != session->sessionGeneration())
             { mNotificationSession = session->sessionGeneration(); mNotifiedInvitation = 0;
                 mObservedDialogues.clear(); mDialogueNoticeInitialized = false; mQuestNoticeInitialized = false;
-                mNoticeQuestStages.clear(); mLastGoal.reset(); mReachedGoal = false; mNoticeParty = 0; mNoticeWaypointRevision = 0; }
+                mNoticeQuestStages.clear(); mPendingQuestNotices.clear(); mLastGoal.reset(); mReachedGoal = false; mNoticeParty = 0; mNoticeWaypointRevision = 0; }
+            if (mNoticeGame != game)
+            {
+                mNoticeGame = game; mQuestNoticeInitialized = false;
+                mNoticeQuestStages.clear(); mPendingQuestNotices.clear();
+            }
             const auto invitation = session->party().invitation;
             if (invitation && invitation != mNotifiedInvitation)
                 ui.messageBox(std::string(coopText("[MT] Party invitation from ", "[MT] Приглашение в отряд от "))
@@ -415,7 +461,7 @@ namespace mwmp
                 if (group.id && mNoticeParty == group.id && mNoticeWaypointRevision
                     && mNoticeWaypointRevision != group.waypoints.revision && mHudOptions.notices)
                     ui.messageBox(coopText("[MT] Party waypoints updated.", "[MT] Путевые точки отряда обновлены."), MWGui::ShowInDialogueMode_Never);
-                if (mNoticeParty != group.id) { mQuestNoticeInitialized = false; mNoticeQuestStages.clear(); }
+                if (mNoticeParty != group.id) { mQuestNoticeInitialized = false; mNoticeQuestStages.clear(); mPendingQuestNotices.clear(); }
                 std::map<std::string, std::pair<int,bool>> stages;
                 for (const auto& [id, entry] : group.quests.entries)
                 {
@@ -423,14 +469,27 @@ namespace mwmp
                     const auto value = std::make_pair(static_cast<int>(entry.stage.index), entry.finished);
                     stages.emplace(id, value);
                     const auto old = mNoticeQuestStages.find(id);
-                    const auto now = std::chrono::steady_clock::now();
-                    if (mQuestNoticeInitialized && mHudOptions.notices && now >= mNextQuestNotice && !ui.isGuiMode()
-                        && (old == mNoticeQuestStages.end() || value.first > old->second.first || (value.second && !old->second.second)))
-                    {
-                        ui.messageBox(std::string(coopText("[MT] Party journal: ", "[MT] Журнал отряда: ")) + id
-                            + (value.second ? coopText(" (completed)", " (завершено)") : coopText(" (updated)", " (обновлено)")), MWGui::ShowInDialogueMode_Never);
-                        mNextQuestNotice = now + std::chrono::seconds(3);
-                    }
+                    if (mQuestNoticeInitialized && mHudOptions.notices && entry.status == QuestAuthorityStatus::Active
+                        && (old == mNoticeQuestStages.end() || value != old->second))
+                        mPendingQuestNotices.insert_or_assign(id, value);
+                }
+                std::erase_if(mPendingQuestNotices, [&](const auto& pending) {
+                    const auto entry = group.quests.entries.find(pending.first);
+                    return entry == group.quests.entries.end() || entry->second.status != QuestAuthorityStatus::Active
+                        || !stages.contains(pending.first) || stages.at(pending.first) != pending.second;
+                });
+                if (!mHudOptions.notices) mPendingQuestNotices.clear();
+                const auto now = std::chrono::steady_clock::now();
+                if (!mPendingQuestNotices.empty() && now >= mNextQuestNotice && !ui.isGuiMode()
+                    && !ui.isCoopPanelVisible() && !ui.isInteractiveMessageBoxActive())
+                {
+                    const auto next = mPendingQuestNotices.begin();
+                    ui.messageBox(std::string(coopText("[MT] Party journal: ", "[MT] Журнал отряда: ")) + next->first
+                        + coopText(" — stage ", " — стадия ") + std::to_string(next->second.first)
+                        + (next->second.second ? coopText(" (completed)", " (завершено)") : coopText(" (updated)", " (обновлено)")),
+                        MWGui::ShowInDialogueMode_Never);
+                    mPendingQuestNotices.erase(next);
+                    mNextQuestNotice = now + std::chrono::seconds(3);
                 }
                 mNoticeQuestStages = std::move(stages); mQuestNoticeInitialized = group.id != 0;
                 mNoticeParty = group.id; mNoticeWaypointRevision = group.waypoints.revision;
@@ -486,10 +545,19 @@ namespace mwmp
                 else if (page != Page::Closed)
                 {
                     const auto& group = session->party();
-                    if (page == Page::Quests && choice >= 1 && choice <= 3 && group.id && session->partyReady())
+                    if (page == Page::Quests && choice >= 1 && choice <= 4 && group.id && session->partyReady())
                     {
-                        mJournalIndex = 0; mQuestIndex = 0;
-                        open(choice == 1 ? Page::JournalMembers : choice == 2 ? Page::DialogueMembers : Page::QuestDetail, *session, ui, follow, game);
+                        mJournalIndex = 0; mQuestIndex = 0; mHistoryIndex = 0;
+                        open(choice == 1 ? Page::JournalMembers : choice == 2 ? Page::DialogueMembers
+                            : choice == 3 ? Page::QuestDetail : Page::DialogueHistory, *session, ui, follow, game);
+                    }
+                    else if (page == Page::DialogueHistory)
+                    {
+                        if (choice == 0) { open(Page::Quests, *session, ui, follow, game); return; }
+                        const auto size = session->partyDialogueHistory().lines().size();
+                        if (choice == 1 && size && mHistoryIndex < size - 1) ++mHistoryIndex;
+                        else if (choice == 2 && mHistoryIndex) --mHistoryIndex;
+                        open(Page::DialogueHistory, *session, ui, follow, game);
                     }
                     else if (page == Page::JournalMembers || page == Page::DialogueMembers)
                     {
@@ -542,9 +610,19 @@ namespace mwmp
                         else if (choice == 2) mHudOptions.opacity = mHudOptions.opacity <= 25 ? 100 : mHudOptions.opacity - 25;
                         else if (choice == 3) mHudOptions.nameplates = !mHudOptions.nameplates;
                         else if (choice == 4) mHudOptions.direction = !mHudOptions.direction;
-                        else if (choice == 5) mHudOptions.dialogue = !mHudOptions.dialogue;
+                        else if (choice == 5) { open(Page::DialogueSettings, *session, ui, follow, game); return; }
                         if (!saveHudOptions()) ui.messageBox(coopText("[MT] Preference not saved.", "[MT] Настройка не сохранена."), MWGui::ShowInDialogueMode_Never);
                         open(Page::HudAppearance, *session, ui, follow, game);
+                    }
+                    else if (page == Page::DialogueSettings)
+                    {
+                        if (choice == 0) { open(Page::HudAppearance, *session, ui, follow, game); return; }
+                        if (choice == 1) mHudOptions.dialogue = !mHudOptions.dialogue;
+                        else if (choice == 2) mHudOptions.dialogueScale = mHudOptions.dialogueScale >= 150 ? 75 : mHudOptions.dialogueScale + 25;
+                        else if (choice == 3) mHudOptions.dialogueOpacity = mHudOptions.dialogueOpacity <= 25 ? 100 : mHudOptions.dialogueOpacity - 25;
+                        else if (choice == 4) mHudOptions.questGoals = !mHudOptions.questGoals;
+                        if (!saveHudOptions()) ui.messageBox(coopText("[MT] Preference not saved.", "[MT] Настройка не сохранена."), MWGui::ShowInDialogueMode_Never);
+                        open(Page::DialogueSettings, *session, ui, follow, game);
                     }
                     else if (page == Page::HudSettings)
                     {

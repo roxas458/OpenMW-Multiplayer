@@ -201,6 +201,7 @@ struct mwmp::ClientSession::Impl
     std::map<RemotePlayerId, PlayerJournal> journals;
     std::map<RemotePlayerId, std::chrono::steady_clock::time_point> journalReceived;
     std::map<RemotePlayerId, DialogueSession> dialogues;
+    PartyDialogueHistory partyDialogueHistory;
     std::map<RemotePlayerId, std::chrono::steady_clock::time_point> dialogueReceived;
     DialogueSession sentDialogue, acceptedDialogue;
     DialogueRequests dialogueRequests;
@@ -290,6 +291,7 @@ void mwmp::ClientSession::disconnect()
     mImpl->journals.clear(); mImpl->sentJournal = {}; mImpl->acceptedJournal = {}; mImpl->lastJournalSend = {};
     mImpl->dialogues.clear(); mImpl->dialogueReceived.clear(); mImpl->sentDialogue = {}; mImpl->acceptedDialogue = {}; mImpl->lastDialogueSend = {}; mImpl->dialogueGrantedAt = {};
     mImpl->dialogueRequests.clear();
+    mImpl->partyDialogueHistory.clear();
     mImpl->sentInventory = {};
     mImpl->acceptedInventory = {};
     mImpl->lastInventorySend = {};
@@ -1237,7 +1239,9 @@ bool mwmp::ClientSession::publishDialogue(const DialogueValues& values, bool new
         // RTT can cause every echo to arrive after its revision was replaced.
         if (mImpl->sentDialogue.revision != mImpl->acceptedDialogue.revision
             && now - mImpl->lastDialogueSend < dialogueHeartbeat
-            && values.active == mImpl->sentDialogue.values.active) return true;
+            && values.active == mImpl->sentDialogue.values.active
+            && !(sameDialogueActor(mImpl->acceptedDialogue.values, values)
+                && values.preview != mImpl->sentDialogue.values.preview)) return true;
         if (mImpl->acceptedDialogue.revision == mImpl->sentDialogue.revision
             && mImpl->acceptedDialogue.values == values
             && (!values.active || now - mImpl->lastDialogueSend < dialogueHeartbeat)) return true;
@@ -1261,6 +1265,7 @@ bool mwmp::ClientSession::hasDialogueGrant(const DialogueValues& actor) const
 }
 const mwmp::DialogueSession& mwmp::ClientSession::acknowledgedDialogue() const { return mImpl->acceptedDialogue; }
 const std::map<mwmp::RemotePlayerId, mwmp::DialogueSession>& mwmp::ClientSession::remoteDialogues() const { return mImpl->dialogues; }
+const mwmp::PartyDialogueHistory& mwmp::ClientSession::partyDialogueHistory() const { return mImpl->partyDialogueHistory; }
 bool mwmp::ClientSession::isJournalFresh(RemotePlayerId owner) const
 {
     const auto stamp = mImpl->journalReceived.find(owner);
@@ -1776,7 +1781,10 @@ bool mwmp::ClientSession::poll()
                 && acceptsPartyState(mImpl->party, state, localPlayerId(), mImpl->partySequence))
             {
                 if (state.id != mImpl->party.id || state.members != mImpl->party.members)
+                {
+                    mImpl->partyDialogueHistory.clear();
                     for (auto& [id, dialogue] : mImpl->dialogues) dialogue.values.preview = {};
+                }
                 mImpl->party = std::move(state);
             }
             continue;
@@ -2147,6 +2155,11 @@ bool mwmp::ClientSession::poll()
                     continue;
                 if (old == mImpl->dialogues.end() || old->second.revision < value.revision)
                 {
+                    const auto person = mImpl->roster.find(guid.g);
+                    const bool allowed = partyReady() && mImpl->party.id && mImpl->party.members.contains(guid.g)
+                        && person != mImpl->roster.end();
+                    if (!allowed) value.values.preview = {};
+                    mImpl->partyDialogueHistory.observe(guid.g, allowed ? person->second.name : std::string{}, value.values, allowed);
                     mImpl->dialogues.insert_or_assign(guid.g, std::move(value));
                     mImpl->dialogueReceived.insert_or_assign(guid.g, std::chrono::steady_clock::now());
                 }
@@ -2198,6 +2211,7 @@ bool mwmp::ClientSession::poll()
         {
             if (input.GetNumberOfUnreadBits() == 0)
             {
+                mImpl->partyDialogueHistory.forget(guid.g);
                 mImpl->remote.erase(guid.g);
                 mImpl->remoteReceived.erase(guid.g);
                 mImpl->pruneNpcOwner(guid.g, {});
@@ -3875,6 +3889,24 @@ namespace
         value.values.preview = {"Fixture NPC", "Да", "Ответ NPC"};
         if (!validDialogueSession(value) || dialoguePreviewForRecipient(value.values.preview, false) != DialoguePreview{}
             || dialoguePreviewForRecipient(value.values.preview, true) != value.values.preview) return false;
+        PartyDialogueHistory history;
+        history.observe(7, "Peer", value.values, false);
+        if (!history.lines().empty()) return false;
+        history.observe(7, "Peer", value.values, true);
+        history.observe(7, "Peer", value.values, true);
+        if (history.lines().size() != 1) return false;
+        history.observe(7, "Peer", {}, true);
+        history.observe(7, "Peer", value.values, true);
+        if (history.lines().size() != 2) return false;
+        for (unsigned i = 0; i < maxPartyDialogueHistory + 3; ++i)
+        {
+            auto line = value.values;
+            line.preview.response = "Response " + std::to_string(i);
+            history.observe(7, "Peer", line, true);
+        }
+        if (history.lines().size() != maxPartyDialogueHistory) return false;
+        history.clear();
+        if (!history.lines().empty() || wrapDialogueHistory("абвг", 2) != "аб\nвг") return false;
         auto invalidPreview = value;
         invalidPreview.values.preview.response = std::string(maxDialogueResponseBytes + 1, 'a');
         if (validDialogueSession(invalidPreview) || boundedDialogueText("Я", 1) != "") return false;

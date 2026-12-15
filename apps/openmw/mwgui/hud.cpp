@@ -642,9 +642,11 @@ namespace MWGui
             mPartyDialogue->setTextAlign(MyGUI::Align::Left | MyGUI::Align::Top);
             if (auto* sub = mPartyDialogue->getSubWidgetText()) sub->setWordWrap(true);
         }
-        const int width = std::clamp(view.width / 3, 280, 540);
-        mPartyDialogue->setCoord(view.width - width - 18, 30, width, std::max(120, view.height * 2 / 5));
-        mPartyDialogue->setAlpha(static_cast<float>(std::clamp(options.opacity, 25u, 100u)) / 100.f);
+        const int scale = static_cast<int>(std::clamp(options.dialogueScale, 75u, 150u));
+        const int width = std::clamp(view.width / 3 * scale / 100, 240, view.width / 2);
+        const int height = std::clamp(view.height * 2 / 5 * scale / 100, 120, view.height * 2 / 3);
+        mPartyDialogue->setCoord(view.width - width - 18, 30, width, height);
+        mPartyDialogue->setAlpha(static_cast<float>(std::clamp(options.dialogueOpacity, 25u, 100u)) / 100.f);
         mPartyDialogue->setCaption(MyGUI::UString(MyGUI::TextIterator::toTagsString(text)));
         mPartyDialogue->setVisible(true);
     }
