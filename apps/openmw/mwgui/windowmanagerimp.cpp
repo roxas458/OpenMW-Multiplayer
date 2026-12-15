@@ -81,6 +81,7 @@
 #include "bookpage.hpp"
 #include "bookwindow.hpp"
 #include "companionwindow.hpp"
+#include "coopwindow.hpp"
 #include "confirmationdialog.hpp"
 #include "console.hpp"
 #include "container.hpp"
@@ -579,6 +580,7 @@ namespace MWGui
             MyGUI::ClipboardManager::getInstance().eventClipboardChanged.clear();
             MyGUI::ClipboardManager::getInstance().eventClipboardRequested.clear();
 
+            if (mCoopWindow) { mCoopWindow->clear(); mCoopWindow.reset(); }
             mWindows.clear();
             mMessageBoxManager.reset();
             mToolTips.reset();
@@ -854,8 +856,42 @@ namespace MWGui
         return true;
     }
 
+    bool WindowManager::isCoopPanelVisible() const
+    {
+        return mCoopWindow && mCoopWindow->isVisible();
+    }
+
+    bool WindowManager::showCoopPanel(std::string_view message, const std::vector<std::string>& buttons,
+        const std::array<std::string, 5>& tabs, int selected, bool refresh)
+    {
+        if (isConsoleMode() || isInteractiveMessageBoxActive() || getMode() != GM_None) return false;
+        if (refresh && !isCoopPanelVisible()) return false;
+        if (!mCoopWindow) mCoopWindow = std::make_unique<CoopWindow>();
+        mCoopWindow->present(message, buttons, tabs, selected, refresh);
+        if (!refresh) { mCoopPanelWasVisible = true; updateVisible(); }
+        return true;
+    }
+
+    void WindowManager::closeCoopPanel()
+    {
+        if (mCoopWindow && mCoopWindow->isVisible()) mCoopWindow->setVisible(false);
+        if (mCoopWindow) mCoopWindow->takeChoice();
+        if (mCoopPanelWasVisible)
+        { mCoopPanelWasVisible = false; updateVisible(); }
+    }
+
     int WindowManager::readCoopOption()
     {
+        if (mCoopWindow && mCoopPanelWasVisible)
+        {
+            const bool visible = isCoopPanelVisible();
+            const int choice = mCoopWindow->takeChoice();
+            if (!visible || choice >= 0)
+            {
+                closeCoopPanel();
+                return visible ? choice : -1;
+            }
+        }
         return mMessageBoxManager->readCoopButton();
     }
 
@@ -1745,7 +1781,8 @@ namespace MWGui
 
     bool WindowManager::isGuiMode() const
     {
-        return !mGuiModes.empty() || isConsoleMode() || isPostProcessorHudVisible() || isInteractiveMessageBoxActive();
+        return !mGuiModes.empty() || isConsoleMode() || isPostProcessorHudVisible() || isInteractiveMessageBoxActive()
+            || isCoopPanelVisible();
     }
 
     bool WindowManager::isConsoleMode() const
@@ -2016,6 +2053,7 @@ namespace MWGui
     void WindowManager::clear()
     {
         mPlayerBounty = -1;
+        closeCoopPanel();
 
         for (const auto& window : mWindows)
         {

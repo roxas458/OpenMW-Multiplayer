@@ -4,11 +4,13 @@
 #include "NativeQuestFollow.hpp"
 #include "../mwgui/windowmanagerimp.hpp"
 #include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <vector>
 
 namespace mwmp
 {
-    // Native modal pages, not an independent MyGUI tab layout yet.
+    // Native MyGUI window backed by session-scoped, server-validated actions.
     class NativeCoopMenu
     {
         enum class Page { Closed, Home, Players, Quests, World, Settings, Invite, Transfer, Kick };
@@ -19,14 +21,26 @@ namespace mwmp
         bool mOfflineTarget = false;
         std::uint64_t mNotificationSession = 0;
         std::size_t mInviteIndex = 0;
+        std::chrono::steady_clock::time_point mRefresh{};
         std::string name(const ClientSession& session, RemotePlayerId id) const
         {
             const auto person = session.roster().find(id);
             return person == session.roster().end() ? std::string(coopText("Player", "Игрок")) : person->second.name;
         }
-        void open(Page page, ClientSession& session, MWGui::WindowManager& ui, NativeQuestFollow& follow, std::uint64_t game)
+        static std::string cellLabel(const PlayerCell& cell)
         {
-            if (ui.isGuiMode() || ui.isConsoleMode() || ui.isInteractiveMessageBoxActive()) return;
+            if (cell.kind == CellKind::Unavailable) return coopText("Unknown location", "Место неизвестно");
+            if (cell.kind == CellKind::Interior) return cell.id;
+            return cell.id + " (" + std::to_string(cell.x) + ", " + std::to_string(cell.y) + ")";
+        }
+        static std::string dynamicLabel(const DynamicValue& value)
+        {
+            return std::to_string(static_cast<int>(std::round(value.current))) + "/"
+                + std::to_string(static_cast<int>(std::round(std::max(0.f, value.base + value.modifier))));
+        }
+        void open(Page page, ClientSession& session, MWGui::WindowManager& ui, NativeQuestFollow& follow, std::uint64_t game, bool refresh = false)
+        {
+            if ((!refresh && ui.isGuiMode()) || ui.isConsoleMode() || ui.isInteractiveMessageBoxActive()) return;
             const auto& group = session.party();
             std::string text = "OpenMW Multiplayer\n";
             std::vector<std::string> buttons{coopText("Back", "Назад")};
@@ -40,12 +54,29 @@ namespace mwmp
                     break;
                 case Page::Players:
                     text += coopText("Players / Party\n", "Игроки / Отряд\n");
-                    { unsigned count = 0;
+                    if (group.id) text += std::string(coopText("Party #", "Отряд №")) + std::to_string(group.id) + " (" + std::to_string(group.members.size() + group.offline.size()) + "/8)";
+                    {
                       for (const auto& [id, player] : session.roster())
                       {
-                          if (count++ == 8) { text += coopText("\nMore players connected.", "\nЕсть другие игроки."); break; }
                           text += "\n" + player.name + (session.isLocalPlayer(id) ? coopText(" (you)", " (вы)") : "")
                               + (group.members.contains(id) ? coopText(" [party]", " [отряд]") : "") + (group.leader == id ? coopText(" [leader]", " [лидер]") : "");
+                          if (!group.members.contains(id) || session.isLocalPlayer(id)) continue;
+                          if (!session.isRemotePlayerFresh(id))
+                          { text += coopText("\n    Waiting for presence", "\n    Ожидание данных"); continue; }
+                          const auto snapshot = session.remoteSnapshots().find(id);
+                          if (snapshot != session.remoteSnapshots().end())
+                              text += "\n    " + cellLabel(snapshot->second.cell);
+                          const auto stats = session.remoteStatistics().find(id);
+                          if (stats != session.remoteStatistics().end())
+                          {
+                              const auto& values = stats->second.values;
+                              text += "\n    " + std::string(coopText("Level ", "Уровень ")) + std::to_string(values.level)
+                                  + (values.dead ? coopText(" [dead]", " [мёртв]") : "");
+                              text += "\n    " + std::string(coopText("HP ", "Здоровье ")) + dynamicLabel(values.dynamics[0])
+                                  + coopText("   MP ", "   Магия ") + dynamicLabel(values.dynamics[1]);
+                              text += "\n    " + std::string(coopText("Fatigue ", "Запас сил ")) + dynamicLabel(values.dynamics[2])
+                                  + coopText(" (last known)", " (последние данные)");
+                          }
                       }
                     }
                     for (const auto& [id, player] : group.offline)
@@ -88,11 +119,10 @@ namespace mwmp
                 case Page::Quests:
                     text += coopText("Party quests", "Квесты отряда");
                     if (!group.id) text += coopText("\nJoin a party to synchronize journal entries.", "\nВступите в отряд для синхронизации журнала.");
-                    { unsigned count = 0;
+                    {
                       for (const auto& [id, entry] : group.quests.entries)
                       {
-                          if (count++ == 8) { text += coopText("\nMore entries in the party journal.", "\nВ журнале есть другие записи."); break; }
-                          text += "\n" + id + " : " + std::to_string(entry.stage.index)
+                          text += "\n" + id + coopText(" — stage ", " — стадия ") + std::to_string(entry.stage.index)
                               + (entry.finished ? coopText(" (finished)", " (завершено)") : "")
                               + (entry.status == QuestAuthorityStatus::Conflict ? coopText(" [conflict]", " [конфликт]") : entry.status == QuestAuthorityStatus::Frozen ? coopText(" [frozen]", " [ожидание]") : "")
                               + (entry.rewardObserved ? coopText(" [reward evidence]", " [сведения о награде]") : "");
@@ -109,12 +139,17 @@ namespace mwmp
                       text += std::string(coopText("Quest synchronization\n", "Синхронизация квестов\n")) + std::string(mode == QuestFollowMode::Off ? coopText("Disabled", "Выключено")
                           : mode == QuestFollowMode::Progress ? coopText("Progress", "Прогресс") : coopText("Progress and simple completion", "Прогресс и простые завершения"));
                       text += coopText("\nOnly compatible party journal entries. No automatic rewards or script replay.", "\nТолько совместимые записи журнала отряда. Без выдачи наград и повторения скриптов.");
+                      text += std::string(coopText("\nProfile identity: ", "\nID профиля: ")) + (group.identity ? std::to_string(group.identity) : coopText("not bound", "не привязан"));
+                      text += coopText("\nKeep profile credentials private.", "\nНе передавайте ключ профиля другим.");
                       if (group.id && session.partyReady()) buttons = {coopText("Back", "Назад"), coopText("Off", "Выключить"), coopText("Progress", "Прогресс"), coopText("Include completion", "Включить завершение")};
                     }
                     break;
                 default: return;
             }
-            if (ui.showCoopOptions(text, buttons))
+            const std::array<std::string, 5> tabs{coopText("Overview", "Обзор"), coopText("Players", "Игроки"),
+                coopText("Quests", "Квесты"), coopText("World", "Мир"), coopText("Settings", "Настройки")};
+            const int selected = page >= Page::Home && page <= Page::Settings ? static_cast<int>(page) - 1 : 1;
+            if (ui.showCoopPanel(text, buttons, tabs, selected, refresh))
             {
                 mPage = page; mSession = session.sessionGeneration(); mGame = game; mParty = group.id;
                 mLeader = group.leader; mInvitation = group.invitation;
@@ -126,7 +161,7 @@ namespace mwmp
             const int choice = ui.readCoopOption();
             const bool request = coopMenuRequested;
             coopMenuRequested = false;
-            if (!session) { mPage = Page::Closed; mNotifiedInvitation = 0; return; }
+            if (!session) { ui.closeCoopPanel(); mPage = Page::Closed; mNotifiedInvitation = 0; return; }
             if (mNotificationSession != session->sessionGeneration())
             { mNotificationSession = session->sessionGeneration(); mNotifiedInvitation = 0; }
             const auto invitation = session->party().invitation;
@@ -134,12 +169,19 @@ namespace mwmp
                 ui.messageBox(std::string(coopText("[MT] Party invitation from ", "[MT] Приглашение в отряд от "))
                     + name(*session, invitation) + coopText(". Open cooperative menu.", ". Откройте меню кооператива."), MWGui::ShowInDialogueMode_Never);
             mNotifiedInvitation = invitation;
+            if (ui.isCoopPanelVisible() && (mSession != session->sessionGeneration() || mGame != game
+                || mParty != session->party().id || mLeader != session->party().leader
+                || mInvitation != session->party().invitation || ui.isInteractiveMessageBoxActive()
+                || ui.getMode() != MWGui::GM_None))
+            { ui.closeCoopPanel(); mPage = Page::Closed; return; }
             if (choice >= 0)
             {
                 const auto page = mPage;
                 mPage = Page::Closed;
                 if (mSession != session->sessionGeneration() || mGame != game || mParty != session->party().id
                     || mLeader != session->party().leader || mInvitation != session->party().invitation) return;
+                if (choice >= 100 && choice <= 104)
+                { open(static_cast<Page>(choice - 99), *session, ui, follow, game); return; }
                 if (page == Page::Home)
                 {
                     if (choice >= 1 && choice <= 4)
@@ -177,6 +219,12 @@ namespace mwmp
                 }
             }
             else if (request) open(Page::Home, *session, ui, follow, game);
+            else if (ui.isCoopPanelVisible() && mPage >= Page::Home && mPage <= Page::Settings)
+            {
+                const auto now = std::chrono::steady_clock::now();
+                if (now - mRefresh >= std::chrono::milliseconds(500))
+                { mRefresh = now; open(mPage, *session, ui, follow, game, true); }
+            }
         }
     };
 }

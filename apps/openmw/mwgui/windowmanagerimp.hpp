@@ -8,6 +8,7 @@
 **/
 
 #include <memory>
+#include <array>
 #include <components/openmw-mp/DialogueSession.hpp>
 #include <functional>
 #include <vector>
@@ -114,6 +115,7 @@ namespace MWGui
     class CompanionWindow;
     class VideoWidget;
     class WindowModal;
+    class CoopWindow;
     class ScreenFader;
     class DebugWindow;
     class PostProcessorHud;
@@ -288,6 +290,10 @@ namespace MWGui
 
         bool showCoopOptions(std::string_view message, const std::vector<std::string>& buttons);
         int readCoopOption();
+        bool showCoopPanel(std::string_view message, const std::vector<std::string>& buttons,
+            const std::array<std::string, 5>& tabs, int selected, bool refresh);
+        bool isCoopPanelVisible() const;
+        void closeCoopPanel();
         int readPressedButton() override; ///< returns the index of the pressed button or -1 if no button was pressed
                                           ///< (->MessageBoxmanager->InteractiveMessageBox)
 
@@ -458,6 +464,8 @@ namespace MWGui
         std::unique_ptr<ToolTips> mToolTips;
         StatsWindow* mStatsWindow;
         std::unique_ptr<MessageBoxManager> mMessageBoxManager;
+        std::unique_ptr<CoopWindow> mCoopWindow;
+        bool mCoopPanelWasVisible = false;
         Console* mConsole;
         DialogueWindow* mDialogueWindow;
         std::unique_ptr<DragAndDrop> mDragAndDrop;

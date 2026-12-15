@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MyGUI type="Layout" version="3.2.0">
+    <Widget type="Window" skin="MW_DialogNoTransp" layer="Modal" position="0 0 640 430" align="Center" name="_Main">
+        <Widget type="TextBox" skin="SandText" position="12 10 604 24" align="HCenter Top" name="Heading">
+            <Property key="TextAlign" value="Center"/>
+        </Widget>
+        <Widget type="Button" skin="MW_Button" position="12 42 116 30" align="Left Top" name="Tab0"/>
+        <Widget type="Button" skin="MW_Button" position="134 42 116 30" align="Left Top" name="Tab1"/>
+        <Widget type="Button" skin="MW_Button" position="256 42 116 30" align="Left Top" name="Tab2"/>
+        <Widget type="Button" skin="MW_Button" position="378 42 116 30" align="Left Top" name="Tab3"/>
+        <Widget type="Button" skin="MW_Button" position="500 42 116 30" align="Left Top" name="Tab4"/>
+        <Widget type="ListBox" skin="MW_List" position="12 84 390 312" align="Stretch" name="Rows"/>
+        <Widget type="Button" skin="MW_Button" position="414 84 198 42" align="Right Top" name="Action0"/>
+        <Widget type="Button" skin="MW_Button" position="414 134 198 42" align="Right Top" name="Action1"/>
+        <Widget type="Button" skin="MW_Button" position="414 184 198 42" align="Right Top" name="Action2"/>
+        <Widget type="Button" skin="MW_Button" position="414 234 198 42" align="Right Top" name="Action3"/>
+        <Widget type="Button" skin="MW_Button" position="414 284 198 42" align="Right Top" name="Action4"/>
+        <Widget type="Button" skin="MW_Button" position="414 334 198 42" align="Right Top" name="Action5"/>
+    </Widget>
+</MyGUI>
