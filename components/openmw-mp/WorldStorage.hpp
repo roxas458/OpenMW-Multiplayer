@@ -76,7 +76,7 @@ namespace mwmp
     }
     using WorldStorageBytes = std::vector<unsigned char>;
     inline constexpr std::string_view worldStorageMagic = "MTWORLD1";
-    inline constexpr std::uint32_t worldStorageVersion = 23;
+    inline constexpr std::uint32_t worldStorageVersion = 24;
     inline constexpr unsigned maxTransferReceipts = 16384;
     inline constexpr unsigned legacyMaxTransferReceipts = 4096;
     inline constexpr std::size_t maxWorldStorageBytes = 24u * 1024u * 1024u;
@@ -361,7 +361,7 @@ namespace mwmp
                 else
                 {
                     PartyWaypointBook book;
-                    if (state.partyWaypoints.size() >= maxPersistentParties || !readWaypointBook(in, book)
+                    if (state.partyWaypoints.size() >= maxPersistentParties || !readWaypointBook(in, book, version < 24)
                         || in.GetNumberOfUnreadBits() || !state.partyWaypoints.emplace(id, std::move(book)).second) return Status::Invalid;
                 }
             }

@@ -599,13 +599,13 @@ void Networking::refreshCoopParties()
 
 void Networking::processCoopParty(RakNet::Packet* packet)
 {
-    if (!packet || packet->length > 128 || !previewPlayers.contains(packet->guid)) return;
+    if (!packet || packet->length > 640 || !previewPlayers.contains(packet->guid)) return;
     RakNet::BitStream in(packet->data, packet->length, false);
     unsigned char type{}; RakNet::RakNetGUID claimed;
     std::uint32_t sequence{}; PartyAction action{}; RemotePlayerId target{}; std::string key;
-    std::uint64_t party{}; std::uint32_t revision{};
+    std::uint64_t party{}; std::uint32_t revision{}; std::optional<PartyWaypoint> point;
     if (!in.Read(type) || type != ID_MT_COOP_PARTY || !in.Read(claimed) || claimed != packet->guid
-        || !readPartyRequest(in, sequence, action, target, key, &party, &revision)) return;
+        || !readPartyRequest(in, sequence, action, target, key, &party, &revision, &point)) return;
     const auto player = packet->guid.g;
     if (sequence <= partySequences[player]) return;
     partySequences[player] = sequence;
@@ -644,7 +644,12 @@ void Networking::processCoopParty(RakNet::Packet* packet)
     {
         const auto snapshot = previewPlayers.find(packet->guid);
         const auto& value = snapshot->second.value;
-        const PartyWaypoint position{value.cell, value.position};
+        PartyWaypoint position{value.cell, value.position};
+        if (point)
+        {
+            if (!waypointInMapScope(*point, value.cell)) { sendCoopParty(packet->guid); return; }
+            position = *point;
+        }
         auto before = coopParties;
         const bool dirtyBefore = worldStorageDirty;
         if (!coopParties.applyWaypoint(stable, party, static_cast<WaypointAction>(

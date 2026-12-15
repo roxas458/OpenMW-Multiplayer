@@ -1407,13 +1407,13 @@ bool mwmp::ClientSession::requestParty(PartyAction action, RemotePlayerId target
         || !mImpl->peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, mImpl->server, false)) return false;
     ++mImpl->partySequence; return true;
 }
-bool mwmp::ClientSession::requestWaypoint(PartyAction action, std::uint64_t target, std::uint64_t party, std::uint32_t revision)
+bool mwmp::ClientSession::requestWaypoint(PartyAction action, std::uint64_t target, std::uint64_t party, std::uint32_t revision, const PartyWaypoint* point)
 {
     if (!waypointAction(action) || !worldReplayReady() || !partyReady() || !party
         || mImpl->party.id != party || mImpl->party.waypoints.revision != revision
-        || !isLocalPlayer(mImpl->party.leader) || mImpl->partySequence == std::numeric_limits<std::uint32_t>::max()) return false;
+        || (!isLocalPlayer(mImpl->party.leader) && !(action == PartyAction::WaypointCreate && mImpl->party.waypoints.memberCreate)) || mImpl->partySequence == std::numeric_limits<std::uint32_t>::max()) return false;
     RakNet::BitStream out;
-    if (!writePartyRequest(out, mImpl->peer->GetMyGUID(), mImpl->partySequence + 1, action, target, {}, party, revision)
+    if (!writePartyRequest(out, mImpl->peer->GetMyGUID(), mImpl->partySequence + 1, action, target, {}, party, revision, point)
         || !mImpl->peer->Send(&out, HIGH_PRIORITY, RELIABLE_ORDERED, CHANNEL_SYSTEM, mImpl->server, false)) return false;
     ++mImpl->partySequence; return true;
 }

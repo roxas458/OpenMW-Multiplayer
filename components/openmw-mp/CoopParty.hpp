@@ -63,8 +63,8 @@ namespace mwmp
         }
         return true;
     }
-    enum class PartyAction : std::uint8_t { Create, Invite, Accept, Leave, Decline, TransferLeader, BindIdentity, Kick, KickOffline, WaypointCreate, WaypointMove, WaypointRemove, WaypointSelect };
-    inline bool waypointAction(PartyAction action) { return action >= PartyAction::WaypointCreate && action <= PartyAction::WaypointSelect; }
+    enum class PartyAction : std::uint8_t { Create, Invite, Accept, Leave, Decline, TransferLeader, BindIdentity, Kick, KickOffline, WaypointCreate, WaypointMove, WaypointRemove, WaypointSelect, WaypointCategory, WaypointPermission };
+    inline bool waypointAction(PartyAction action) { return action >= PartyAction::WaypointCreate && action <= PartyAction::WaypointPermission; }
     struct PartyState
     {
         std::uint32_t acknowledged = 0;
@@ -197,7 +197,8 @@ namespace mwmp
             const auto member = membership.find(player);
             if (member == membership.end() || member->second != party) return false;
             auto& group = parties.at(party);
-            return group.leader == player && group.waypoints.apply(action, target, expected, position);
+            return (group.leader == player || (action == WaypointAction::Create && group.waypoints.memberCreate))
+                && group.waypoints.apply(action, target, expected, position);
         }
         PersistentPartyRosters rosters() const
         {
