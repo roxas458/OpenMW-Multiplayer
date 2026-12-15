@@ -2,6 +2,8 @@
 #define OPENMW_GAME_MWGUI_HUD_H
 
 #include <memory>
+#include <array>
+#include <components/openmw-mp/PartyHudModel.hpp>
 
 #include "mapwindow.hpp"
 #include "spellicons.hpp"
@@ -60,10 +62,18 @@ namespace MWGui
         void setEnemy(const MWWorld::Ptr& enemy);
 
         void clear() override;
+        void setPartyHud(const std::vector<mwmp::PartyHudRow>& rows);
 
         void dropDraggedItem(float mouseX, float mouseY);
 
     private:
+        struct PartyHudWidgets
+        {
+            MyGUI::Widget* root = nullptr;
+            MyGUI::TextBox* label = nullptr;
+            std::array<MyGUI::ProgressBar*, 3> bars{};
+        };
+        std::array<PartyHudWidgets, 7> mPartyHud{};
         MyGUI::ProgressBar *mHealth = nullptr, *mMagicka = nullptr, *mStamina = nullptr, *mEnemyHealth = nullptr,
                            *mDrowning = nullptr;
         MyGUI::Widget* mHealthFrame = nullptr;

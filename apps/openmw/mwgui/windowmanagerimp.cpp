@@ -856,6 +856,17 @@ namespace MWGui
         return true;
     }
 
+    void WindowManager::updatePartyHud(const std::vector<mwmp::PartyHudRow>& rows, const mwmp::PartyHudOptions& options)
+    {
+        const std::vector<mwmp::PartyHudRow> empty;
+        if (mHud)
+        {
+            mHud->setPartyHud(options.panel && mHudEnabled && !isGuiMode() ? rows : empty);
+            mHud->setPartyMarkers(options.map && mHudEnabled ? rows : empty);
+        }
+        if (mMap) mMap->setPartyMarkers(options.map ? rows : empty);
+    }
+
     bool WindowManager::isCoopPanelVisible() const
     {
         return mCoopWindow && mCoopWindow->isVisible();

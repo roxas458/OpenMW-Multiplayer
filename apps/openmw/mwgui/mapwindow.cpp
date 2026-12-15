@@ -1,4 +1,5 @@
 #include "mapwindow.hpp"
+#include "../mwmp/PlayerCellCapture.hpp"
 
 #include <osg/Texture2D>
 
@@ -332,6 +333,35 @@ namespace MWGui
         return mActiveCell->isExterior() ? mExteriorDoorMarkerWidgets : mInteriorDoorMarkerWidgets;
     }
 
+    void LocalMapBase::setPartyMarkers(const std::vector<mwmp::PartyHudRow>& rows)
+    {
+        for (auto* marker : mPartyMarkers) if (marker) marker->setVisible(false);
+        if (!mLocalMap || !mActiveCell) return;
+        const auto active = mwmp::captureCell(*mActiveCell);
+        std::size_t slot = 0;
+        for (const auto& row : rows)
+        {
+            if (slot >= mPartyMarkers.size() || !row.hasPosition || !mwmp::samePartySpace(active, row.cell)) continue;
+            // Avoid unsafe integer conversion or projecting outside the current local map grid.
+            if (std::abs(row.position[0]) > 1e8f || std::abs(row.position[1]) > 1e8f) continue;
+            MarkerUserData data(mLocalMapRender);
+            const auto coord = getMarkerCoordinates(row.position[0], row.position[1], data, 12);
+            if (data.cellX < mGrid.left || data.cellX > mGrid.right || data.cellY < mGrid.top || data.cellY > mGrid.bottom) continue;
+            if (mFogOfWarEnabled && mFogOfWarToggled && !data.isPositionExplored()) continue;
+            auto*& marker = mPartyMarkers[slot++];
+            if (!marker)
+            {
+                marker = mLocalMap->createWidget<MarkerWidget>("CustomMarkerButton", coord, MyGUI::Align::Default);
+                marker->setNormalColour(MyGUI::Colour(0.35f, 0.8f, 0.45f));
+                marker->setHoverColour(MyGUI::Colour(0.35f, 0.8f, 0.45f));
+                marker->setDepth(Local_MarkerAboveFogLayer);
+                marker->setNeedMouseFocus(false);
+            }
+            marker->setCoord(coord);
+            marker->setVisible(true);
+        }
+    }
+
     void LocalMapBase::updateCustomMarkers()
     {
         for (MyGUI::Widget* widget : mCustomMarkerWidgets)
@@ -377,6 +407,7 @@ namespace MWGui
 
     void LocalMapBase::setActiveCell(const MWWorld::Cell& cell)
     {
+        if (&cell != mActiveCell) setPartyMarkers({});
         if (&cell == mActiveCell)
             return; // don't do anything if we're still in the same cell
 
@@ -1355,6 +1386,7 @@ namespace MWGui
 
     void MapWindow::clear()
     {
+        setPartyMarkers({});
         mMarkers.clear();
 
         mGlobalMapRender->clear();

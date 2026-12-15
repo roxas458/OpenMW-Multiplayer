@@ -6,6 +6,8 @@
 #include <MyGUI_ProgressBar.h>
 #include <MyGUI_RenderManager.h>
 #include <MyGUI_ScrollView.h>
+#include <MyGUI_TextBox.h>
+#include <MyGUI_TextIterator.h>
 
 #include <components/esm3/loadgmst.hpp>
 #include <components/esm3/loadmgef.hpp>
@@ -585,8 +587,44 @@ namespace MWGui
         updateEnemyHealthBar();
     }
 
+    void HUD::setPartyHud(const std::vector<mwmp::PartyHudRow>& rows)
+    {
+        // Reuse at most seven noninteractive rows; never create widgets every tick.
+        const auto view = MyGUI::RenderManager::getInstance().getViewSize();
+        const auto capacity = static_cast<std::size_t>(std::clamp((view.height - 155) / 42, 0, 7));
+        const std::array<const char*, 3> skins{"MW_EnergyBar_Red", "MW_EnergyBar_Blue", "MW_EnergyBar_Green"};
+        for (std::size_t i = 0; i < mPartyHud.size(); ++i)
+        {
+            auto& w = mPartyHud[i];
+            if (i >= rows.size() || i >= capacity || view.width < 280)
+            { if (w.root) w.root->setVisible(false); continue; }
+            if (!w.root)
+            {
+                w.root = mMainWidget->createWidget<MyGUI::Widget>("", MyGUI::IntCoord(12, 42 + static_cast<int>(i)*42, 260, 40), MyGUI::Align::Left | MyGUI::Align::Top);
+                w.root->setNeedMouseFocus(false);
+                w.label = w.root->createWidget<MyGUI::TextBox>("SandText", MyGUI::IntCoord(0, 0, 258, 22), MyGUI::Align::Default);
+                w.label->setNeedMouseFocus(false);
+                for (std::size_t j = 0; j < 3; ++j)
+                {
+                    w.bars[j] = w.root->createWidget<MyGUI::ProgressBar>(skins[j], MyGUI::IntCoord(static_cast<int>(j)*82, 24, 78, 10), MyGUI::Align::Default);
+                    w.bars[j]->setNeedMouseFocus(false);
+                    w.bars[j]->setProgressRange(100);
+                }
+            }
+            w.root->setVisible(true);
+            w.label->setCaption(MyGUI::UString(MyGUI::TextIterator::toTagsString(rows[i].label)));
+            for (std::size_t j = 0; j < 3; ++j)
+            {
+                w.bars[j]->setVisible(rows[i].hasStats);
+                w.bars[j]->setProgressPosition(rows[i].bars[j]);
+            }
+        }
+    }
+
     void HUD::clear()
     {
+        setPartyHud({});
+        setPartyMarkers({});
         mEnemyActor = {};
         mEnemyHealthTimer = -1;
 

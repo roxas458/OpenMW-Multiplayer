@@ -9,6 +9,7 @@
 
 #include <memory>
 #include <array>
+#include <components/openmw-mp/PartyHudModel.hpp>
 #include <components/openmw-mp/DialogueSession.hpp>
 #include <functional>
 #include <vector>
@@ -294,6 +295,7 @@ namespace MWGui
             const std::array<std::string, 5>& tabs, int selected, bool refresh);
         bool isCoopPanelVisible() const;
         void closeCoopPanel();
+        void updatePartyHud(const std::vector<mwmp::PartyHudRow>& rows, const mwmp::PartyHudOptions& options);
         int readPressedButton() override; ///< returns the index of the pressed button or -1 if no button was pressed
                                           ///< (->MessageBoxmanager->InteractiveMessageBox)
 

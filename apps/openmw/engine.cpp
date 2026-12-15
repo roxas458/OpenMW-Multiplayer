@@ -35,6 +35,7 @@
 #include "mwmp/PlayerInteractionConsole.hpp"
 #include "mwmp/CoopMenuInput.hpp"
 #include "mwmp/NativeCoopMenu.hpp"
+#include "mwmp/PartyHudCapture.hpp"
 #endif
 #include "engine.hpp"
 
@@ -1062,6 +1063,8 @@ void OMW::Engine::go()
     mwmp::NativeGroundItems mtGroundItems;
     mwmp::NativeQuestFollow mtFollow;
     mwmp::NativeCoopMenu mtCoopMenu;
+    std::chrono::steady_clock::time_point mtNextPartyHud{};
+    bool mtPartyHudActive = false;
     std::uint64_t mtTransferGame = 0;
     auto mtLoadedGame = mStateManager->gameGeneration();
     const auto mtRecoveryPath = mCfgMgr.getUserDataPath() / "mt-uncheckpointed-transfers.log";
@@ -1086,6 +1089,7 @@ void OMW::Engine::go()
             try { mMtSession->configurePartyIdentity(mCfgMgr.getUserDataPath(), mMtAddress, mMtPort); }
             catch (const std::exception&) { Log(Debug::Warning) << "MT_PARTY_PROFILE_UNAVAILABLE; party recovery disabled"; }
             mtFollow.loadPreference(mCfgMgr.getUserDataPath() / "mt-party-preference.txt");
+            mtCoopMenu.loadHudOptions(mCfgMgr.getUserDataPath() / "mt-party-hud.txt");
         }
         const int result = mMtSession->connect(mMtPort, manifest, mMtName, mMtAddress);
         if (result != 0)
@@ -1558,6 +1562,26 @@ void OMW::Engine::go()
             && mStateManager->getState() == MWBase::StateManager::State_Running;
         mtCoopMenu.update(mwmp::coopMenuAvailable ? mMtSession.get() : nullptr,
             *mWindowManager, mtFollow, mStateManager->gameGeneration());
+        const bool partyHudAvailable = mwmp::coopMenuAvailable && mMtSession->partyReady() && mMtSession->party().id;
+        if (!partyHudAvailable && mtPartyHudActive)
+        {
+            mWindowManager->updatePartyHud({}, mtCoopMenu.hudOptions());
+            mtPartyHudActive = false;
+        }
+        if (partyHudAvailable && std::chrono::steady_clock::now() >= mtNextPartyHud)
+        {
+            const auto player = mWorld->getPlayerPtr();
+            std::vector<mwmp::PartyHudRow> rows;
+            if (!player.isEmpty() && player.isInCell())
+            {
+                const auto& pos = player.getRefData().getPosition();
+                rows = mwmp::capturePartyHud(*mMtSession, mwmp::captureCell(*player.getCell()->getCell()),
+                    {pos.pos[0], pos.pos[1], pos.pos[2]}, mtCoopMenu.hudOptions());
+            }
+            mWindowManager->updatePartyHud(rows, mtCoopMenu.hudOptions());
+            mtPartyHudActive = true;
+            mtNextPartyHud = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
+        }
         if (mMtSession && !mtRecoveryFailed)
         {
             if (mtReconnectAfterLoad && mStateManager->getState() == MWBase::StateManager::State_Running)
@@ -2178,7 +2202,7 @@ void OMW::Engine::go()
                                 if (*result != mwmp::QuestStageApply::Applied)
                                     mWindowManager->messageBox("[MT] Journal follow stopped. Check your journal.",
                                         MWGui::ShowInDialogueMode_Never);
-                                else mWindowManager->messageBox("[MT] Party quest journal updated.", MWGui::ShowInDialogueMode_Never);
+                                else if (mtCoopMenu.hudOptions().notices) mWindowManager->messageBox(mwmp::coopText("[MT] Party quest journal updated.", "[MT] Журнал заданий отряда обновлён."), MWGui::ShowInDialogueMode_Never);
                                 journalValues = mwmp::captureJournal(*journal);
                                 mwmp::rewardLedger.attach(journalValues);
                             }

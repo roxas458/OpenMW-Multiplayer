@@ -6,6 +6,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <components/openmw-mp/PartyHudModel.hpp>
 #include <vector>
 
 namespace mwmp
@@ -13,7 +16,7 @@ namespace mwmp
     // Native MyGUI window backed by session-scoped, server-validated actions.
     class NativeCoopMenu
     {
-        enum class Page { Closed, Home, Players, Quests, World, Settings, Invite, Transfer, Kick };
+        enum class Page { Closed, Home, Players, Quests, World, Settings, Invite, Transfer, Kick, HudSettings };
         Page mPage = Page::Closed;
         std::uint64_t mSession = 0, mGame = 0, mParty = 0;
         RemotePlayerId mTarget = 0, mLeader = 0, mInvitation = 0;
@@ -22,6 +25,8 @@ namespace mwmp
         std::uint64_t mNotificationSession = 0;
         std::size_t mInviteIndex = 0;
         std::chrono::steady_clock::time_point mRefresh{};
+        PartyHudOptions mHudOptions;
+        std::filesystem::path mHudPreference;
         std::string name(const ClientSession& session, RemotePlayerId id) const
         {
             const auto person = session.roster().find(id);
@@ -143,6 +148,15 @@ namespace mwmp
                       text += coopText("\nKeep profile credentials private.", "\nНе передавайте ключ профиля другим.");
                       if (group.id && session.partyReady()) buttons = {coopText("Back", "Назад"), coopText("Off", "Выключить"), coopText("Progress", "Прогресс"), coopText("Include completion", "Включить завершение")};
                     }
+                    buttons.push_back(coopText("HUD options", "Настройки HUD"));
+                    break;
+                case Page::HudSettings:
+                    text += coopText("Party HUD (* = last known statistics)", "HUD отряда (* = последние характеристики)");
+                    buttons = {coopText("Back", "Назад"),
+                        mHudOptions.panel ? coopText("Hide HUD", "Скрыть HUD") : coopText("Show HUD", "Показать HUD"),
+                        mHudOptions.map ? coopText("Hide map markers", "Скрыть метки") : coopText("Show map markers", "Показать метки"),
+                        mHudOptions.distance ? coopText("Hide distance", "Скрыть дистанцию") : coopText("Show distance", "Показать дистанцию"),
+                        mHudOptions.notices ? coopText("Mute quest notices", "Отключить уведомления") : coopText("Quest notices on", "Включить уведомления")};
                     break;
                 default: return;
             }
@@ -156,6 +170,31 @@ namespace mwmp
             }
         }
     public:
+        const PartyHudOptions& hudOptions() const { return mHudOptions; }
+        void loadHudOptions(const std::filesystem::path& path)
+        {
+            mHudPreference = path;
+            std::ifstream in(path);
+            int a{}, b{}, c{}, d{};
+            if (in >> a >> b >> c >> d && (a == 0 || a == 1) && (b == 0 || b == 1)
+                && (c == 0 || c == 1) && (d == 0 || d == 1))
+                mHudOptions = {a != 0, b != 0, c != 0, d != 0};
+        }
+        bool saveHudOptions() const
+        {
+            if (mHudPreference.empty()) return false;
+            try
+            {
+                auto temp = mHudPreference; temp += ".tmp";
+                std::ofstream out(temp, std::ios::trunc);
+                out << mHudOptions.panel << ' ' << mHudOptions.map << ' ' << mHudOptions.distance << ' ' << mHudOptions.notices << '\n';
+                out.flush(); out.close();
+                if (!out) return false;
+                std::filesystem::rename(temp, mHudPreference);
+                return true;
+            }
+            catch (const std::exception&) { return false; }
+        }
         void update(ClientSession* session, MWGui::WindowManager& ui, NativeQuestFollow& follow, std::uint64_t game)
         {
             const int choice = ui.readCoopOption();
@@ -190,7 +229,19 @@ namespace mwmp
                 else if (page != Page::Closed)
                 {
                     const auto& group = session->party();
-                    if (choice == 0) open(Page::Home, *session, ui, follow, game);
+                    if (page == Page::HudSettings)
+                    {
+                        if (choice == 0) { open(Page::Settings, *session, ui, follow, game); return; }
+                        if (choice == 1) mHudOptions.panel = !mHudOptions.panel;
+                        else if (choice == 2) mHudOptions.map = !mHudOptions.map;
+                        else if (choice == 3) mHudOptions.distance = !mHudOptions.distance;
+                        else if (choice == 4) mHudOptions.notices = !mHudOptions.notices;
+                        if (!saveHudOptions()) ui.messageBox(coopText("[MT] Preference not saved.", "[MT] Настройка не сохранена."), MWGui::ShowInDialogueMode_Never);
+                        open(Page::HudSettings, *session, ui, follow, game);
+                    }
+                    else if (page == Page::Settings && choice == (group.id && session->partyReady() ? 4 : 1))
+                        open(Page::HudSettings, *session, ui, follow, game);
+                    else if (choice == 0) open(Page::Home, *session, ui, follow, game);
                     else if (page == Page::Settings && group.id && session->partyReady() && choice <= 3)
                     {
                         if (!follow.setPreferredMode(*session, static_cast<QuestFollowMode>(choice - 1)))

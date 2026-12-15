@@ -3,6 +3,8 @@
 
 #include <cstdint>
 #include <memory>
+#include <array>
+#include <components/openmw-mp/PartyHudModel.hpp>
 
 #include <osg/Vec2f>
 
@@ -87,6 +89,7 @@ namespace MWGui
         void onFrame(float dt);
 
         bool toggleFogOfWar();
+        void setPartyMarkers(const std::vector<mwmp::PartyHudRow>& rows);
 
         struct MarkerUserData
         {
@@ -152,6 +155,7 @@ namespace MWGui
         std::vector<MarkerWidget*> mInteriorDoorMarkerWidgets;
         std::vector<MyGUI::Widget*> mMagicMarkerWidgets;
         std::vector<MyGUI::Widget*> mCustomMarkerWidgets;
+        std::array<MarkerWidget*, 7> mPartyMarkers{};
         std::vector<MarkerWidget*> mDoorMarkersToRecycle;
 
         std::vector<MarkerWidget*>& currentDoorMarkersWidgets();
