@@ -76,7 +76,8 @@ namespace mwmp
         for (const auto& [ref, ptr] : model->getPtrRegistryView())
         {
             if (ptr.isEmpty() || ptr.getRefData().getMtRemotePlayer() != playerId
-                || !living(ptr) || captureCell(*ptr.getCell()->getCell()) != snapshot->second.cell) continue;
+                || ptr.getCellRef().hasContentFile() || ptr.getRefData().getLuaScripts()
+                || !ptr.getClass().getScript(ptr).empty() || !living(ptr) || captureCell(*ptr.getCell()->getCell()) != snapshot->second.cell) continue;
             if (!result.isEmpty()) return {};
             result = ptr;
         }
@@ -247,7 +248,18 @@ namespace mwmp
         MWMechanics::AiSequence replacement;
         replacement.readState(native);
         auto& current = ptr.getClass().getCreatureStats(ptr).getAiSequence();
-        current = replacement;
-        return captureDynamicAi(ptr, session) == std::optional<DynamicAiSequence>{packages};
+        const MWMechanics::AiSequence previous(current);
+        try
+        {
+            current = replacement;
+            if (captureDynamicAi(ptr, session) == std::optional<DynamicAiSequence>{packages}) return true;
+        }
+        catch (...)
+        {
+            current = previous;
+            throw;
+        }
+        current = previous;
+        return false;
     }
 }
