@@ -98,6 +98,9 @@ namespace mwmp
             const DynamicNpcSavedHints& hints = {});
         bool publishNpcInventoryEvidence(const NpcInventoryEvidence& evidence);
         bool publishDynamicNpcInventory(const NpcInventoryEvidence& evidence);
+        bool requestDynamicExchangeQuote(const NpcInventoryEvidence& observed, const std::string& item,
+            std::uint32_t count, bool takeFromNpc);
+        std::optional<DynamicExchangeQuote> takeDynamicExchangeQuote();
         bool publishDynamicNpcAi(const PlayerCell& cell, const NpcState& actor, const std::optional<DynamicAiSequence>& packages);
         std::optional<DynamicAiSequence> takeDynamicNpcAi(const PlayerCell& cell, std::uint32_t id, std::uint32_t nativeRef, const std::string& base);
         std::optional<NpcInventoryRecoveryOffer> takeDynamicNpcInventoryRecovery(const NpcInventoryEvidence& observed);
